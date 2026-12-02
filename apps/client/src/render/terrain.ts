@@ -224,8 +224,8 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   ground = mixSurfaces(ground, rock, rimRock);
   ground = { ...ground, color: ground.color.mul(mix(float(1), float(0.86), meadow.mul(smoothstep(0.35, 0.75, n2)))) };
 
-  const pave = pavingTSL(p);
-  const paved = pave.cover.mul(smoothstep(0.6, 1.2, wd));
+  const pave = pavingTSL(p, { distance: wd, side: step(0, st.s) });
+  const paved = pave.cover;
   const flag = surfaceNodes('templeStone', { scale: 1.6, moss: 0, projection: 'top' });
   const flagTone = surfaceColor('templeStone').mul(mix(float(0.48), float(0.74), pave.tone));
   const flagMoss = smoothstep(0.55, 0.85, pave.tone.mul(0.5).add(n3.mul(0.5))).mul(0.45);
@@ -289,15 +289,17 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const rock = pbrLayer(maps.rock, groundUV(3.2), opts);
   ground = mixLayers(ground, rock, smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6))));
 
-  const pave = pavingTSL(p);
-  const dry = smoothstep(0.6, 1.2, wd);
+  const pave = pavingTSL(p, { distance: wd, side: step(0, st.s) });
+  const dry = smoothstep(0.4, 0.8, wd);
   const stoneId = vec2(pave.tone.mul(7.31), pave.tone.mul(3.17));
   const marble = pbrLayer(maps.marble, groundUV(6.5).add(stoneId), opts);
   const marbleTone = { ...marble, color: marble.color.mul(mix(float(0.88), float(1.05), pave.tone)) };
   const mortar = { ...dirt, color: mix(dirt.color.mul(0.5), surfaceColor('moss').mul(0.7), n3) };
-  const plaza = pave.plaza.mul(dry);
+  const plaza = pave.plaza;
+  const kerbStone = { ...marbleTone, color: marbleTone.color.mul(0.78) };
+  ground = { ...ground, ao: ground.ao.mul(float(1).sub(pave.apron.mul(0.45))) };
   ground = mixLayers(ground, mortar, plaza);
-  ground = mixLayers(ground, marbleTone, pave.stone.mul(plaza));
+  ground = mixLayers(ground, mixLayers(marbleTone, kerbStone, pave.kerb), pave.stone.mul(plaza));
   const flag = pbrLayer(maps.flag, groundUV(2.6), { ...opts, tint: colorUniform(new Color(0.8, 0.82, 0.86)) });
   const pathEdge = smoothstep(0.0, 0.25, pave.path.mul(n3.mul(0.6).add(0.7)).sub(0.3));
   ground = mixLayers(ground, flag, pathEdge.mul(dry).mul(float(1).sub(pave.plaza)));

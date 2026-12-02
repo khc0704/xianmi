@@ -288,6 +288,19 @@ export function planProps(keepout: Keepout[] = []): PropPlan {
     [-49, -18],
     [12, -36],
   ];
+  const accents: [number, number, 'pine' | 'peach'][] = [
+    [-15.5, 4, 'pine'],
+    [16.5, -1.5, 'pine'],
+    [12.5, 9.5, 'peach'],
+    [-12.5, 10.5, 'peach'],
+  ];
+  accents.forEach(([x, z, kind]) => {
+    if (!isLand(x, z, 3) || waterDistance(x, z) < 3) return;
+    const p = { x, z, yaw: r() * 6.28, scale: kind === 'pine' ? 0.75 : 1.05 };
+    if (kind === 'pine') plan.pinesA.push(p);
+    else plan.plum.push(p);
+    fp(x, z, 2.4, 0.45, 0.5);
+  });
   pineSpots.forEach(([x, z], i) => {
     if (!isLand(x, z, 3) || !clearOK(x, z, 2)) return;
     (i % 2 ? plan.pinesB : plan.pinesA).push({ x, z, yaw: r() * 6.28, scale: 0.8 + r() * 0.4 });

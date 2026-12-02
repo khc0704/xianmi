@@ -2,9 +2,11 @@ import type { Actor } from './actor';
 import { COMBAT } from './stats';
 import { keepOnWalkable, type Walkable } from './walkable';
 
+const bodies: Actor[] = [];
 const xs: number[] = [];
 const zs: number[] = [];
 const radii: number[] = [];
+const yields: number[] = [];
 const pushX: number[] = [];
 const pushZ: number[] = [];
 
@@ -13,71 +15,56 @@ export function separateBodies(
   enemies: readonly Actor[],
   walkable: Walkable | undefined,
 ): void {
-  const n = load(enemies);
+  const playerCount = players.length;
+  const n = load(players, enemies);
   for (let i = 0; i < n; i++) {
     const ri = radii[i]!;
     if (ri < 0) continue;
     const xi = xs[i]!;
     const zi = zs[i]!;
-    for (const p of players) {
-      if (p.movement.mode !== 'ground') continue;
-      const reach = ri + p.stats.bodyRadius;
-      const dx = xi - p.movement.x;
-      if (dx > reach || dx < -reach) continue;
-      const depth = overlap(dx, zi - p.movement.z, reach);
-      if (depth > 0) push(i, i, enemies[i]!, dx, zi - p.movement.z, depth);
-    }
-    for (let j = i + 1; j < n; j++) {
+    const yi = yields[i]!;
+    for (let j = Math.max(i + 1, playerCount); j < n; j++) {
       const rj = radii[j]!;
       if (rj < 0) continue;
       const reach = ri + rj;
       const dx = xs[j]! - xi;
       if (dx > reach || dx < -reach) continue;
       const dz = zs[j]! - zi;
-      const depth = overlap(dx, dz, reach);
-      if (depth > 0) push(j, i, enemies[j]!, dx, dz, depth / 2);
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= reach * reach) continue;
+      const yj = yields[j]!;
+      const total = yi + yj;
+      if (total === 0) continue;
+      const d = Math.sqrt(d2);
+      const share = (reach - d) / total;
+      const ux = d === 0 ? bodies[j]!.overlapPushX : dx / d;
+      const uz = d === 0 ? bodies[j]!.overlapPushZ : dz / d;
+      pushX[j]! += ux * share * yj;
+      pushZ[j]! += uz * share * yj;
+      pushX[i]! -= ux * share * yi;
+      pushZ[i]! -= uz * share * yi;
     }
   }
-  for (let i = 0; i < n; i++) applyPush(enemies[i]!, pushX[i]!, pushZ[i]!, walkable);
+  for (let i = 0; i < n; i++) applyPush(bodies[i]!, pushX[i]!, pushZ[i]!, walkable);
+  bodies.length = 0;
 }
 
-function load(enemies: readonly Actor[]): number {
-  const n = enemies.length;
-  xs.length = zs.length = radii.length = pushX.length = pushZ.length = n;
+function load(players: readonly Actor[], enemies: readonly Actor[]): number {
+  const n = players.length + enemies.length;
+  bodies.length = xs.length = zs.length = radii.length = yields.length = n;
+  pushX.length = pushZ.length = n;
   for (let i = 0; i < n; i++) {
-    const m = enemies[i]!.movement;
+    const a = i < players.length ? players[i]! : enemies[i - players.length]!;
+    const m = a.movement;
+    bodies[i] = a;
     xs[i] = m.x;
     zs[i] = m.z;
-    radii[i] = m.mode === 'ground' ? enemies[i]!.stats.bodyRadius : -1;
+    radii[i] = m.mode === 'ground' ? a.stats.bodyRadius : -1;
+    yields[i] = 1 / a.stats.weight;
     pushX[i] = 0;
     pushZ[i] = 0;
   }
   return n;
-}
-
-function overlap(dx: number, dz: number, reach: number): number {
-  const d2 = dx * dx + dz * dz;
-  return d2 >= reach * reach ? 0 : reach - Math.sqrt(d2);
-}
-
-/** Moves `mover` by `amount` away from the other body; an enemy pair also moves `other` back. */
-function push(
-  mover: number,
-  other: number,
-  moverActor: Actor,
-  dx: number,
-  dz: number,
-  amount: number,
-): void {
-  const d = Math.sqrt(dx * dx + dz * dz);
-  const ux = d === 0 ? moverActor.overlapPushX : dx / d;
-  const uz = d === 0 ? moverActor.overlapPushZ : dz / d;
-  pushX[mover]! += ux * amount;
-  pushZ[mover]! += uz * amount;
-  if (other !== mover) {
-    pushX[other]! -= ux * amount;
-    pushZ[other]! -= uz * amount;
-  }
 }
 
 function applyPush(a: Actor, px: number, pz: number, walkable: Walkable | undefined): void {

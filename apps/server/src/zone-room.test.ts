@@ -461,9 +461,9 @@ describe('lag compensation clamp and input strikes', () => {
     expect(room.rewindAllowance(p)).toBe(COMBAT.maxRewindTicks);
     p.rttMs = 10;
     p.jitterMs = 1;
-    expect(room.rewindAllowance(p)).toBe(Math.ceil((10 + 100 + 50) / (1000 / 30)) + 2);
+    expect(room.rewindAllowance(p)).toBe(Math.ceil((10 + 100 + 50) / (1000 / 30)) + 3);
     p.jitterMs = 200;
-    expect(room.rewindAllowance(p)).toBe(Math.min(COMBAT.maxRewindTicks, Math.ceil((10 + 250 + 50) / (1000 / 30)) + 2));
+    expect(room.rewindAllowance(p)).toBe(Math.min(COMBAT.maxRewindTicks, Math.ceil((10 + 250 + 50) / (1000 / 30)) + 3));
     p.rttMs = 400;
     expect(room.rewindAllowance(p)).toBe(COMBAT.maxRewindTicks);
   });

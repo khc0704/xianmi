@@ -7,7 +7,7 @@ import { loadSkyHdr, loadTextureSet } from './assets';
 import { applyWorldFog, createCloudSea, createMist, createPetals, type FogKnobs } from './atmosphere';
 import { focusPoint } from './context';
 import { createContactShadows } from './contact-shadows';
-import { buildCourtyard, planCourtyard } from './courtyard';
+import { buildCourtyard, planCourtyard, type Placement } from './courtyard';
 import { buildProps, planProps } from './flora';
 import { createGrassField } from './grass';
 import { createLights } from './lighting';
@@ -40,7 +40,8 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const plan = planProps(keepout);
   const courtyard = buildCourtyard(layout);
   const grass = createGrassField(tier);
-  const rimProps = scatterRimProps(tier, keepout);
+  const toSpot = (p: Placement) => ({ x: p.x, z: p.z, yaw: p.yaw, size: p.scale ?? 1 });
+  const rimProps = scatterRimProps(tier, keepout, { rocks: layout.boulders.map(toSpot), shrubs: layout.shrubs.map(toSpot) });
   const terrain = buildTerrain(plan.footprints);
   const props = buildProps(plan);
   const petalCount = Math.max(40, Math.min(600, Math.round(quality.particleBudget * 0.3)));
@@ -55,9 +56,14 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
 
   let alive = true;
   const warn = (what: string) => (err: unknown) => console.warn(`[scenery] ${what} unavailable, keeping procedural fallback`, err);
-  void Promise.all(
-    (['rocky_terrain_02', 'leafy_grass', 'grass_path_2', 'mossy_rock', 'marble_01', 'monastery_stone_floor'] as const).map(loadTextureSet),
-  )
+  void Promise.all([
+    loadTextureSet('rocky_terrain_02'),
+    loadTextureSet('leafy_grass'),
+    loadTextureSet('grass_path_2'),
+    loadTextureSet('mossy_rock'),
+    loadTextureSet('marble_01'),
+    loadTextureSet('monastery_stone_floor'),
+  ])
     .then(([grass, leafy, dirt, rock, marble, flag]) => {
       if (alive) terrain.useGroundMaps({ grass, leafy, dirt, rock, marble, flag }, tier !== 'low');
     })

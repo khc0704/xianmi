@@ -178,12 +178,11 @@ export function ellipsoid(radii: Vec3, at: Vec3, rot: Vec3 = [0, 0, 0], w = 16, 
   return g;
 }
 
-export function limb(a: Vec3 | Vector3, b: Vec3 | Vector3, r0: number, r1: number, radial = 10): BufferGeometry {
+export function limb(a: Vec3 | Vector3, b: Vec3 | Vector3, r0: number, r1: number, radial = 10, cap = 4): BufferGeometry {
   const A = v3(a);
   const B = v3(b);
   const len = A.distanceTo(B);
   const prof: Vector2[] = [];
-  const cap = 4;
   for (let i = 0; i <= cap; i++) {
     const t = (i / cap) * (Math.PI / 2);
     prof.push(new Vector2(Math.sin(t) * r0, -Math.cos(t) * r0));

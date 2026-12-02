@@ -16,7 +16,7 @@ interface Kind {
 
 const KINDS: Kind[] = [
   {
-    models: ['rock_moss_set_01', 'rock_moss_set_02', 'rock_07', 'rock_09', 'stone_01'],
+    models: ['rock_07', 'rock_09', 'stone_01', 'rock_moss_set_02'],
     count: { low: 22, medium: 36, high: 48 },
     size: [0.9, 2.4],
     ring: [-0.2, 1.2],
@@ -107,32 +107,55 @@ function instance(parts: ModelPart[], spots: Spot[], kind: Kind, lowTier: boolea
   });
 }
 
+export interface ModelSpot {
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+}
+
+export function placeModel(
+  id: ModelId,
+  spots: ModelSpot[],
+  opts: { sink: number; shadow: boolean; lowTier: boolean },
+  group: Group,
+  meshes: InstancedMesh[],
+  alive: () => boolean,
+): void {
+  if (spots.length === 0) return;
+  const kind = { sink: opts.sink, shadow: opts.shadow } as Kind;
+  loadModel(id)
+    .then((parts) => {
+      if (!alive()) return;
+      for (const mesh of instance(parts, spots, kind, opts.lowTier, id)) {
+        meshes.push(mesh);
+        group.add(mesh);
+      }
+    })
+    .catch((err: unknown) => console.warn(`[scenery] model ${id} unavailable`, err));
+}
+
 export interface RimProps {
   readonly group: Group;
   dispose(): void;
 }
 
-export function scatterRimProps(tier: QualityTier, keepout: Keepout[]): RimProps {
+export function scatterRimProps(tier: QualityTier, keepout: Keepout[], accents: { rocks: ModelSpot[]; shrubs: ModelSpot[] }): RimProps {
   const group = new Group();
   group.name = 'rim-props';
   let alive = true;
+  const isAlive = () => alive;
   const meshes: InstancedMesh[] = [];
+  const lowTier = tier === 'low';
   KINDS.forEach((kind, k) => {
     const plan = planKind(kind, tier, 0x71a0 + k * 101, keepout);
-    kind.models.forEach((id, j) => {
-      const spots = plan[j]!;
-      if (spots.length === 0) return;
-      loadModel(id)
-        .then((parts) => {
-          if (!alive) return;
-          for (const mesh of instance(parts, spots, kind, tier === 'low', id)) {
-            meshes.push(mesh);
-            group.add(mesh);
-          }
-        })
-        .catch((err: unknown) => console.warn(`[scenery] model ${id} unavailable`, err));
-    });
+    kind.models.forEach((id, j) => placeModel(id, plan[j]!, { sink: kind.sink, shadow: kind.shadow, lowTier }, group, meshes, isAlive));
   });
+  const split = <T,>(list: T[], n: number) => Array.from({ length: n }, (_, i) => list.filter((_, j) => j % n === i));
+  const rockIds: ModelId[] = ['rock_07', 'rock_09', 'stone_01'];
+  split(accents.rocks, rockIds.length).forEach((spots, i) => placeModel(rockIds[i]!, spots, { sink: 0.12, shadow: true, lowTier }, group, meshes, isAlive));
+  const shrubIds: ModelId[] = ['shrub_03', 'shrub_04', 'fern_02'];
+  split(accents.shrubs, shrubIds.length).forEach((spots, i) => placeModel(shrubIds[i]!, spots, { sink: 0.03, shadow: true, lowTier }, group, meshes, isAlive));
   return {
     group,
     dispose: () => {

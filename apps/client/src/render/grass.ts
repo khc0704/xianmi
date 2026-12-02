@@ -21,6 +21,7 @@ import {
   positionGeometry,
   sin,
   smoothstep,
+  step,
   time,
   vec2,
   vec3,
@@ -53,9 +54,9 @@ function tuftGeometry(blades: number, seed: number): BufferGeometry {
     const ang = (b / blades) * Math.PI * 2 + r() * 0.8;
     const ox = Math.cos(ang);
     const oz = Math.sin(ang);
-    const h = 0.26 + r() * 0.24;
+    const h = 0.17 + r() * 0.15;
     const lean = 0.15 + r() * 0.3;
-    const w = 0.028 + r() * 0.014;
+    const w = 0.034 + r() * 0.016;
     const off = r() * 0.08;
     const base = pos.length / 3;
     for (let i = 0; i <= rows; i++) {
@@ -123,10 +124,11 @@ function cellPosition(side: number, patch: number, salt: number): { world: Vec2N
 }
 
 function groundDensity(p: Vec2Node): { bare: FloatNode; bank: FloatNode; pave: FloatNode } {
-  const wd = min(streamTSL(p).sdf, lakeTSL(p));
+  const st = streamTSL(p);
+  const wd = min(st.sdf, lakeTSL(p));
   const rim = smoothstep(0.6, 1.6, rimTSL(p));
-  const pave = pavingTSL(p);
-  const paveK = mix(float(1), float(1).sub(pave.stone).mul(0.45), pave.cover);
+  const pave = pavingTSL(p, { distance: wd, side: step(0, st.s) });
+  const paveK = mix(float(1), float(1).sub(pave.stone).mul(0.2), pave.cover).mul(float(1).sub(pave.apron.mul(0.6)));
   const water = smoothstep(0.15, 0.7, wd);
   const bank = smoothstep(2.5, 0.6, wd).mul(water);
   return { bare: water.mul(rim).mul(paveK), bank, pave: pave.cover };
@@ -174,7 +176,8 @@ export function createGrassField(tier: QualityTier): GrassField {
     const lush = mix(surfaceColor('grassLush'), surfaceColor('grass'), smoothstep(0.3, 0.7, meadow));
     const dry = smoothstep(0.66, 0.9, surfaceNoiseAt(world.mul(0.031), 'g')).mul(0.6);
     const tip = mix(mix(surfaceColor('grassTip'), surfaceColor('grassDry'), dry), lush, 0.35);
-    m.colorNode = mix(lush.mul(0.45), tip, t).mul(bladeAttr.y.mul(0.2).add(0.9));
+    const value = mix(float(0.72), float(1.18), surfaceNoiseAt(world.mul(0.017).add(0.21), 'g'));
+    m.colorNode = mix(lush.mul(0.45), tip, t).mul(bladeAttr.y.mul(0.25).add(0.85)).mul(value);
     m.roughnessNode = float(0.75);
     m.metalnessNode = float(0);
     const mesh = new InstancedMesh(geo, m, cfg.side * cfg.side);

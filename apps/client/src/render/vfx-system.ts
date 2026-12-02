@@ -547,8 +547,8 @@ export class VfxSystem {
     const kind = this.kindOf(target);
     const dy = BODY_HEIGHT[kind] + 0.2;
     const r = Math.max(0.34, this.radius(kind) * 0.6);
-    for (let i = 0; i < 3; i++) {
-      const slot = this.fx.orbit(p.x, p.y + dy, p.z, r, 7, (i / 3) * 6.28, duration, true);
+    for (let i = 0; i < 4; i++) {
+      const slot = this.fx.orbit(p.x, p.y + dy, p.z, r, 7, (i / 4) * 6.28, duration, true);
       this.attach(this.glow, slot, target, dy);
     }
     for (let i = 0; i < 2; i++) {

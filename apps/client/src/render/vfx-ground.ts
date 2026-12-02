@@ -155,7 +155,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const intensity = g2.z;
   const matterOpacity = g2.w;
   const glow = g3.xyz;
-  const core = mix(glow, vec3(1, 1, 1), 0.75);
+  const core = mix(glow, vec3(1, 1, 1), 0.5);
   const param = g3.w;
   const extent = g1.z;
   const nt = noiseTexture();
@@ -227,7 +227,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const portalA = portalDisc.mul(arms.mul(0.45).add(0.5)).mul(smoothstep(1.05, 0.2, u)).mul(portalFade);
   const portalRim = band(u, portalR, 0.06).mul(portalFade);
   const portalArms = smoothstep(0.62, 0.85, arms).mul(portalDisc).mul(portalFade).mul(0.35);
-  const portalEmit = glow.mul(portalRim.mul(1.4).add(portalArms)).add(core.mul(pow(portalRim, 3).mul(0.8)));
+  const portalEmit = glow.mul(portalRim.mul(1.4).add(portalArms)).add(core.mul(pow(portalRim, 3).mul(0.3)));
 
   const flashFall = clamp(float(1).sub(u), 0, 1);
   const flashFade = pow(float(1).sub(t01), 2).mul(min(age.mul(40), 1));

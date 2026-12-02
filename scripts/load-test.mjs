@@ -30,7 +30,7 @@ const DEAD = 7;
 const EV_HIT = 2;
 const EV_DEATH = 9;
 const BUTTON = { attack: 1, skill1: 2, skill2: 4, dodge: 8 };
-const AGGRO_M = 25;
+const AGGRO_M = 60;
 const MELEE_M = 1.8;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -253,8 +253,8 @@ class Bot {
     if (b) this.presses++;
     const aim = ax !== 0 || az !== 0 ? `,"ax":${ax},"az":${az}` : '';
     const buttons = b ? `,"b":${b}` : '';
-    const vt = Math.max(0, this.snapTick - 3);
-    this.ws.send(`{"t":"input","seq":${this.seq++},"mx":${mx},"mz":${mz},"fl":false${aim}${buttons},"vt":${vt}}`);
+    const vt = this.snapTick > 0 ? `,"vt":${Math.max(0, this.snapTick - 3)}` : '';
+    this.ws.send(`{"t":"input","seq":${this.seq++},"mx":${mx},"mz":${mz},"fl":false${aim}${buttons}${vt}}`);
   }
 
   ping(now) {

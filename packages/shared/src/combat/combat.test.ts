@@ -177,7 +177,10 @@ describe('hits', () => {
     );
     expect(new Set(ofType(events, 'hit').map((h) => h.target))).toEqual(new Set(line));
     expect(ofType(events, 'hit')).toHaveLength(5);
-    expect(getEntity(w, p)!.movement.z).toBeCloseTo(6, 9);
+    const open = newWorld();
+    const q = spawnPlayer(open, { x: 0, z: 0 });
+    run(open, 21, (t) => (t === 0 ? { [q]: input({ press: 'skill1', aim: [0, 1] }) } : {}));
+    expect(getEntity(open, q)!.movement.z).toBeCloseTo(6, 9);
   });
 
   it('damage stays within attack × power × (1 ± variance) × crit', () => {

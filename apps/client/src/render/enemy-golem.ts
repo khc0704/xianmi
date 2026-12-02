@@ -2,6 +2,7 @@
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §7.
 import {
   Group,
+  IcosahedronGeometry,
   Mesh,
   Quaternion,
   Vector3,
@@ -12,7 +13,7 @@ import {
 } from 'three/webgpu';
 import { float, length, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';
-import { blend, ellipsoid, limb, mergeParts, paint, rock, skinBy, skinRigid, type Surface, type Vec3 } from './character-geometry';
+import { blend, ellipsoid, limb, mergeParts, noise3, paint, rock, skinBy, skinRigid, type Surface, type Vec3 } from './character-geometry';
 import {
   FX_KEY,
   GLOW_KEY,
@@ -96,11 +97,25 @@ const S = {
 
 const Y = new Vector3(0, 1, 0);
 
-function rockAlong(a: Vec3, b: Vec3, radius: number, seed: number, detail = 1): BufferGeometry {
+function boulderMass(a: Vec3, b: Vec3, r0: number, r1: number, seed: number, overlap = 0.12): BufferGeometry {
   const from = new Vector3(...a);
   const dir = new Vector3(...b).sub(from);
   const len = dir.length();
-  const geo = rock(1, [radius, len * 0.68, radius * 0.9], 0.26, seed, [0, 0, 0], [0, 0, 0], detail);
+  const half = len * 0.5 + overlap;
+  const geo = new IcosahedronGeometry(1, 2);
+  geo.deleteAttribute('uv');
+  const pos = geo.getAttribute('position');
+  const p = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    const h = Math.hypot(p.x, p.z) || 1e-6;
+    const t = (p.y + 1) * 0.5;
+    const bulge = Math.pow(h, 0.45);
+    const lump = 1 + (noise3(p.x * 1.6 + seed, p.y * 2.4 - seed, p.z * 1.6 + seed * 0.5) - 0.5) * 0.55;
+    const r = (r0 + (r1 - r0) * t) * bulge * lump;
+    pos.setXYZ(i, (p.x / h) * r, p.y * half * (1 + (lump - 1) * 0.3), (p.z / h) * r * 0.92);
+  }
+  geo.computeVertexNormals();
   geo.applyQuaternion(new Quaternion().setFromUnitVectors(Y, dir.normalize()));
   const mid = from.addScaledVector(dir, len * 0.5);
   geo.translate(mid.x, mid.y, mid.z);
@@ -141,20 +156,19 @@ function bodyGeometry(): BufferGeometry {
     const arm = L ? ARM_L : ARM_R;
     const fore = L ? FORE_L : FORE_R;
     const sd = L ? 0 : 20;
-    parts.push(skinRigid(paint(rock(1, [0.46, 0.4, 0.46], 0.2, 8 + sd, [sh[0] + side * 0.06, sh[1] + 0.1, sh[2]], [0, 0, side * 0.3]), S.darkStone), arm));
-    parts.push(skinRigid(paint(rockAlong(sh, el, 0.28, 9 + sd), S.stone), arm));
-    parts.push(skinBy(paint(rock(1, [0.25, 0.25, 0.25], 0.2, 10 + sd, el), S.darkStone), () => [[arm, 0.5], [fore, 0.5]]));
-    parts.push(skinRigid(paint(rockAlong(el, wr, 0.34, 11 + sd), S.stone), fore));
-    parts.push(skinRigid(paint(rock(1, [0.4, 0.34, 0.42], 0.18, 12 + sd, [wr[0] + side * 0.02, wr[1] - 0.26, wr[2] + 0.06], [0.2, 0, 0], 1), S.darkStone), fore));
+    const fist: Vec3 = [wr[0] + side * 0.03, wr[1] - 0.3, wr[2] + 0.08];
+    parts.push(skinRigid(paint(rock(1, [0.5, 0.42, 0.5], 0.22, 8 + sd, [sh[0] + side * 0.08, sh[1] + 0.1, sh[2] - 0.02], [0, 0, side * 0.35]), S.darkStone), arm));
+    parts.push(skinRigid(paint(boulderMass(sh, el, 0.34, 0.27, 9 + sd), S.stone), arm));
+    parts.push(skinRigid(paint(boulderMass(el, fist, 0.27, 0.42, 11 + sd, 0.16), S.stone), fore));
+    parts.push(skinRigid(paint(rock(1, [0.26, 0.2, 0.28], 0.25, 12 + sd, [fist[0] + side * 0.12, fist[1] + 0.12, fist[2] - 0.05], [0.4, 0, side * 0.6]), S.darkStone), fore));
 
     const hip: Vec3 = L ? J.hipL : mirror(J.hipL);
     const knee: Vec3 = L ? J.kneeL : mirror(J.kneeL);
     const ankle: Vec3 = L ? J.ankleL : mirror(J.ankleL);
     const thigh = L ? THIGH_L : THIGH_R;
     const shin = L ? SHIN_L : SHIN_R;
-    parts.push(skinRigid(paint(rockAlong(hip, knee, 0.31, 13 + sd), S.stone), thigh));
-    parts.push(skinRigid(paint(rockAlong(knee, ankle, 0.27, 14 + sd), S.darkStone), shin));
-    parts.push(skinRigid(paint(rock(1, [0.32, 0.16, 0.4], 0.18, 15 + sd, [ankle[0], 0.14, ankle[2] + 0.12]), S.stone), shin));
+    parts.push(skinRigid(paint(boulderMass(hip, knee, 0.36, 0.3, 13 + sd), S.stone), thigh));
+    parts.push(skinRigid(paint(boulderMass(knee, [ankle[0], 0.05, ankle[2] + 0.04], 0.29, 0.36, 14 + sd, 0.08), S.darkStone), shin));
   }
   return mergeParts(parts);
 }
@@ -205,7 +219,7 @@ function getAssets(): Assets {
       const glowing = crack.mul(reach);
       const seam = smoothstep(0.05, 0.015, cells.a).mul(stoneMask).mul(0.55);
 
-      const moss = smoothstep(0.62, 0.8, i.n.y.add(broad.g.sub(0.5).mul(1.1)).sub(grain.b.mul(0.2))).mul(stoneMask).mul(float(1).sub(glowing));
+      const moss = smoothstep(0.7, 0.88, i.n.y.add(broad.g.sub(0.5).mul(1.1)).sub(grain.b.mul(0.2))).mul(stoneMask).mul(float(1).sub(glowing));
       const mossColor = mix(vec3(0.13, 0.2, 0.05), vec3(0.27, 0.36, 0.1), grain.g);
       const stoneColor = b.albedo.mul(mix(float(0.72), float(1.22), broad.b)).mul(mix(float(0.85), float(1.1), grain.g));
       const cracked = mix(stoneColor, vec3(0.05, 0.04, 0.04), glowing.max(seam));

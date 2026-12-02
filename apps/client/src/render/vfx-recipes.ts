@@ -659,7 +659,7 @@ export class Recipes {
       );
     }
     this.decal(DecalKind.Burst, x, z, 2.2, this.rand() * TAU, 0, 1.2, THUNDER, 1.2, 0.9, 0);
-    this.ring(x, y, z, 0.5, 3.2, 0.24, THUNDER, 1.3);
+    this.ring(x, y, z, 0.5, 3.2, 0.24, THUNDER, 1.0);
     this.flash(x, y, z, 1.6, 3.4, 0.15, THUNDER, 2.2);
     this.sparks(x, y, z, 0, TAU, this.count(16, this.L.glow), 1.1, 0, THUNDER);
   }
@@ -693,10 +693,10 @@ export class Recipes {
     sp.vz = phase;
     sp.orbit = 1;
     sp.life = life;
-    sp.size0 = sp.size1 = spark ? 0.14 : 0.12;
-    sp.stretch = spark ? 0.45 : 0;
+    sp.size0 = sp.size1 = (spark ? 0.2 : 0.16) + radius * 0.08;
+    sp.stretch = spark ? 0.5 : 0;
     sp.seed = this.rand();
-    sp.emission = 1.4;
+    sp.emission = 1.8;
     sp.flicker = spark ? 0.6 : 0.3;
     lightUp(sp, spark ? THUNDER : PURIFY_LIGHT);
     return L.emit(this.clock.now);

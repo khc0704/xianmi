@@ -348,7 +348,7 @@ export function createGlowSpriteMaterial(layer: SpriteLayer, clock: VfxClock, ca
   const ringW = float(0.05).add(float(1).sub(t01).mul(0.06));
   const ringX = r.sub(0.8).div(ringW);
   const ringBand = exp(ringX.mul(ringX).negate()).mul(ringN.mul(0.7).add(0.55));
-  const ring = glow.mul(ringBand).add(core.mul(pow(ringBand, 3).mul(1.6))).mul(pow(float(1).sub(t01), 1.4));
+  const ring = glow.mul(ringBand).add(core.mul(pow(ringBand, 3).mul(0.8))).mul(pow(float(1).sub(t01), 1.4));
 
   const ringD = abs(r.sub(0.74)).add(texture(nt, vec2(ang.mul(0.4).add(seed), r.mul(0.3))).g.sub(0.5).mul(0.06));
   const glyphD = min(

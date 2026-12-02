@@ -56,6 +56,7 @@ export interface EntityStats {
   readonly attack: number;
   readonly critChance: number;
   readonly bodyRadius: number;
+  readonly weight: number;
   readonly maxPoise: number;
   readonly poiseRegenDelayTicks: number;
   readonly poiseRegenPerTick: number;
@@ -76,6 +77,7 @@ export const ENTITY_STATS: Readonly<Record<EntityKind, EntityStats>> = {
     attack: 100,
     critChance: 0.15,
     bodyRadius: 0.5,
+    weight: 1,
     maxPoise: 0,
     poiseRegenDelayTicks: 0,
     poiseRegenPerTick: 0,
@@ -99,6 +101,7 @@ export const ENTITY_STATS: Readonly<Record<EntityKind, EntityStats>> = {
     attack: 40,
     critChance: 0,
     bodyRadius: 0.45,
+    weight: 0.5,
     maxPoise: 0,
     poiseRegenDelayTicks: 0,
     poiseRegenPerTick: 0,
@@ -117,6 +120,7 @@ export const ENTITY_STATS: Readonly<Record<EntityKind, EntityStats>> = {
     attack: 60,
     critChance: 0,
     bodyRadius: 1.2,
+    weight: Infinity,
     maxPoise: 300,
     poiseRegenDelayTicks: 90,
     poiseRegenPerTick: 2,

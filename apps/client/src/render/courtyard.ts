@@ -222,7 +222,7 @@ function pavilion(): Kit {
   return k;
 }
 
-interface Placement {
+export interface Placement {
   x: number;
   z: number;
   yaw: number;
@@ -236,15 +236,16 @@ export interface CourtyardLayout {
   steppingStones: Placement[];
   shrubs: Placement[];
   boulders: Placement[];
+  kerb: Placement[];
 }
 
 export function planCourtyard(): CourtyardLayout {
   const lanterns: Placement[] = [];
-  for (const z of [-26, -32.5]) {
+  for (const z of [PATH_START.z - 5.5, PATH_START.z - 11]) {
     const x = pathX(z);
     lanterns.push({ x: x - 2.1, z, yaw: 0 }, { x: x + 2.1, z, yaw: 0 });
   }
-  const gz = -29;
+  const gz = PATH_START.z - 2.6;
   let pz = PATH_END_Z - 1.5;
   while (rimDistance(pathX(pz), pz) < 4.5) pz += 0.5;
   const steppingStones: Placement[] = [];
@@ -264,18 +265,30 @@ export function planCourtyard(): CourtyardLayout {
   const shrubs: Placement[] = [];
   const boulders: Placement[] = [];
   const r = rng(0xc0a7);
-  for (let i = 0; i < 40 && shrubs.length + boulders.length < 16; i++) {
+  for (let i = 0; i < 60 && shrubs.length + boulders.length < 14; i++) {
     const th = r() * Math.PI * 2;
-    const d = 12.8 + r() * 4.5;
+    const d = 11.2 + r() * 4.5;
     const x = Math.cos(th) * d;
     const z = Math.sin(th) * d;
-    if (!dry(x, z, 1.8) || lanterns.some((l) => Math.hypot(l.x - x, l.z - z) < 2)) continue;
-    (r() < 0.6 ? shrubs : boulders).push({ x, z, yaw: r() * 6.28, scale: 0.6 + r() * 0.6 });
+    if (!dry(x, z, 2.2) || lanterns.some((l) => Math.hypot(l.x - x, l.z - z) < 2.2)) continue;
+    if ([...shrubs, ...boulders].some((o) => Math.hypot(o.x - x, o.z - z) < 3)) continue;
+    (r() < 0.45 ? shrubs : boulders).push({ x, z, yaw: r() * 6.28, scale: r() < 0.5 ? 1.4 + r() * 0.6 : 2.2 + r() * 1.2 });
+  }
+  const kerb: Placement[] = [];
+  const kerbRadius = (PLAZA.kerb + PLAZA.radius) / 2;
+  const kerbCount = Math.round((Math.PI * 2 * kerbRadius) / 0.88);
+  for (let i = 0; i < kerbCount; i++) {
+    const th = (i / kerbCount) * Math.PI * 2;
+    const x = Math.cos(th) * kerbRadius;
+    const z = Math.sin(th) * kerbRadius;
+    if (waterDistance(x, z) < 0.9 || streamCoords(x, z).s < 0) continue;
+    kerb.push({ x, z, yaw: -th - Math.PI / 2 });
   }
   return {
     lanterns,
     shrubs,
     boulders,
+    kerb,
     gates: [{ x: pathX(gz), z: gz, yaw: Math.atan(PATH_SLOPE) }],
     pavilions: [{ x: pathX(pz), z: pz, yaw: Math.atan(PATH_SLOPE) }],
     steppingStones,
@@ -343,29 +356,14 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
   const stones = instancedKit([paint(slab, 0)], rock, layout.steppingStones, 'stepping-stones');
   if (stones) meshes.push(stones);
 
-  const foliage = createSurfaceMaterial('foliage', { name: 'shrubs', scale: 2.5 });
-  const shrubParts: BufferGeometry[] = [];
-  const sr = rng(0x5b);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + sr();
-    const d = i === 0 ? 0 : 0.35 + sr() * 0.3;
-    const b = blob(1, [0.55 + sr() * 0.2, 0.45 + sr() * 0.2, 0.55 + sr() * 0.2], 0.5, i * 3.7, 1);
-    b.translate(Math.cos(a) * d, 0.35 + sr() * 0.25, Math.sin(a) * d);
-    shrubParts.push(paint(b, 0));
-  }
-  const shrubs = instancedKit(shrubParts, foliage, layout.shrubs, 'shrubs');
-  if (shrubs) meshes.push(shrubs);
-  const boulderRock = createSurfaceMaterial('rock', { name: 'boulders', scale: 1.2, moss: 0.6 });
-  const boulder = blob(1, [1.1, 0.75, 0.9], 0.8, 7.7, 2);
-  boulder.translate(0, 0.35, 0);
-  const boulders = instancedKit([paint(boulder, 0)], boulderRock, layout.boulders, 'boulders');
-  if (boulders) meshes.push(boulders);
+  const kerb = instancedKit([box(0.84, 0.2, 0.52, [0, 0.06, 0])], stone, layout.kerb, 'plaza-kerb');
+  if (kerb) meshes.push(kerb);
 
   return {
     meshes,
     dispose: () => {
       for (const m of meshes) m.geometry.dispose();
-      for (const mat of [stone, roof, lacquer, gold, glow, rock, foliage, boulderRock]) mat.dispose();
+      for (const mat of [stone, roof, lacquer, gold, glow, rock]) mat.dispose();
     },
   };
 }

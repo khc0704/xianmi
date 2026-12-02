@@ -4,7 +4,7 @@ import { actorOf, input } from './test-helpers';
 import type { CombatButton } from './types';
 import { createCombatWorld, getEntities, spawnEnemy, spawnPlayer, stepCombat } from './world';
 
-const GOLDEN_PVE_TRACE = { length: 1092508, fnv1a: 1977482314 };
+const GOLDEN_PVE_TRACE = { length: 1096166, fnv1a: 2727714605 };
 
 function fnv1a(text: string, hash = 0x811c9dc5): number {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
@@ -40,7 +40,7 @@ function pveTrace(): { length: number; fnv1a: number } {
 }
 
 describe('golden PvE trace', () => {
-  it('matches the recorded trace (re-recorded for body separation and wider auto-aim)', () => {
+  it('matches the recorded trace (re-recorded for weighted body separation and wider auto-aim)', () => {
     expect(pveTrace()).toEqual(GOLDEN_PVE_TRACE);
   });
 });

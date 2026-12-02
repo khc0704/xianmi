@@ -148,7 +148,7 @@ describe('autoplay', () => {
     let slamHits = 0;
     const fights = [
       ...[1, 2, 3, 4, 5, 6].map((seed) => golemWorld(seed)),
-      ...[1, 2, 3].map((seed) => golemWorld(seed, 20000)),
+      ...[1, 2, 3, 4, 5].map((seed) => golemWorld(seed, 20000)),
     ];
     for (const { w, player, golem } of fights) {
       const s = play(w, player, { maxTicks: 90 * 30 });

@@ -22,15 +22,15 @@ function distanceOf(cam: ReturnType<typeof createFollowCamera>): number {
 }
 
 describe('framingFor', () => {
-  it('puts the cultivator at about a tenth of a desktop screen', () => {
+  it('puts the cultivator at 12–14% of a desktop screen', () => {
     for (const [w, h] of [
       [1280, 720],
       [1920, 1080],
       [2560, 1440],
     ] as const) {
       const f = bodyFraction(w, h);
-      expect(f).toBeGreaterThan(0.09);
-      expect(f).toBeLessThan(0.11);
+      expect(f).toBeGreaterThan(0.12);
+      expect(f).toBeLessThan(0.14);
     }
   });
 
@@ -46,6 +46,18 @@ describe('framingFor', () => {
     const { vfov, distance } = framingFor(390, 844);
     const width = 2 * distance * Math.tan((vfov * DEG) / 2) * (390 / 844);
     expect(width).toBeGreaterThanOrEqual(RIG.minVisibleWidth - 1e-6);
+  });
+
+  it('never goes wide-angle', () => {
+    for (const [w, h] of [
+      [1280, 720],
+      [844, 390],
+      [390, 844],
+      [300, 1000],
+    ] as const) {
+      expect(framingFor(w, h).vfov).toBeLessThanOrEqual(40);
+      expect(framingFor(w, h).vfov).toBeGreaterThanOrEqual(35);
+    }
   });
 
   it('stays inside the distance clamps for odd viewports', () => {
@@ -151,15 +163,42 @@ describe('createFollowCamera', () => {
     expect(distanceOf(cam)).toBeCloseTo(ground * RIG.flightPull, 1);
   });
 
+  it('frames the player below centre with room ahead', () => {
+    for (const [w, h] of [
+      [1280, 720],
+      [1920, 1080],
+      [844, 390],
+      [390, 844],
+    ] as const) {
+      for (const combat01 of [0, 1]) {
+        const cam = createFollowCamera(w / h);
+        cam.setViewport(w, h);
+        settle(cam, 8, { combat01 });
+        cam.camera.updateMatrixWorld();
+        const chest = new Vector3(0, RIG.lookHeight, 0).project(cam.camera);
+        expect(chest.y).toBeCloseTo(-RIG.playerDrop, 2);
+        const inklingBar10mNorth = new Vector3(0, 1.45, -10).project(cam.camera);
+        const golemBar8mNorth = new Vector3(0, 3.55, -8).project(cam.camera);
+        const golemFeet10mNorth = new Vector3(0, 0, -10).project(cam.camera);
+        const points = { inklingBar10mNorth, golemBar8mNorth, golemFeet10mNorth };
+        for (const [name, n] of Object.entries(points)) {
+          expect(n.y, `${w}x${h} combat ${combat01} ${name}`).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
   it('leans a small, capped distance toward aim and movement', () => {
     const cam = createFollowCamera(16 / 9);
     cam.setViewport(1280, 720);
+    settle(cam, 3);
+    const rest = cam.focus.clone();
     settle(cam, 3, { aimX: 1, aimZ: 0 });
-    expect(cam.focus.x).toBeCloseTo(RIG.aimAheadGround, 1);
+    expect(cam.focus.x - rest.x).toBeCloseTo(RIG.aimAheadGround, 1);
     settle(cam, 3, { aimX: 1, aimZ: 0, velocityX: 30 });
-    expect(cam.focus.x).toBeCloseTo(RIG.aheadMaxGround, 1);
+    expect(cam.focus.x - rest.x).toBeCloseTo(RIG.aheadMaxGround, 1);
     settle(cam, 3, { aimX: 50, aimZ: 50 });
-    expect(Math.hypot(cam.focus.x, cam.focus.z)).toBeLessThanOrEqual(RIG.aheadMaxGround + 1e-3);
+    expect(cam.focus.distanceTo(rest)).toBeLessThanOrEqual(RIG.aheadMaxGround + 1e-3);
   });
 
   it('keeps shake finite and lets it decay', () => {

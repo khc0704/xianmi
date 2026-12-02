@@ -73,6 +73,7 @@ export interface XianmiDebugHook {
   screenOf(id: EntityId): { x: number; y: number } | undefined;
   project(x: number, y: number, z: number): { x: number; y: number } | undefined;
   readonly cameraZoom: number;
+  readonly cameraLookAt: { x: number; y: number; z: number };
 }
 
 type DebugWindow = { __xianmi?: XianmiDebugHook };
@@ -233,6 +234,10 @@ export function installDevHook(access: DevAccess): () => void {
     project: (x, y, z) => access.project(x, y, z),
     get cameraZoom() {
       return camera.zoom;
+    },
+    get cameraLookAt() {
+      const l = camera.lookAt;
+      return { x: l.x, y: l.y, z: l.z };
     },
   };
   (window as unknown as DebugWindow).__xianmi = hook;

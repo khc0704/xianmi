@@ -56,9 +56,15 @@
   （`COMBAT.autoAimAnyDirectionRange`）；錐外分數 +2 m（`autoAimOffConePenalty`）。`combat.test.ts` 4 個新案例。
 - Golden 刻意重錄為 `{ length: 1092508, fnv1a: 1977482314 }`（原因：身體分離 + 自動鎖定放寬），
   請總監記進 `docs/decisions.md`。
+- 依重量分離（總監追加第二輪，D-030..D-033 之後）：`EntityStats.weight`（玩家 1、小墨妖 0.5、石魈
+  `Infinity` = 不可推動），`separation.ts` 改成一個配對迴圈（玩家在前、怪物在後，玩家對玩家跳過），重疊深度
+  依重量倒數分配；玩家也會被推（每 tick ≤ 0.2 m、夾回可走範圍）。石魈擋住玩家，玩家推不動它。
+  `separation.test.ts` 改成 9 個；`combat.test.ts` 驚雷步 6 m 改在空場量（石魈列現在會擋住衝刺）。
+  Golden **再次刻意重錄**為 `{ length: 1096166, fnv1a: 2727714605 }`。石魈長戰回到 45–47 s，所以
+  `autoplay.test.ts` 長戰改為 5 場（重砸落地合計 28 次，門檻 15）。分離 31–40 µs/tick（1 + 150）。
 - 自動戰鬥配合：普攻打得到但終點會出拴繩時退回站位範圍（以前原地等，分離後石魈被推出去會卡很久）。
   長戰 20000 HP 石魈：分離後 97–105 s → 修正後 67–76 s，仍 0 次被打中。
-- 戰鬥測試共 101 個全過。技術說明 §5、§8、§13、§14、§15 已更新。
+- 戰鬥測試共 105 個全過。技術說明 §5、§8、§13、§14、§15 已更新。
 
 ## 下一步
 
@@ -90,7 +96,7 @@
 - 自動戰鬥只能讀 `AutoplayWorld`（tick、entities、options）＋公開資料；不可讀 `actors` / `rng`（有 Proxy 測試）。
   改技能資料（前搖、無敵幀、位移）會直接改變閃避時機，`autoplay.test.ts` 的腳本重砸/橫掃案例會抓到。
 - 自動戰鬥的效能數字要跑 900 tick 看穩定狀態；300 tick 的平均大多是 JIT 暖機。
-- 身體分離改變了 PvE 結果（golden 已重錄）。玩家永遠不被推，所以玩家可以推著精英（石魈）走，速度上限是
-  自己的移動/技能位移；若要「重的怪推不動」，之後在 `ENTITY_STATS` 加重量欄位，由總監決定。
+- 身體分離改變了 PvE 結果（golden 已重錄兩次）。玩家會被小墨妖推 1/3、被石魈推滿深度；客戶端預測看不到
+  這部分，會收到修正（每 tick ≤ 0.2 m）。重量為 `Infinity` 的兩個身體重疊時都不動；重量不可為 0。
 - 2026-12-02 跑全專案測試時，`apps/client/src/net/net-session.test.ts` 有 13 個失敗（`packCombat`，
   `packages/shared/src/protocol/codec.ts:87` 的 TypeError），屬後端 #1 進行中的 protocol 工作，不是戰鬥。

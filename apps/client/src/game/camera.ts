@@ -28,22 +28,23 @@ const DEG = Math.PI / 180;
 
 export const RIG = {
   yaw: 0,
-  fov: 40,
-  portraitFovBoost: 8,
-  pitch: 52 * DEG,
+  fov: 38,
+  portraitFovBoost: 2,
+  pitch: 40 * DEG,
+  playerDrop: 0.2,
   flightPull: 1.35,
   distanceMin: 0.8,
   distanceMax: 1.25,
   distanceMaxFlight: 1.35,
   bodyHeight: 1.9,
-  bodyFractionDesktop: 0.097,
-  bodyFractionPhone: 0.118,
+  bodyFractionDesktop: 0.13,
+  bodyFractionPhone: 0.135,
   phoneShortSide: 430,
   desktopShortSide: 720,
   minVisibleWidth: 9,
   minDistance: 7,
   maxDistance: 40,
-  combatZoom: 0.92,
+  combatZoom: 0.95,
   combatHold: 1.5,
   combatInOmega: 2.4,
   combatOutOmega: 1.1,
@@ -214,15 +215,16 @@ export function createFollowCamera(aspect: number): FollowCamera {
     const aheadMax = MathUtils.lerp(RIG.aheadMaxGround, RIG.aheadMaxFlight, f01);
     const [aheadX, aheadZ] = capped(moveX + aimX * aimAhead, moveZ + aimZ * aimAhead, aheadMax);
 
-    const desiredX = target.x + aheadX;
-    const desiredY = target.y * RIG.altitudeFollow + RIG.lookHeight;
-    const desiredZ = target.z + aheadZ;
     const distanceScale = MathUtils.clamp(
       MathUtils.lerp(1, RIG.flightPull, f01) * MathUtils.lerp(1, RIG.combatZoom, c01) * zoom,
       RIG.distanceMin,
       MathUtils.lerp(RIG.distanceMax, RIG.distanceMaxFlight, f01),
     );
     const desiredDist = framing.distance * distanceScale;
+    const drop = dropOffset(desiredDist, framing.vfov);
+    const desiredX = target.x + aheadX - sinYaw * drop;
+    const desiredY = target.y * RIG.altitudeFollow + RIG.lookHeight;
+    const desiredZ = target.z + aheadZ - cosYaw * drop;
 
     if (snapNext) {
       fx.reset(desiredX);
@@ -314,6 +316,11 @@ export function createFollowCamera(aspect: number): FollowCamera {
       snapNext = true;
     },
   };
+}
+
+function dropOffset(distance: number, vfovDeg: number): number {
+  const tanAlpha = RIG.playerDrop * Math.tan((vfovDeg * DEG) / 2);
+  return (tanAlpha * distance) / (Math.sin(RIG.pitch) + tanAlpha * Math.cos(RIG.pitch));
 }
 
 function finiteOr0(v: number | undefined): number {
