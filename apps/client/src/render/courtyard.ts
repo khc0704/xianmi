@@ -27,7 +27,7 @@ import { rng } from './random';
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
 
-export const PLAZA = { radius: 10, ring: 1.55, stone: 1.35 } as const;
+export const PLAZA = { radius: 9.85, kerb: 9.3, ring: 1.55, stone: 1.35 } as const;
 
 const CROSSING_U = -6;
 const crossing = (() => {
@@ -54,9 +54,16 @@ export interface Paving {
   tone: FloatNode;
   path: FloatNode;
   plaza: FloatNode;
+  kerb: FloatNode;
+  apron: FloatNode;
 }
 
-export function pavingTSL(p: Vec2Node): Paving {
+export interface PavingWater {
+  distance: FloatNode;
+  side: FloatNode;
+}
+
+export function pavingTSL(p: Vec2Node, water: PavingWater): Paving {
   const r = length(p);
   const a = atan(p.y, p.x).div(Math.PI * 2).add(0.5);
   const ringF = r.div(PLAZA.ring);
@@ -69,12 +76,21 @@ export function pavingTSL(p: Vec2Node): Paving {
   const dr = min(ringFr, float(1).sub(ringFr)).mul(PLAZA.ring);
   const da = min(cellFr, float(1).sub(cellFr)).mul(r.mul(Math.PI * 2).div(count));
   const centre = step(ringI, float(0.5));
-  const edgePlaza = select(centre.greaterThan(0.5), float(PLAZA.ring).sub(r), min(dr, da));
   const engraved = smoothstep(0.015, 0.05, abs(r.sub(1.0))).mul(smoothstep(0.015, 0.05, abs(r.sub(0.55))));
+  const kerbCount = Math.round((Math.PI * 2 * PLAZA.kerb) / 0.9);
+  const kerbCell = fract(a.mul(kerbCount));
+  const daKerb = min(kerbCell, float(1).sub(kerbCell)).mul((Math.PI * 2 * PLAZA.kerb) / kerbCount);
+  const ringKerb = step(PLAZA.kerb, r);
+  const bankKerb = step(water.distance, 1.15).mul(float(1).sub(ringKerb));
+  const kerb = max(ringKerb, bankKerb);
+  const kerbEdge = min(
+    daKerb,
+    mix(min(r.sub(PLAZA.kerb), float(PLAZA.radius).sub(r)), min(water.distance.sub(0.55), float(1.15).sub(water.distance)), bankKerb),
+  );
+  const edgePlaza = select(kerb.greaterThan(0.5), kerbEdge, select(centre.greaterThan(0.5), float(PLAZA.ring).sub(r), min(dr, da)));
   const plazaHash = hash12(vec2(ringI.mul(1.37), cellI.mul(0.91)));
-  const ragged = surfaceNoiseAt(p.mul(0.06), 'g').sub(0.5).mul(5);
-  const keep = float(1).sub(smoothstep(PLAZA.radius - 4, PLAZA.radius + 0.5, r.add(ragged)));
-  const plazaCover = step(plazaHash.mul(0.85), keep).mul(step(r, PLAZA.radius + 1.5));
+  const plazaCover = step(r, PLAZA.radius).mul(water.side).mul(step(0.55, water.distance));
+  const apron = smoothstep(PLAZA.radius + 0.9, PLAZA.radius, r).mul(float(1).sub(plazaCover)).mul(water.side);
 
   const z = p.y;
   const cx = float(PATH_START.x)
@@ -98,7 +114,8 @@ export function pavingTSL(p: Vec2Node): Paving {
   const chip = surfaceNoiseAt(p.mul(1.7), 'b').sub(0.5).mul(0.05);
   const stone = smoothstep(0.035, 0.1, edge.add(chip)).mul(cover).mul(mix(float(1), engraved, centre.mul(usePlaza)));
   const tone = mix(pathHash, plazaHash, usePlaza);
-  return { cover, stone, tone, path: inPath, plaza: usePlaza.mul(plazaCover) };
+  const plaza = usePlaza.mul(plazaCover);
+  return { cover, stone, tone, path: inPath, plaza, kerb: kerb.mul(plaza), apron };
 }
 
 function roofGeometry(halfW: number, halfD: number, ridgeHalf: number, rise: number, upturn: number): BufferGeometry {
