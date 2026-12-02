@@ -2,7 +2,8 @@
 
 2.5D ink-wash (水墨) xianxia MMORPG + PvP for desktop and mobile browsers. Read `docs/` before working:
 `docs/vision.md` (what), `docs/architecture.md` (how), `docs/art-direction.md`, `docs/roadmap.md`
-(current milestone + acceptance criteria), `docs/decisions.md` (decision log — append, never rewrite).
+(current milestone + acceptance criteria), `docs/combat.md` (combat design), `docs/decisions.md`
+(decision log — append, never rewrite).
 
 ## Roles
 
@@ -50,3 +51,6 @@ URL flags: `?backend=webgl2` forces the WebGL2 fallback, `?quality=low|medium|hi
 In the cloud dev container headless Chromium cannot render WebGPU (instance dropped) — always screenshot with
 `?backend=webgl2`, and keep render code backend-agnostic (TSL) so the WebGPU path works on real devices.
 `screenshots/` is gitignored.
+
+The GitHub repository uses the **SHA-256** object format; a local repo must be SHA-256 too
+(`git init --object-format=sha256`) or pushes fail with "receiving end does not support this repository's hash algorithm".
