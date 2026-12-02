@@ -12,6 +12,7 @@ export {
   type ShapeDef,
 } from './geometry';
 export type { PvpMode } from './hostility';
+export { keepOnWalkable, type Walkable } from './walkable';
 export {
   createAutoplay,
   type Autoplay,

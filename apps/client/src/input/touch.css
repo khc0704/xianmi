@@ -203,6 +203,20 @@
     inset 0 1px 1px rgba(255, 250, 230, 0.8),
     inset 0 -1px 2px rgba(40, 20, 0, 0.5);
 }
+.xm-rim::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1.5%;
+  width: max(6px, 7%);
+  aspect-ratio: 1;
+  transform: translateX(-50%) rotate(45deg);
+  background: radial-gradient(circle at 35% 35%, #eafff6, #3fb48d 55%, #0d4a3a);
+  box-shadow:
+    0 0 0 1px rgba(28, 16, 3, 0.9),
+    0 0 0 1.5px var(--xm-gold-300);
+  z-index: 1;
+}
 .xm-rim::after {
   content: '';
   position: absolute;

@@ -22,7 +22,7 @@ export interface Scenery {
   dispose?(): void;
 }
 
-/** Playable area is the flat XZ plane at y = 0 (clear of props within 25 m of the origin). */
+/** Playable area is the flat XZ plane at y = 0; set dressing is visual only (no collision). */
 export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const fog = applyWorldFog(scene);
   const tier = quality.tier;

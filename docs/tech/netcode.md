@@ -195,7 +195,7 @@
 - C2S 只有三種訊息，欄位集合完全相符；`b` ∈ [0, 15]、`ax`/`az` 必須成對、`vt` 為非負整數。
 - 每 tick 只套用一則輸入；按鍵受模擬緩衝與冷卻限制；瞄準由模擬正規化；移動上限由模擬保證，閒置 / 移動中的玩家每 tick 再以
   `isWithinMovementBounds` 檢查。
-- `viewTick` 依每連線 RTT 夾限（§9）。
+- `viewTick` 依每連線 RTT 夾限；宣稱未來 tick 記違規，落後的只計數（§9）。
 - 沒有任何輸入（或只有移動）的玩家打不到任何東西（測試 `a client without valid inputs cannot damage anything`）。
 - 地面：模擬的可走區域（青雲台 `PLATEAU_WALKABLE`）擋住邊緣。空中：可走區域不管飛行，伺服器以「拴繩」補上——
   離出生點超過 `WORLD_RADIUS` 時把移動輸入改成朝內（客戶端會被校正）。

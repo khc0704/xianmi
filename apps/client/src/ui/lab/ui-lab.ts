@@ -72,6 +72,7 @@ const frozenAt = Number(params.get('freeze') ?? NaN);
 let last = performance.now();
 let elapsed = Number(params.get('t') ?? 0);
 let floatTimer = Number.isFinite(frozenAt) ? 1.4 - Math.max(0, frozenAt - 0.3) : 0;
+if (params.get('toast')) hud.toast(t(params.get('toast') === 'on' ? 'unmuted' : 'muted'));
 if (params.get('banner') !== '0')
   hud.banner(t(params.get('banner') === 'defeat' ? 'defeated' : 'waveIncoming'), 1e9,
     params.get('banner') === 'defeat' ? 'defeat' : 'wave');

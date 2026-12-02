@@ -18,4 +18,6 @@
 | PvP 地基：延遲補償、陣營規則、控制遞減 | 戰鬥 #1 | M3 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | 挂機自動戰鬥 AI | 戰鬥 #1 | M2 | `packages/shared/src/combat/autoplay*.ts` | 完成（挂機 14 項測試、推擠、自動鎖定；shared 199 測試） | `handoff/combat-sim.md` |
 | 權威伺服器、協議、客戶端網路層、壓力測試 | 後端 #1 | M2 | `apps/server/`、`packages/shared/src/protocol/`、`apps/client/src/net/` | 完成（單一分線 500 人，tick p99 約 10–13 ms） | `handoff/backend-realtime.md` |
+| 伺服器權威戰鬥、刷怪、協議 v2、客戶端預測 | 後端 #1 | M2 | 同上 | 完成（389 測試通過；200 機器人戰鬥壓測 p99 約 15 ms） | `handoff/backend-realtime.md` |
+| 連線模式接入遊戲（`?server=`） | 客戶端 #1 | M2 | `game/`、`main.ts` | 待鏡頭完成後開始 | `handoff/client-net.md` |
 | 伺服器權威戰鬥、伺服器端刷怪、戰鬥協議 | 後端 #1（接手者） | M2 | 同上 + `scripts/load-test.mjs` | 進行中 | `handoff/backend-realtime.md` |

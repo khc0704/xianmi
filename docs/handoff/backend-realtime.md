@@ -27,9 +27,11 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
   （`RemoteView extends CombatEntityView`、戰鬥欄位、重生切斷、`hostile`）、`events.ts`（`EventQueue`、`primaryActor`）、
   `net-session.ts`（`tick(ClientInput): NetFrame`）、`net-client.ts`（`sendInput(seq, ClientInput)`）、
   `test-harness.ts`（FakeServer 跑真的戰鬥模擬）。
-- 測試：shared protocol 71、server 65（zone-room 32、spawner 4、input-queue 9、aoi 4、server 整合 16 含「兩個 ws 客戶端、一個打怪、
+- 測試：shared protocol 71、server 66（zone-room 32、spawner 4、input-queue 9、aoi 4、server 整合 17 含「兩個 ws 客戶端、一個打怪、
   兩個都收到 hit」）、client net 40。全專案 `pnpm test` 389 通過；`pnpm -r --no-bail typecheck` 全綠。
-- 壓測：`scripts/load-test.mjs` 機器人會追怪、普攻、放技能、閃避；`--zone=qingyun|open`。結果見 server.md §6。
+- 壓測：`scripts/load-test.mjs` 機器人會追怪、普攻、放技能、閃避；`--zone=qingyun|open`。結果見 server.md §6
+  （模擬 p50 約 0.6 ms；青雲台 200 人 47 KB/s/人，建議分線容量 60–100）。
+- viewTick：宣稱未來 tick 記違規；落後只計數 `input.viewtick_behind`（伺服器停頓曾讓所有機器人各吃一次違規）。
 - 文件：netcode.md（全面改寫成 v2，含 game.ts / main.ts 接線步驟）、server.md。
 
 ## 進行中

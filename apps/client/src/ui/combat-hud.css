@@ -154,7 +154,14 @@
   grid-area: energy;
   width: clamp(180px, 24vw, 300px);
   height: 7px;
+  padding: 2px 6px;
   overflow: visible;
+  border-radius: var(--xm-r-pill);
+  background: linear-gradient(180deg, rgba(4, 10, 30, 0.72), rgba(12, 22, 60, 0.62));
+  box-shadow:
+    0 0 0 1px rgba(127, 155, 255, 0.35),
+    0 0 0 2px rgba(4, 8, 20, 0.6),
+    0 1px 4px rgba(3, 10, 14, 0.4);
 }
 .xm-energy polyline {
   fill: none;
@@ -163,8 +170,8 @@
   vector-effect: non-scaling-stroke;
 }
 .xm-energy-track {
-  stroke: rgba(8, 14, 40, 0.62);
-  stroke-width: 3;
+  stroke: rgba(127, 155, 255, 0.28);
+  stroke-width: 1.6;
 }
 .xm-energy-fill {
   stroke: var(--xm-thunder-core);
