@@ -106,7 +106,6 @@ export function blankSprite(): SpriteSpec {
 
 export class SpriteLayer {
   readonly pool: InstancePool;
-  /** Reusable spec: fill it, then call `emit`. */
   readonly spec = blankSprite();
 
   constructor(capacity: number) {

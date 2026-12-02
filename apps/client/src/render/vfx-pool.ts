@@ -56,10 +56,6 @@ export function quadGeometry(size: number, capacity: number): InstancedBufferGeo
   return g;
 }
 
-/**
- * Fixed-capacity ring of GPU instances backed by one interleaved buffer. Slots are reused
- * oldest-first; only the range written since the last flush is uploaded.
- */
 export class InstancePool {
   readonly data: Float32Array;
   readonly buffer: InstancedInterleavedBuffer;
@@ -99,7 +95,6 @@ export class InstancePool {
     return mesh;
   }
 
-  /** Reserve a slot alive until `now + life`; returns the slot index. Evicts the oldest if full. */
   alloc(now: number, life: number): number {
     let slot = this.cursor;
     for (let i = 0; i < FREE_SLOT_SCAN; i++) {
@@ -138,12 +133,10 @@ export class InstancePool {
     if (slot > this.dirtyHi) this.dirtyHi = slot;
   }
 
-  /** Fraction of the pool that is free (0..1). */
   headroom(): number {
     return 1 - this.live / this.capacity;
   }
 
-  /** Recount live slots and hide the mesh once everything has expired. */
   refresh(now: number): void {
     let live = 0;
     for (let i = 0; i < this.capacity; i++) if (this.deathAt[i]! > now) live++;
@@ -151,7 +144,6 @@ export class InstancePool {
     if (this.mesh) this.mesh.visible = now < this.lastDeath;
   }
 
-  /** Upload the slots written since the last flush. */
   flush(now: number): void {
     if (this.dirtyHi < this.dirtyLo) return;
     if (this.mesh) this.mesh.visible = now < this.lastDeath;

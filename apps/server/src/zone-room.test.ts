@@ -468,7 +468,7 @@ describe('lag compensation clamp and input strikes', () => {
     expect(room.rewindAllowance(p)).toBe(COMBAT.maxRewindTicks);
   });
 
-  it('view ticks older than the allowance are clamped; absurd claims strike', () => {
+  it('view ticks older than the allowance are clamped; future claims strike, stale ones are only counted', () => {
     const counters = new (class {
       readonly v = new Map<string, number>();
       inc(k: string, by = 1) {
@@ -489,10 +489,12 @@ describe('lag compensation clamp and input strikes', () => {
     room.step();
     expect(counters.v.get('lagcomp.clamped')).toBe(1);
 
-    expect(d.send(STILL, { vt: room.tick + 30 }).strike).toBe('viewTick out of range');
-    expect(d.send(STILL, { vt: 0 }).strike).toBeUndefined();
+    expect(d.send(STILL, { vt: room.tick + 30 }).strike).toBe('viewTick in the future');
+    expect(d.send(STILL, { vt: room.tick + 30 }).strike).toBeUndefined();
     for (let t = 0; t < 30; t++) room.step();
-    expect(d.send(STILL, { vt: 0 }).strike).toBe('viewTick out of range');
+    expect(d.send(STILL, { vt: 0 }).strike).toBeUndefined();
+    expect(counters.v.get('input.viewtick_strike')).toBe(1);
+    expect(counters.v.get('input.viewtick_behind')).toBe(1);
   });
 
   it('the repeated input of a starved tick keeps its view tick', () => {

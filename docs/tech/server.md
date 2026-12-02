@@ -108,7 +108,7 @@ log.ts / metrics.ts / ids.ts
   replica + 事件）、`netMs`（AOI + 編碼 + 送出）、伺服器量到的 RTT，各自 p50/p90/p99/max；CPU、記憶體、所有計數器。
   `?reset=1` 從現在開始新的量測視窗（壓測暖機後用）。
 - 主要計數器：`net.in.*` / `net.out.*`（含各訊息類型的位元組）、`snap.sent`、`snap.entities`、`snap.combat_views`、`snap.events`、
-  `snap.skipped_congested`、`aoi.enter/leave`、`input.overflow/stale/rate_strike/viewtick_strike`、`lagcomp.clamped`、
+  `snap.skipped_congested`、`aoi.enter/leave`、`input.overflow/stale/rate_strike/viewtick_strike/viewtick_behind`、`lagcomp.clamped`、
   `combat.<事件型別>`、`spawn.enemy`、`spawn.no_handle`、`player.join/resume/leave/death/respawn`、`conn.strike`、
   `conn.kick.<code>`、`conn.refused.<reason>`、`tick.overrun_skipped`、`sim.bounds_violation`、`sim.leash`。
 - 日誌事件：`server.listening`、`line.open/close`（含 seed、PvP、刷怪區數）、`player.join/leave`、`conn.kick`、`conn.strike`

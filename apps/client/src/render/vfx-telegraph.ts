@@ -9,7 +9,6 @@ import {
   length,
   max,
   min,
-  mix,
   positionGeometry,
   select,
   sign,
@@ -86,7 +85,6 @@ export class TelegraphLayer {
     d[o + 11] = 0;
   }
 
-  /** Fade out any live telegraph of `caster` (interrupted cast). */
   cancel(caster: string, now: number): void {
     const d = this.pool.data;
     for (let slot = 0; slot < this.casters.length; slot++) {

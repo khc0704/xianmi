@@ -52,11 +52,6 @@ export const MATTER = {
   ghost: new Color(VFX_HEX.ghost),
 } as const;
 
-/**
- * Transparent material blended as premultiplied "over + add": the shader writes
- * rgb = matter * alpha + emission and a = alpha, so dark smoke and HDR glow share one draw call.
- * The emission also goes to the post chain's `emissive` attachment (selective bloom).
- */
 export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
   const m = new MeshBasicNodeMaterial();
   m.name = name;

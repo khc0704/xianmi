@@ -376,6 +376,7 @@ async function main() {
       eventsPerSnapshot: (c['snap.events'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
       combatViewsPerSnapshot: (c['snap.combat_views'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
       lagcompClamped: c['lagcomp.clamped'] ?? 0,
+      viewBehind: c['input.viewtick_behind'] ?? 0,
     },
     downBytesByType: Object.fromEntries(
       ['snap', 'enter', 'leave', 'pong'].map((t) => [t, (c[`net.out.bytes.${t}`] ?? 0) / Math.max(1, alive.length) / seconds / 1024]),
@@ -402,7 +403,7 @@ async function main() {
       `  by type    ${Object.entries(result.downBytesByType).map(([t, v]) => `${t} ${fmt(v)}`).join(', ')} KB/s`,
       `snapshots    ${fmt(result.snapshotsPerClientPerS, 1)}/s per client, ${fmt(result.avgEntitiesPerSnapshot, 1)} views + ${fmt(result.combat.combatViewsPerSnapshot, 1)} combat views + ${fmt(result.combat.eventsPerSnapshot, 1)} events per snapshot`,
       `combat       ${result.combat.enemiesAlive} enemies alive / ${result.combat.entities} entities; ${fmt(result.combat.hitsPerS, 1)} hits/s, ${fmt(result.combat.killsPerS, 1)} kills/s, ${fmt(result.combat.skillStartsPerS, 1)} skill starts/s, ${fmt(result.combat.enemiesSpawnedPerS, 1)} spawns/s, ${result.combat.playerDeaths} player deaths`,
-      `             bots fighting ${fmt(result.combat.botsInCombatPct, 0)}% of ticks, own hits seen ${fmt(result.combat.ownHitsSeenPerBotPerS)}/s per bot, lag-comp clamps ${result.combat.lagcompClamped}`,
+      `             bots fighting ${fmt(result.combat.botsInCombatPct, 0)}% of ticks, own hits seen ${fmt(result.combat.ownHitsSeenPerBotPerS)}/s per bot, lag-comp clamps ${result.combat.lagcompClamped}, stale view claims ${result.combat.viewBehind}`,
       `rtt ms       p50 ${fmt(result.rttMs.p50)}  p99 ${fmt(result.rttMs.p99)} (loopback, includes generator queueing; server ws-ping p50 ${fmt(result.rttMs.serverProbeP50)})`,
       `anomalies    overflow ${result.inputs.overflow}, stale ${result.inputs.stale}, congested skips ${result.snapshotsSkippedCongested}, overrun ticks ${result.tickOverrunSkipped}, strikes ${result.strikes}`,
       `generator    cpu ${fmt(result.generatorCpuPercent, 1)}% of one core`,

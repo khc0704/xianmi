@@ -55,9 +55,9 @@ async function main(): Promise<void> {
     if (q.get('freeze') !== '1') ch.update(dt, { speed01: speed, flying: fly });
     scenery?.update(dt, new Vector3(target.x, 0, target.z));
     gfx.render();
-    if (++frame === 10) {
+    if (++frame === 10 || frame === 45) {
       const { drawCalls, triangles } = gfx.renderer.info.render;
-      console.info(`[lookdev] tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
+      console.info(`[lookdev] frame=${frame} tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
     }
   });
 }

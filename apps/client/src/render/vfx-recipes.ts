@@ -71,7 +71,6 @@ export interface FxLayers {
   decals: DecalLayer;
 }
 
-/** Effect recipes: each composes sprites, strokes and ground decals into one readable beat. */
 export class Recipes {
   constructor(
     private readonly L: FxLayers,
@@ -403,7 +402,6 @@ export class Recipes {
     }
   }
 
-  /** A jagged bolt from the sky onto a ground point, with branches and an optional impact. */
   bolt(x: number, z: number, scale: number, delay: number, impact: boolean, light: ElementLight = THUNDER): void {
     const now = this.clock.now;
     const st = this.L.strokes.spec;
@@ -500,7 +498,6 @@ export class Recipes {
     }
   }
 
-  /** Glowing crack web spreading over the ground from a point; cools into scorch lines. */
   crackWeb(x: number, z: number, radius: number, delay: number, light: ElementLight, arms0 = 7): void {
     const now = this.clock.now;
     const st = this.L.strokes.spec;

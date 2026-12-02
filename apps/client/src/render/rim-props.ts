@@ -17,23 +17,23 @@ interface Kind {
 const KINDS: Kind[] = [
   {
     models: ['rock_07', 'rock_09', 'stone_01', 'rock_moss_set_02'],
-    count: { low: 12, medium: 24, high: 36 },
+    count: { low: 12, medium: 20, high: 36 },
     size: [0.9, 2.4],
     ring: [-0.2, 1.2],
     sink: 0.18,
-    shadow: true,
+    shadow: false,
   },
   {
     models: ['shrub_03', 'shrub_04'],
-    count: { low: 0, medium: 10, high: 18 },
+    count: { low: 0, medium: 8, high: 18 },
     size: [1.3, 2.2],
     ring: [-0.1, 0.6],
     sink: 0.05,
-    shadow: true,
+    shadow: false,
   },
   {
     models: ['fern_02'],
-    count: { low: 0, medium: 12, high: 24 },
+    count: { low: 0, medium: 8, high: 24 },
     size: [0.9, 1.4],
     ring: [-0.3, 0.4],
     sink: 0,

@@ -98,7 +98,7 @@ const DEFAULT_LAG_COMP: LagCompOptions = { interpMs: 100, interpMaxMs: 250, tole
 const QUEUE_SLACK_TICKS = 3;
 const UNMEASURED_RTT_MS = 1000;
 const VIEW_FUTURE_SLACK_TICKS = 3;
-const VIEW_STRIKE_SLACK_TICKS = 15;
+const VIEW_BEHIND_LOG_SLACK_TICKS = 15;
 const VIEW_STRIKE_INTERVAL_TICKS = TICK_RATE;
 const RATE_WINDOW_TICKS = 3 * TICK_RATE;
 const RATE_WINDOW_ALLOWANCE = RATE_WINDOW_TICKS * 1.25 + 20;
@@ -403,10 +403,14 @@ export class ZoneRoom {
 
     if (msg.vt !== undefined && this.tick - p.lastViewStrikeTick >= VIEW_STRIKE_INTERVAL_TICKS) {
       const behind = this.tick - msg.vt;
-      if (behind < -VIEW_FUTURE_SLACK_TICKS || behind > this.expectedViewLag(p) + VIEW_STRIKE_SLACK_TICKS) {
+      if (behind < -VIEW_FUTURE_SLACK_TICKS) {
         p.lastViewStrikeTick = this.tick;
         counters?.inc('input.viewtick_strike');
-        strike ??= 'viewTick out of range';
+        strike ??= 'viewTick in the future';
+      } else if (behind > this.expectedViewLag(p) + VIEW_BEHIND_LOG_SLACK_TICKS) {
+        p.lastViewStrikeTick = this.tick;
+        counters?.inc('input.viewtick_behind');
+        this.log.debug('lagcomp.view_behind', { player: p.id, behind, rttMs: p.rttMs });
       }
     }
     return strike === undefined ? { result } : { result, strike };
