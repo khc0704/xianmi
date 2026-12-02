@@ -312,7 +312,7 @@ async function main(): Promise<void> {
   const add = (d: Omit<Station, 'visual' | 'tag'>) => {
     const visual = d.kind === 'cultivator' ? createCultivator() : createEnemyVisual(d.kind);
     visual.root.position.copy(d.pos);
-    visual.root.rotation.y = d.yaw;
+    visual.root.rotation.y = d.yaw + (num('face', 0) * Math.PI) / 180;
     scene.add(visual.root);
     let tag: HTMLDivElement | null = null;
     if (showTags) {
@@ -339,9 +339,9 @@ async function main(): Promise<void> {
   const kind = q.get('kind');
   const focusY = { stoneGolem: 1.5, cultivator: 1.0 }[kind ?? ''] ?? 0.5;
   const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
-  const pitch = (num('pitch', 50) * Math.PI) / 180;
+  const pitch = (num('pitch', 52) * Math.PI) / 180;
   const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
-  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 17 : 20);
+  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
   buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);
@@ -392,6 +392,17 @@ async function main(): Promise<void> {
     } else if (measure && frame === 9) {
       enemyCalls = info.drawCalls - baseline;
       console.info(`[enemies-lab] creatures=${stations.length} drawCalls=${enemyCalls} total=${info.drawCalls} triangles=${info.triangles}`);
+      const perKind = new Map<string, number>();
+      for (const st of stations) {
+        if (perKind.has(st.kind)) continue;
+        let tris = 0;
+        st.visual.root.traverse((o) => {
+          const g = (o as Mesh).geometry;
+          if (g) tris += (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+        });
+        perKind.set(st.kind, Math.round(tris));
+      }
+      console.info(`[enemies-lab] triangles per kind ${JSON.stringify(Object.fromEntries(perKind))}`);
     }
     if (showTags) {
       for (const s of stations) {

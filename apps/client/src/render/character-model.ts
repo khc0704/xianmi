@@ -245,22 +245,24 @@ function hair(): BufferGeometry[] {
   );
   fall.scale(1, 1, 0.75);
   fall.translate(0, 0, -0.03);
+  scaleAbout(fall, HEAD_PIVOT, HEAD_SCALE);
   const ribbons = [1, -1].map((side) =>
     paint(
       tube(
         [
-          [side * 0.02, 1.8, -0.07],
-          [side * 0.035, 1.72, -0.12],
-          [side * 0.04, 1.6, -0.14],
+          [side * 0.03, 1.81, -0.08],
+          [side * 0.05, 1.72, -0.14],
+          [side * 0.06, 1.56, -0.17],
         ],
-        0.009,
-        0.004,
+        0.013,
+        0.006,
         5,
         6,
       ),
       S.azure,
     ),
   );
+  for (const r of ribbons) scaleAbout(r, HEAD_PIVOT, HEAD_SCALE);
   return [
     skinBy(paint(fall, S.hair), (p) => [
       [B.HEAD, 1 - smoothstepN(1.62, 1.45, p.y)],

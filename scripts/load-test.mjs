@@ -1,5 +1,5 @@
-// Usage: node scripts/load-test.mjs [--bots=200] [--duration=20] [--warmup=5] [--spread=300]
-//        [--ramp=100] [--url=ws://host:port/ws] [--json]
+// Usage: node scripts/load-test.mjs [--bots=200] [--duration=20] [--warmup=5] [--zone=qingyun|open]
+//        [--spread=300] [--ramp=100] [--url=ws://host:port/ws] [--json]
 // Without --url it starts apps/server on a free port in a child process. See docs/tech/server.md.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -20,10 +20,18 @@ const args = Object.fromEntries(
 const BOTS = Number(args.bots ?? 200);
 const DURATION_S = Number(args.duration ?? 20);
 const WARMUP_S = Number(args.warmup ?? 5);
-const SPREAD = Number(args.spread ?? 300);
+const ZONE = args.zone ?? 'qingyun';
+const SPREAD = ZONE === 'open' ? Number(args.spread ?? 300) : 45;
 const RAMP_PER_S = Number(args.ramp ?? 100);
 const TICK_MS = 1000 / 30;
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
+const ENEMY_TEAM = 1;
+const DEAD = 7;
+const EV_HIT = 2;
+const EV_DEATH = 9;
+const BUTTON = { attack: 1, skill1: 2, skill2: 4, dodge: 8 };
+const AGGRO_M = 25;
+const MELEE_M = 1.8;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,8 +46,34 @@ async function freePort() {
   });
 }
 
+function openFieldRegions() {
+  const regions = [];
+  const step = SPREAD / 2;
+  for (let gx = -1; gx <= 1; gx++) {
+    for (let gz = -1; gz <= 1; gz++) {
+      regions.push({
+        id: `g${gx + 1}${gz + 1}`,
+        x: gx * step,
+        z: gz * step,
+        radius: step / 2,
+        packs: 3,
+        packSize: [3, 5],
+        packSpread: 2.6,
+        golemChance: 0.25,
+        maxGolems: 1,
+        respawnSeconds: 20,
+      });
+    }
+  }
+  return regions;
+}
+
 async function startServer() {
   const port = await freePort();
+  const zoneEnv =
+    ZONE === 'open'
+      ? { ZONE_ID: 'open', SPAWN_REGIONS: JSON.stringify(openFieldRegions()), WORLD_RADIUS: String(SPREAD + 100) }
+      : { ZONE_ID: 'qingyun' };
   const child = spawn(join(serverDir, 'node_modules/.bin/tsx'), ['src/main.ts'], {
     cwd: serverDir,
     env: {
@@ -51,6 +85,9 @@ async function startServer() {
       MAX_CONNECTIONS_PER_IP: '0',
       LINE_CAPACITY: String(Math.max(BOTS + 10, 400)),
       SPAWN_RADIUS: String(SPREAD),
+      SPAWN_PLAYER_CLEARANCE: '4',
+      MONSTER_CAP: '150',
+      ...zoneEnv,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
@@ -75,17 +112,18 @@ class Bot {
     this.seq = 0;
     this.online = false;
     this.closed = false;
-    this.bytesIn = 0;
-    this.msgsIn = 0;
-    this.snaps = 0;
-    this.entsSampled = 0;
-    this.entsSamples = 0;
+    this.handle = 0;
+    this.x = 0;
+    this.z = 0;
+    this.snapTick = 0;
+    this.ents = new Map();
     this.mx = 0;
     this.mz = 0;
     this.nextTurn = 0;
+    this.nextPress = { attack: 0, skill1: 0, skill2: 0, dodge: 0 };
     this.pingId = 0;
-    this.rtts = [];
     this.pendingPing = new Map();
+    this.resetCounters();
     this.ws = new WebSocket(url);
     this.ws.on('open', () =>
       this.ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: `bot${i}` })),
@@ -102,37 +140,121 @@ class Bot {
   onMessage(data) {
     this.msgsIn++;
     this.bytesIn += frameBytes(data.length);
-    if (data[6] === 0x73 /* {"t":"s */) {
-      this.snaps++;
-      if (this.snaps % 15 === 0) {
-        const m = JSON.parse(data.toString());
-        this.entsSampled += m.ents.length;
-        this.entsSamples++;
-      }
-      return;
-    }
     const m = JSON.parse(data.toString());
-    if (m.t === 'welcome') this.online = true;
-    else if (m.t === 'pong') {
-      const sent = this.pendingPing.get(m.id);
-      if (sent !== undefined) {
-        this.rtts.push(performance.now() - sent);
-        this.pendingPing.delete(m.id);
+    switch (m.t) {
+      case 'welcome':
+        this.online = true;
+        this.handle = m.h;
+        this.x = m.state.x;
+        this.z = m.state.z;
+        return;
+      case 'enter':
+        for (const [, , team, , v, c] of m.ents) {
+          this.ents.set(v[0], { x: v[1], z: v[2], enemy: team === ENEMY_TEAM, alive: c[1] > 0 && c[3] !== DEAD });
+        }
+        return;
+      case 'leave':
+        for (const h of m.hs) this.ents.delete(h);
+        return;
+      case 'snap':
+        this.onSnap(m);
+        return;
+      case 'pong': {
+        const sent = this.pendingPing.get(m.id);
+        if (sent !== undefined) {
+          this.rtts.push(performance.now() - sent);
+          this.pendingPing.delete(m.id);
+        }
       }
     }
   }
 
+  onSnap(m) {
+    this.snaps++;
+    this.snapTick = m.tick;
+    this.x = m.you[0][0];
+    this.z = m.you[0][1];
+    this.dead = m.you[1][3] === DEAD;
+    for (const v of m.ents) {
+      const e = this.ents.get(v[0]);
+      if (e) {
+        e.x = v[1];
+        e.z = v[2];
+      }
+    }
+    for (const c of m.cs) {
+      const e = this.ents.get(c[0]);
+      if (e) e.alive = c[1] > 0 && c[3] !== DEAD;
+    }
+    for (const ev of m.ev) {
+      this.events++;
+      if (ev[0] === EV_HIT && ev[2] === this.handle) this.myHits++;
+      if (ev[0] === EV_DEATH) this.deathsSeen++;
+    }
+    if (this.snaps % 15 === 0) {
+      this.entsSampled += m.ents.length;
+      this.entsSamples++;
+    }
+  }
+
+  nearestEnemy() {
+    let best;
+    let bestD = AGGRO_M;
+    for (const e of this.ents.values()) {
+      if (!e.enemy || !e.alive) continue;
+      const d = Math.hypot(e.x - this.x, e.z - this.z);
+      if (d < bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    return best ? { e: best, d: bestD } : undefined;
+  }
+
+  press(name, now, everyMs) {
+    if (now < this.nextPress[name]) return 0;
+    this.nextPress[name] = now + everyMs * (0.8 + Math.random() * 0.4);
+    return BUTTON[name];
+  }
+
   tick(now) {
     if (!this.online) return;
-    if (now >= this.nextTurn) {
+    const target = this.dead ? undefined : this.nearestEnemy();
+    let mx = this.mx;
+    let mz = this.mz;
+    let ax = 0;
+    let az = 0;
+    let b = 0;
+    if (target) {
+      const dx = (target.e.x - this.x) / (target.d || 1);
+      const dz = (target.e.z - this.z) / (target.d || 1);
+      ax = Math.round(dx * 127);
+      az = Math.round(dz * 127);
+      if (target.d > MELEE_M) {
+        mx = ax;
+        mz = az;
+        if (target.d < 6) b |= this.press('skill1', now, 6000);
+      } else {
+        mx = 0;
+        mz = 0;
+        b |= this.press('attack', now, 200) | this.press('skill2', now, 11000);
+        if (Math.random() < 1 / 150) b |= this.press('dodge', now, 1500);
+      }
+      this.actingTicks++;
+    } else if (now >= this.nextTurn) {
       const stop = Math.random() < 0.15;
       const a = Math.random() * Math.PI * 2;
       this.mx = stop ? 0 : Math.round(Math.cos(a) * 127);
       this.mz = stop ? 0 : Math.round(Math.sin(a) * 127);
+      mx = this.mx;
+      mz = this.mz;
       this.nextTurn = now + 1000 + Math.random() * 2000;
     }
-    const fl = Math.random() < 1 / 300;
-    this.ws.send(`{"t":"input","seq":${this.seq++},"mx":${this.mx},"mz":${this.mz},"fl":${fl}}`);
+    if (b) this.presses++;
+    const aim = ax !== 0 || az !== 0 ? `,"ax":${ax},"az":${az}` : '';
+    const buttons = b ? `,"b":${b}` : '';
+    const vt = Math.max(0, this.snapTick - 3);
+    this.ws.send(`{"t":"input","seq":${this.seq++},"mx":${mx},"mz":${mz},"fl":false${aim}${buttons},"vt":${vt}}`);
   }
 
   ping(now) {
@@ -149,6 +271,11 @@ class Bot {
     this.entsSampled = 0;
     this.entsSamples = 0;
     this.rtts = [];
+    this.events = 0;
+    this.myHits = 0;
+    this.deathsSeen = 0;
+    this.presses = 0;
+    this.actingTicks = 0;
   }
 }
 
@@ -221,6 +348,8 @@ async function main() {
     tickMs: { p50: w.tickMs.p50, p90: w.tickMs.p90, p99: w.tickMs.p99, max: w.tickMs.max, mean: w.tickMs.mean },
     tickLateMs: { p50: w.tickLateMs.p50, p99: w.tickLateMs.p99, max: w.tickLateMs.max },
     tickBudgetUsedP99: w.tickMs.p99 / TICK_MS,
+    simMs: { p50: w.simMs.p50, p99: w.simMs.p99, max: w.simMs.max },
+    netMs: { p50: w.netMs.p50, p99: w.netMs.p99, max: w.netMs.max },
     serverCpuPercent: w.cpuPercent,
     serverRssMb: m.memoryMb.rss,
     generatorCpuPercent: ((genCpu.user + genCpu.system) / 1e6 / seconds) * 100,
@@ -233,7 +362,24 @@ async function main() {
     snapshotsPerClientPerS: (c['snap.sent'] ?? 0) / Math.max(1, alive.length) / seconds,
     avgEntitiesPerSnapshot: (c['snap.entities'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
     avgEntitiesPerSnapshotBotSampled: entsAvg,
-    rttMs: { p50: pct(rtts, 0.5), p99: pct(rtts, 0.99) },
+    rttMs: { p50: pct(rtts, 0.5), p99: pct(rtts, 0.99), serverProbeP50: w.rttMs.p50 },
+    combat: {
+      enemiesAlive: m.lines.reduce((n, l) => n + l.enemies, 0),
+      entities: m.lines.reduce((n, l) => n + l.entities, 0),
+      enemiesSpawnedPerS: (c['spawn.enemy'] ?? 0) / seconds,
+      hitsPerS: (c['combat.hit'] ?? 0) / seconds,
+      killsPerS: (c['combat.death'] ?? 0) / seconds,
+      skillStartsPerS: (c['combat.skillStart'] ?? 0) / seconds,
+      playerDeaths: c['player.death'] ?? 0,
+      botsInCombatPct: (alive.reduce((n, b) => n + b.actingTicks, 0) / Math.max(1, alive.length) / (seconds * 30)) * 100,
+      ownHitsSeenPerBotPerS: alive.reduce((n, b) => n + b.myHits, 0) / Math.max(1, alive.length) / seconds,
+      eventsPerSnapshot: (c['snap.events'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
+      combatViewsPerSnapshot: (c['snap.combat_views'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
+      lagcompClamped: c['lagcomp.clamped'] ?? 0,
+    },
+    downBytesByType: Object.fromEntries(
+      ['snap', 'enter', 'leave', 'pong'].map((t) => [t, (c[`net.out.bytes.${t}`] ?? 0) / Math.max(1, alive.length) / seconds / 1024]),
+    ),
     inputs: { overflow: c['input.overflow'] ?? 0, stale: c['input.stale'] ?? 0 },
     snapshotsSkippedCongested: c['snap.skipped_congested'] ?? 0,
     tickOverrunSkipped: c['tick.overrun_skipped'] ?? 0,
@@ -244,15 +390,20 @@ async function main() {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   } else {
     const lines = [
-      `bots ${result.online}/${result.bots} online (disconnected ${result.disconnected}), spawn spread ${SPREAD} m, ${result.seconds}s measured`,
-      `lines        ${result.lines.map((l) => `${l.zone}#${l.line}:${l.players}`).join(' ')}`,
+      `bots ${result.online}/${result.bots} online (disconnected ${result.disconnected}), zone ${ZONE}, spawn spread ${SPREAD} m, ${result.seconds}s measured`,
+      `lines        ${result.lines.map((l) => `${l.zone}#${l.line}:${l.players}p/${l.enemies}e`).join(' ')}`,
       `tick ms      p50 ${fmt(result.tickMs.p50, 3)}  p90 ${fmt(result.tickMs.p90, 3)}  p99 ${fmt(result.tickMs.p99, 3)}  max ${fmt(result.tickMs.max, 3)}  (budget ${fmt(TICK_MS)} ms; p99 uses ${fmt(result.tickBudgetUsedP99 * 100, 1)}%)`,
+      `  sim ms     p50 ${fmt(result.simMs.p50, 3)}  p99 ${fmt(result.simMs.p99, 3)}  max ${fmt(result.simMs.max, 3)}`,
+      `  net ms     p50 ${fmt(result.netMs.p50, 3)}  p99 ${fmt(result.netMs.p99, 3)}  max ${fmt(result.netMs.max, 3)}`,
       `tick late ms p50 ${fmt(result.tickLateMs.p50)}  p99 ${fmt(result.tickLateMs.p99)}  max ${fmt(result.tickLateMs.max)}`,
       `server       cpu ${fmt(result.serverCpuPercent, 1)}% of one core, rss ${fmt(result.serverRssMb, 0)} MB`,
       `down/client  ${fmt(result.downKBpsPerClient.serverMeasured)} KB/s (server)  ${fmt(result.downKBpsPerClient.botMeasuredMean)} KB/s mean, ${fmt(result.downKBpsPerClient.botMeasuredP99)} KB/s p99 (bots)`,
       `up/client    ${fmt(result.upKBpsPerClient)} KB/s`,
-      `snapshots    ${fmt(result.snapshotsPerClientPerS, 1)}/s per client, ${fmt(result.avgEntitiesPerSnapshot, 1)} changed entities per snapshot`,
-      `rtt ms       p50 ${fmt(result.rttMs.p50)}  p99 ${fmt(result.rttMs.p99)} (loopback, includes generator queueing)`,
+      `  by type    ${Object.entries(result.downBytesByType).map(([t, v]) => `${t} ${fmt(v)}`).join(', ')} KB/s`,
+      `snapshots    ${fmt(result.snapshotsPerClientPerS, 1)}/s per client, ${fmt(result.avgEntitiesPerSnapshot, 1)} views + ${fmt(result.combat.combatViewsPerSnapshot, 1)} combat views + ${fmt(result.combat.eventsPerSnapshot, 1)} events per snapshot`,
+      `combat       ${result.combat.enemiesAlive} enemies alive / ${result.combat.entities} entities; ${fmt(result.combat.hitsPerS, 1)} hits/s, ${fmt(result.combat.killsPerS, 1)} kills/s, ${fmt(result.combat.skillStartsPerS, 1)} skill starts/s, ${fmt(result.combat.enemiesSpawnedPerS, 1)} spawns/s, ${result.combat.playerDeaths} player deaths`,
+      `             bots fighting ${fmt(result.combat.botsInCombatPct, 0)}% of ticks, own hits seen ${fmt(result.combat.ownHitsSeenPerBotPerS)}/s per bot, lag-comp clamps ${result.combat.lagcompClamped}`,
+      `rtt ms       p50 ${fmt(result.rttMs.p50)}  p99 ${fmt(result.rttMs.p99)} (loopback, includes generator queueing; server ws-ping p50 ${fmt(result.rttMs.serverProbeP50)})`,
       `anomalies    overflow ${result.inputs.overflow}, stale ${result.inputs.stale}, congested skips ${result.snapshotsSkippedCongested}, overrun ticks ${result.tickOverrunSkipped}, strikes ${result.strikes}`,
       `generator    cpu ${fmt(result.generatorCpuPercent, 1)}% of one core`,
     ];
