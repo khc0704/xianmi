@@ -1,7 +1,15 @@
 // Geometry helpers: per-vertex ink attributes and merging (keeps draw calls low).
 // (three/addons' BufferGeometryUtils imports bare `three`, which the project forbids — hence our own.)
 // Owner: technical artist (render team).
-import { BufferAttribute, BufferGeometry, Euler, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CatmullRomCurve3,
+  Euler,
+  Matrix4,
+  Quaternion,
+  Vector3,
+} from 'three/webgpu';
 
 /**
  * Tag a geometry with a constant `ink` attribute: x = ink tone of the lit side (0 焦 … 1 paper),
@@ -124,3 +132,55 @@ export function displace(geo: BufferGeometry, fn: (p: Vector3) => number): Buffe
   pos.needsUpdate = true;
   return geo;
 }
+
+/** Tapered tube along a Catmull-Rom curve; `ink` filled by `tone(t)` (t = 0 base … 1 tip). */
+export function tube(
+  points: Vector3[],
+  r0: number,
+  r1: number,
+  tone: (t: number) => number,
+  sway: (p: Vector3) => number,
+  radial = 6,
+  segs = 10,
+  pigment = 0,
+): BufferGeometry {
+  const curve = new CatmullRomCurve3(points);
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const ink: number[] = [];
+  const up = new Vector3(0, 1, 0);
+  const n = new Vector3();
+  const b = new Vector3();
+  const tmp = new Vector3();
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const p = curve.getPointAt(t);
+    const tan = curve.getTangentAt(t);
+    n.copy(Math.abs(tan.y) > 0.95 ? new Vector3(1, 0, 0) : up).cross(tan).normalize();
+    b.copy(tan).cross(n).normalize();
+    const r = r0 + (r1 - r0) * t;
+    for (let k = 0; k <= radial; k++) {
+      const a = (k / radial) * Math.PI * 2;
+      tmp.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
+      pos.push(p.x + tmp.x * r, p.y + tmp.y * r, p.z + tmp.z * r);
+      nrm.push(tmp.x, tmp.y, tmp.z);
+      ink.push(tone(t), pigment, sway(p));
+    }
+  }
+  const idx: number[] = [];
+  const row = radial + 1;
+  for (let i = 0; i < segs; i++) {
+    for (let k = 0; k < radial; k++) {
+      const a = i * row + k;
+      const c = (i + 1) * row + k;
+      idx.push(a, c, a + 1, a + 1, c, c + 1);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  g.setAttribute('ink', new BufferAttribute(new Float32Array(ink), 3));
+  g.setIndex(idx);
+  return g;
+}
+

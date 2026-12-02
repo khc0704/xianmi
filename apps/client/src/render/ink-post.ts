@@ -22,9 +22,9 @@ import {
 } from 'three/webgpu';
 import {
   Fn,
+  packNormalToRGB,
+  unpackRGBToNormal,
   clamp,
-  colorToDirection,
-  directionToColor,
   dot,
   float,
   length,
@@ -136,7 +136,7 @@ export function createInkPost(
   scenePass.setMRT(
     mrt({
       output,
-      normal: vec4(directionToColor(normalView), float(1)),
+      normal: vec4(packNormalToRGB(normalView), float(1)),
     }),
   );
   const colorTex = scenePass.getTextureNode('output');
@@ -173,7 +173,7 @@ export function createInkPost(
     const rawDepthC = depthTex.sample(uvC).r;
     const zC = viewDepth(uvC);
     const nC4 = normalTex.sample(uvC);
-    const nC = colorToDirection(nC4.rgb);
+    const nC = unpackRGBToNormal(nC4.rgb);
     const weight = nC4.a;
     const isBg = smoothstep(0.99995, 1.0, rawDepthC);
 
@@ -188,7 +188,7 @@ export function createInkPost(
     for (const [dx, dy] of dirs) {
       const uvN = uvC.add(vec2(dx, dy).mul(radius).mul(px));
       const zN = viewDepth(uvN);
-      const nN = colorToDirection(normalTex.sample(uvN).rgb);
+      const nN = unpackRGBToNormal(normalTex.sample(uvN).rgb);
       const rel = zN.sub(zC).div(zC);
       const eDepth = smoothstep(relT0, relT1, rel);
       const eNormal = smoothstep(

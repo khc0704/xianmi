@@ -1,7 +1,7 @@
 // Small TSL helpers shared by scenery shaders.
 // Owner: technical artist (render team).
 import type { Node } from 'three/webgpu';
-import { dot, float, fract, vec3 } from 'three/tsl';
+import { dot, fract, vec3 } from 'three/tsl';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
@@ -14,8 +14,8 @@ export function hash12(p: Vec2Node): FloatNode {
 }
 
 /** Hash a scalar to [0, 1). */
-export function hash11(x: FloatNode | number): FloatNode {
-  let p = fract(float(x).mul(0.1031));
+export function hash11(x: FloatNode): FloatNode {
+  let p = fract(x.mul(0.1031));
   p = p.mul(p.add(33.33));
   p = p.mul(p.add(p));
   return fract(p);

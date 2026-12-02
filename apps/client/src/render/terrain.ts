@@ -40,7 +40,6 @@ import {
   vec3,
 } from 'three/tsl';
 import {
-  CLEAR_RADIUS,
   GROUND_EXTENT,
   LAKE,
   STREAM,
@@ -63,7 +62,6 @@ import { PIGMENT_HEX } from './palette';
 import { renderState } from './context';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 import { hash12 } from './tsl-utils';
-import { paint, paintBy } from './geometry';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
@@ -496,4 +494,3 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
   };
 }
 
-export { CLEAR_RADIUS, paint, paintBy, vec3 };
