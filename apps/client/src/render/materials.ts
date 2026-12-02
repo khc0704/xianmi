@@ -10,10 +10,8 @@
 //   6. optional pigment accent washed over the ink (朱砂, 石青 …)
 // Fog (fade to paper) is applied afterwards by scene.fogNode (atmosphere.ts).
 import {
-  BlendMode,
   Color,
   DoubleSide,
-  MaterialBlending,
   FrontSide,
   MeshBasicNodeMaterial,
   Vector3,
@@ -135,15 +133,12 @@ export function applyOutlineMRT(material: MeshBasicNodeMaterial, weight: number)
 }
 
 /**
- * Transparent materials must not disturb the normal/outline buffer: they write alpha 0 with the
- * material's (alpha) blending on that attachment, so the blend leaves the destination untouched.
- * (MRT attachments other than `output` default to NoBlending.)
+ * Transparent materials must not disturb the normal/outline buffer: they write alpha 0, and the
+ * scene pass uses material blending on that attachment (ink-post.ts), so the blend is a no-op.
  */
 export function applyTransparentMRT(material: MeshBasicNodeMaterial): void {
   if (!renderState.mrt) return;
-  const node = mrt({ normal: vec4(0, 0, 0, 0) });
-  node.setBlendMode('normal', new BlendMode(MaterialBlending));
-  material.mrtNode = node;
+  material.mrtNode = mrt({ normal: vec4(0, 0, 0, 0) });
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -12,6 +12,8 @@
 //   4. Vignette — the painting dissolves into paper toward the corners, edges age slightly.
 // Every tuning knob is a uniform on `InkPost.knobs` (see README.md).
 import {
+  BlendMode,
+  MaterialBlending,
   PerspectiveCamera,
   RenderPipeline,
   type Camera,
@@ -133,12 +135,14 @@ export function createInkPost(
   };
 
   const scenePass = pass(scene, camera);
-  scenePass.setMRT(
-    mrt({
-      output,
-      normal: vec4(packNormalToRGB(normalView), float(1)),
-    }),
-  );
+  const sceneMRT = mrt({
+    output,
+    normal: vec4(packNormalToRGB(normalView), float(1)),
+  });
+  // Opaque materials never blend; transparent ones (mist, shadows) write alpha 0 into `normal`
+  // with their own alpha blending, which leaves the outline buffer untouched (materials.ts).
+  sceneMRT.setBlendMode('normal', new BlendMode(MaterialBlending));
+  scenePass.setMRT(sceneMRT);
   const colorTex = scenePass.getTextureNode('output');
   const normalTex = scenePass.getTextureNode('normal');
   const depthTex = scenePass.getTextureNode('depth');
