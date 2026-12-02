@@ -224,7 +224,7 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   m.colorNode = surface.color.mul(float(1).sub(contact.mul(0.3)));
   m.roughnessNode = surface.roughness;
   m.metalnessNode = surface.metalness;
-  m.normalNode = bumpNormal(surface.height, mix(float(0.28), float(0.5), water));
+  //m.normalNode = bumpNormal(surface.height, mix(float(0.28), float(0.5), water));
   return m;
 }
 

@@ -10,12 +10,24 @@ import {
   Quaternion,
   Vector3,
   Euler,
+  FrontSide,
+  MeshStandardNodeMaterial,
   type Material,
   type Node,
+  type Side,
 } from 'three/webgpu';
-import { attribute, positionLocal, sin, time, vec3 } from 'three/tsl';
+import { attribute, float, mix, positionLocal, positionWorld, sin, smoothstep, time, vec3 } from 'three/tsl';
 import { windVector } from './context';
-import { createInkMaterial } from './materials';
+import {
+  applySurface,
+  bumpNormal,
+  createSurfaceMaterial,
+  mixSurfaces,
+  surfaceColor,
+  surfaceNodes,
+  surfaceNoiseAt,
+  type SurfaceNodes,
+} from './surfaces';
 import { mergeGeometries, paintBy, tube } from './geometry';
 import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DIR, STREAM_ORIGIN } from '@xianmi/shared';
 import { fbm2, rng, valueNoise3 } from './random';
@@ -444,80 +456,86 @@ export interface Props {
   dispose(): void;
 }
 
+const inkAttr = () => attribute<'vec3'>('ink', 'vec3');
+
+function twoPartMaterial(
+  name: string,
+  wood: SurfaceNodes,
+  crown: SurfaceNodes,
+  crownBump: number,
+  positionNode: Node<'vec3'>,
+  side: Side = FrontSide,
+): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial();
+  m.name = name;
+  m.side = side;
+  m.positionNode = positionNode;
+  const isCrown = smoothstep(0.04, 0.07, inkAttr().y);
+  applySurface(m, mixSurfaces(wood, crown, isCrown), 0);
+  m.normalNode = bumpNormal(mix(wood.height, crown.height, isCrown), mix(float(0.5), float(crownBump), isCrown));
+  return m;
+}
+
+function grassMaterial(): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial();
+  m.name = 'grass';
+  m.side = DoubleSide;
+  m.positionNode = windSway(0.18, 2.0);
+  const t = inkAttr().z.sqrt();
+  const patch = surfaceNoiseAt(positionWorld.xz.mul(0.05), 'r');
+  const base = mix(surfaceColor('grassLush'), surfaceColor('grass'), patch).mul(0.55);
+  const tip = mix(surfaceColor('grassTip'), surfaceColor('grassDry'), smoothstep(0.6, 0.9, patch));
+  m.colorNode = mix(base, tip, t);
+  m.roughnessNode = float(0.7);
+  m.metalnessNode = float(0);
+  return m;
+}
+
 export function buildProps(plan: PropPlan): Props {
-  const pineMat = createInkMaterial({
-    name: 'ink-pine',
-    vertexInk: true,
-    shade: 0.3,
-    brush: 0.22,
-    brushScale: 2.6,
-    brushChannel: 'b',
-    rim: 0.3,
-    pigment: 'malachite',
-    outline: 1,
-    positionNode: windSway(0.25, 0.9),
-  });
-  const bambooMat = createInkMaterial({
-    name: 'ink-bamboo',
-    vertexInk: true,
-    shade: 0.25,
-    brush: 0.08,
-    rim: 0.15,
-    pigment: 'malachite',
-    outline: 0.7,
-    side: DoubleSide,
-    positionNode: windSway(0.45, 1.4),
-  });
-  const plumMat = createInkMaterial({
-    name: 'ink-plum',
-    vertexInk: true,
-    shade: 0.3,
-    brush: 0.12,
-    rim: 0.25,
-    pigment: 'cinnabar',
-    outline: 0.9,
-    positionNode: windSway(0.12, 1.1),
-  });
-  const rockMat = createInkMaterial({
-    name: 'ink-rock',
-    vertexInk: true,
-    shade: 0.5,
-    brush: 0.07,
-    brushScale: 0.5,
-    streak: true,
-    softness: 0.05,
-    rim: 0.3,
-    pigment: 'ochre',
-    flatShading: true,
-    outline: 1.2,
-  });
-  const grassMat = createInkMaterial({
-    name: 'ink-grass',
-    vertexInk: true,
-    shade: 0.12,
-    brush: 0.05,
-    rim: 0,
-    pigment: 'malachite',
-    outline: 0,
-    side: DoubleSide,
-    positionNode: windSway(0.18, 2.0),
-  });
+  const pineMat = twoPartMaterial(
+    'pine',
+    surfaceNodes('bark', { scale: 1.6, moss: 0.3 }),
+    surfaceNodes('needles', { scale: 1.2 }),
+    0.25,
+    windSway(0.25, 0.9),
+  );
+  const bambooMat = twoPartMaterial(
+    'bamboo',
+    surfaceNodes('bamboo', { scale: 2 }),
+    surfaceNodes('foliage', { scale: 2 }),
+    0.1,
+    windSway(0.45, 1.4),
+    DoubleSide,
+  );
+  const peachMat = twoPartMaterial(
+    'peach',
+    surfaceNodes('bark', { scale: 2, moss: 0.15 }),
+    surfaceNodes('blossom', { scale: 2 }),
+    0.1,
+    windSway(0.12, 1.1),
+  );
+  const rockMat = createSurfaceMaterial('rock', { name: 'rocks', scale: 1.1, moss: 0.75 });
+  const grassMat = grassMaterial();
 
   const meshes = [
     instanced(pineGeometry(11), pineMat, plan.pinesA, 'pines-a'),
     instanced(pineGeometry(23), pineMat, plan.pinesB, 'pines-b'),
     instanced(bambooGeometry(5), bambooMat, plan.bamboo, 'bamboo'),
-    instanced(plumGeometry(7), plumMat, plan.plum, 'plum'),
+    instanced(plumGeometry(7), peachMat, plan.plum, 'peach'),
     instanced(rockGeometry(3, false), rockMat, plan.rocksTall, 'rocks-tall'),
     instanced(rockGeometry(9, true), rockMat, plan.rocksFlat, 'rocks-flat'),
     instanced(grassTuftGeometry(1), grassMat, plan.grass, 'grass'),
   ].filter((m): m is InstancedMesh => m !== null);
+  for (const m of meshes) {
+    m.castShadow = m.name !== 'grass';
+    m.receiveShadow = true;
+  }
 
   return {
     meshes,
     dispose: () => {
       for (const m of meshes) m.geometry.dispose();
-      for (const mat of [pineMat, bambooMat, plumMat, rockMat, grassMat]) mat.dispose();
+      for (const mat of [pineMat, bambooMat, peachMat, rockMat, grassMat]) mat.dispose();
     },
   };
 }

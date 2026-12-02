@@ -124,7 +124,7 @@ export const RULES: Readonly<Record<SoundKind, VoiceRule>> = {
     perTick: 1,
     priority: 8,
     reverb: 0.3,
-    cents: 10,
+    cents: 0,
     gain: 0.9,
     level: 0.3,
   },

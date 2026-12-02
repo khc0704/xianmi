@@ -208,7 +208,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const lineHalf = half.mul(pow(lineEnds, 0.45)).mul(mottle.mul(0.3).add(0.85));
   const lineStreaks = texture(nt, vec2(local.x.div(half).mul(0.8).add(seed), ls.mul(0.15))).a;
   const lineReveal = smoothstep(0.06, -0.06, ls.sub(clamp(age.div(0.08), 0, 1).mul(2.2).sub(1.1)));
-  const lineMask = smoothstep(lineHalf, lineHalf.mul(0.3), abs(local.x))
+  const lineMask = smoothstep(lineHalf.add(0.02), lineHalf.mul(0.3), abs(local.x))
     .mul(lineReveal)
     .mul(lineStreaks.mul(0.6).add(0.45))
     .mul(float(1).sub(smoothstep(0.3, 1, t01)));

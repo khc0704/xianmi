@@ -463,7 +463,14 @@ export const ting: SoundFn = (s) => {
   ] as const) {
     for (const [ratio, gain, decay] of BELL) {
       ends.push(
-        tone(s, { wave: 'sine', freq: f * ratio, at, attack: 0.001, decay, peak: gain * level }),
+        tone(s, {
+          wave: 'sine',
+          freq: (f * ratio) / s.rate,
+          at,
+          attack: 0.001,
+          decay,
+          peak: gain * level,
+        }),
       );
     }
   }

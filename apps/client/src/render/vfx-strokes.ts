@@ -202,7 +202,7 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
   const scorchEmit = glow.mul(glints.mul(1.6)).add(core.mul(glints.mul(smoothstep(0.85, 0.95, grain)).mul(2)));
 
   const frac = clamp(along.div(len), 0, 1);
-  const taper = max(pow(sin(frac.mul(3.1416)), 0.6), 0.05);
+  const taper = max(pow(max(sin(frac.mul(Math.PI)), 0), 0.6), 0.05);
   const sd = abs(across).div(taper).add(outside.div(halfW));
   const streakFade = float(1).sub(smoothstep(0.35, 1, t01));
   const streakEmit = glow
