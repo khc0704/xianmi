@@ -140,7 +140,7 @@ export interface Mist {
 export function createMist(count: number): Mist {
   const r = rng(0x3157);
   const veils: Veil[] = [];
-  const localCount = Math.max(2, Math.round(count * 0.35));
+  const localCount = 0;
   for (let i = 0; i < count; i++) {
     const local = i < localCount;
     if (local) {

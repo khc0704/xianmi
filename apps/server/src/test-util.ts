@@ -54,8 +54,9 @@ export function roomOptions(overrides: Partial<ZoneRoomOptions> = {}): ZoneRoomO
     aoiLeaveRadius: 70,
     aoiMaxEntities: 96,
     inputQueue: { max: 8, starveDecay: 0.7, starveMaxRepeat: 4 },
-    worldHalfExtent: 2000,
     spawn: { x: 0, z: 0, radius: 0 },
+    seed: 7,
+    respawnSeconds: 3,
     random: seededRandom(1),
     ...overrides,
   };
@@ -68,6 +69,8 @@ export function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     port: 0,
     logLevel: 'silent',
     statsIntervalMs: 0,
+    spawners: false,
+    combatSeed: 1,
     ...overrides,
   };
 }

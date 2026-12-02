@@ -52,6 +52,9 @@ export class Metrics {
   readonly counters = new Counters();
   readonly tickMs = new SampleWindow();
   readonly tickLateMs = new SampleWindow();
+  readonly simMs = new SampleWindow();
+  readonly netMs = new SampleWindow();
+  readonly rttMs = new SampleWindow(4096);
   private windowStart: number;
   private windowBase: Record<string, number> = {};
   private windowCpu = process.cpuUsage();
@@ -60,9 +63,16 @@ export class Metrics {
     this.windowStart = now();
   }
 
+  get clock(): () => number {
+    return this.now;
+  }
+
   resetWindow(): void {
     this.tickMs.reset();
     this.tickLateMs.reset();
+    this.simMs.reset();
+    this.netMs.reset();
+    this.rttMs.reset();
     this.windowStart = this.now();
     this.windowBase = this.counters.snapshot();
     this.windowCpu = process.cpuUsage();

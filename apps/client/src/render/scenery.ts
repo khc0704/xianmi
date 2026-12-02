@@ -5,6 +5,8 @@ import type { Scene, Vector3 } from 'three/webgpu';
 import type { QualitySettings } from '../platform/quality';
 import { applyWorldFog, createCloudSea, createMist, createPetals, type FogKnobs } from './atmosphere';
 import { focusPoint } from './context';
+import { createContactShadows } from './contact-shadows';
+import { buildCourtyard, planCourtyard } from './courtyard';
 import { buildProps, planProps } from './flora';
 import { createLights } from './lighting';
 import { createSkyEnvironment } from './sky';
@@ -26,8 +28,15 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   scene.environment = environment;
   scene.environmentIntensity = 0.6;
 
-  const grassCount = tier === 'high' ? 2600 : tier === 'medium' ? 1500 : 700;
-  const plan = planProps(grassCount);
+  const layout = planCourtyard();
+  const keepout = [
+    ...layout.lanterns.map((l) => ({ ...l, radius: 1.5 })),
+    ...layout.gates.map((g) => ({ ...g, radius: 4 })),
+    ...layout.pavilions.map((p) => ({ ...p, radius: 4.5 })),
+  ];
+  const plan = planProps(keepout);
+  const courtyard = buildCourtyard(layout);
+  const grass = createGrassField(tier);
   const terrain = buildTerrain(plan.footprints);
   const props = buildProps(plan);
   const petalCount = Math.max(40, Math.min(600, Math.round(quality.particleBudget * 0.3)));
@@ -35,7 +44,9 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const mist = createMist(tier === 'low' ? 10 : 18);
   const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
 
-  const objects = [...terrain.meshes, ...props.meshes, cloudSea.mesh, petals.mesh, mist.mesh];
+  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, cloudSea.mesh, petals.mesh, mist.mesh];
+  const contact = createContactShadows(tier === 'low' ? 0.6 : 0.38, tier !== 'low', new Set(objects));
+  objects.push(contact.mesh);
   for (const o of objects) scene.add(o);
 
   return {
@@ -45,6 +56,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       lights.follow(focus);
       mist.update(dt, focus);
       cloudSea.update(focus);
+      contact.update(scene, dt);
     },
     dispose: () => {
       for (const o of objects) scene.remove(o);
@@ -53,9 +65,12 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       if (scene.environment === environment) scene.environment = null;
       terrain.dispose();
       props.dispose();
+      courtyard.dispose();
+      grass.dispose();
       petals.dispose();
       mist.dispose();
       cloudSea.dispose();
+      contact.dispose();
     },
   };
 }

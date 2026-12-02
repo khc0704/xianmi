@@ -33,12 +33,15 @@ export interface MetricsReport {
   players: number;
   connections: number;
   sessions: number;
-  lines: Array<{ zone: string; line: number; players: number }>;
+  lines: Array<{ zone: string; line: number; players: number; entities: number; enemies: number; pvp: string }>;
   window: {
     seconds: number;
     cpuPercent: number;
     tickMs: ReturnType<SampleWindow['summary']>;
     tickLateMs: ReturnType<SampleWindow['summary']>;
+    simMs: ReturnType<SampleWindow['summary']>;
+    netMs: ReturnType<SampleWindow['summary']>;
+    rttMs: ReturnType<SampleWindow['summary']>;
     counters: Record<string, number>;
   };
   counters: Record<string, number>;
@@ -83,12 +86,22 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
       players: world.playerCount,
       connections: gateway.connections.size,
       sessions: gateway.sessionCount,
-      lines: world.lines.map((l) => ({ zone: l.opts.zoneId, line: l.opts.line, players: l.size })),
+      lines: world.lines.map((l) => ({
+        zone: l.opts.zoneId,
+        line: l.opts.line,
+        players: l.size,
+        entities: l.entityCount,
+        enemies: l.aliveEnemies(),
+        pvp: l.pvpMode ?? 'off',
+      })),
       window: {
         seconds: w.seconds,
         cpuPercent: w.cpuPercent,
         tickMs: metrics.tickMs.summary(),
         tickLateMs: metrics.tickLateMs.summary(),
+        simMs: metrics.simMs.summary(),
+        netMs: metrics.netMs.summary(),
+        rttMs: metrics.rttMs.summary(),
         counters: w.counters,
       },
       counters: metrics.counters.snapshot(),

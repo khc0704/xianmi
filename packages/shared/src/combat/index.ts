@@ -12,3 +12,15 @@ export {
   type ShapeDef,
 } from './geometry';
 export type { PvpMode } from './hostility';
+export {
+  createAutoplay,
+  type Autoplay,
+  type AutoplayOptions,
+  type AutoplayWorld,
+} from './autoplay';
+export {
+  SWORD_THUNDER_AUTOPLAY,
+  type AutoplayCondition,
+  type AutoplayKit,
+  type AutoplaySkillRule,
+} from './autoplay-kit';

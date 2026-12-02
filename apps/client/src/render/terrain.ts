@@ -49,6 +49,7 @@ import {
   surfaceNoiseAt,
   waterNodes,
 } from './surfaces';
+import { pavingTSL } from './courtyard';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 import { hash12 } from './tsl-utils';
 
@@ -118,7 +119,7 @@ function buildGroundData(footprints: Footprint[]): DataTexture {
   return t;
 }
 
-function streamTSL(p: Vec2Node) {
+export function streamTSL(p: Vec2Node) {
   const d = p.sub(vec2(STREAM_ORIGIN.x, STREAM_ORIGIN.z));
   const dir = vec2(STREAM_DIR.x, STREAM_DIR.z);
   const perp = vec2(-STREAM_DIR.z, STREAM_DIR.x);
@@ -137,14 +138,14 @@ function streamTSL(p: Vec2Node) {
   return { u, s, hw, sdf };
 }
 
-function lakeTSL(p: Vec2Node): FloatNode {
+export function lakeTSL(p: Vec2Node): FloatNode {
   const l = p.sub(vec2(LAKE.x, LAKE.z));
   const a = atan(l.y, l.x);
   const r = sin(a.mul(3).add(1.3)).mul(0.12).add(sin(a.mul(5).add(0.2)).mul(0.07)).add(1).mul(LAKE.radius);
   return length(l).sub(r);
 }
 
-function rimTSL(p: Vec2Node): FloatNode {
+export function rimTSL(p: Vec2Node): FloatNode {
   const th = atan(p.y, p.x);
   const north = max(float(0), sin(th).negate());
   const base = float(66).sub(north.mul(north.sqrt()).mul(24));
@@ -212,7 +213,16 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   const rimRock = smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6)));
   let ground = mixSurfaces(grass, earth, max(bank, worn));
   ground = mixSurfaces(ground, rock, rimRock);
-  ground = { ...ground, color: ground.color.mul(mix(float(1), float(0.82), meadow.mul(smoothstep(0.35, 0.75, n2)))) };
+  ground = { ...ground, color: ground.color.mul(mix(float(1), float(0.86), meadow.mul(smoothstep(0.35, 0.75, n2)))) };
+
+  const pave = pavingTSL(p);
+  const paved = pave.cover.mul(smoothstep(0.6, 1.2, wd));
+  const flag = surfaceNodes('templeStone', { scale: 1.6, moss: 0, projection: 'top' });
+  const flagTone = surfaceColor('templeStone').mul(mix(float(0.78), float(1.08), pave.tone));
+  const flagstone = { ...flag, color: mix(flagTone, flag.color, 0.35), height: flag.height.mul(0.3).add(pave.stone) };
+  const mortar = { ...earth, color: mix(earth.color.mul(0.55), surfaceColor('moss').mul(0.75), n3), height: float(0) };
+  ground = mixSurfaces(ground, mortar, paved);
+  ground = mixSurfaces(ground, flagstone, pave.stone.mul(paved));
 
   const water = smoothstep(0.02, -0.22, wd);
   const shore = smoothstep(0.45, 0.0, abs(wd.add(0.12)));

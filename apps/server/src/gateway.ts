@@ -1,7 +1,6 @@
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import type { MovementState } from '@xianmi/shared';
 import {
   CloseCode,
   PROTOCOL_VERSION,
@@ -34,12 +33,14 @@ interface Session {
   playerId: string;
   name: string;
   room?: ZoneRoom;
-  state?: MovementState;
   conn?: Connection;
   expiresAt: number;
 }
 
 const WS_PATHS = new Set(['/', '/ws']);
+const RTT_PROBE_BYTES = 8;
+const MAX_RTT_SAMPLE_MS = 5_000;
+const RTT_SMOOTHING = 0.25;
 
 function serverFrameBytes(payload: number): number {
   return payload + (payload < 126 ? 2 : payload < 65536 ? 4 : 10);
@@ -71,6 +72,7 @@ export class Gateway {
     server.on('upgrade', (req, socket, head) => this.onUpgrade(req, socket, head));
     this.timers.push(setInterval(() => this.sweep(), 1000));
     this.timers.push(setInterval(() => this.heartbeat(), this.deps.cfg.heartbeatMs));
+    this.timers.push(setInterval(() => this.probeRtt(), this.deps.cfg.rttProbeMs));
     for (const t of this.timers) t.unref();
   }
 
@@ -134,37 +136,41 @@ export class Gateway {
     hello: HelloMsg,
   ): { session: Session; room: ZoneRoom; player: Player; resumed: boolean } | undefined {
     const { world } = this.deps;
-    let session: Session | undefined;
-    let resumed = false;
-    if (hello.resume !== undefined) {
-      const s = this.sessions.get(hello.resume);
-      if (s && (s.conn || s.expiresAt > this.now())) {
-        session = s;
-        resumed = true;
-        this.sessions.delete(s.token);
-        s.conn?.kick(CloseCode.Replaced, 'session resumed elsewhere');
-      }
+    const s = hello.resume !== undefined ? this.sessions.get(hello.resume) : undefined;
+    if (s && (s.conn || s.expiresAt > this.now())) {
+      this.sessions.delete(s.token);
+      s.conn?.kick(CloseCode.Replaced, 'session resumed elsewhere');
+      const room = s.room && world.lines.includes(s.room) ? s.room : undefined;
+      const player = room?.attach(s.playerId, conn);
+      if (room && player) return this.bind(s, conn, room, player, true);
+      room?.leave(s.playerId);
+      s.room = undefined;
     }
-    const room = world.assign(session?.room);
-    session ??= { token: '', playerId: newId('pl'), name: hello.name, expiresAt: 0 };
-    const player = room?.join(session.playerId, session.name, conn, session.state);
-    if (!room || !player) {
-      if (resumed) this.sessions.set(session.token, session);
-      return undefined;
-    }
+    const session: Session = s ?? { token: '', playerId: newId('pl'), name: hello.name, expiresAt: 0 };
+    const room = world.assign();
+    const player = room?.join(session.playerId, session.name, conn);
+    if (!room || !player) return undefined;
+    return this.bind(session, conn, room, player, s !== undefined);
+  }
+
+  private bind(session: Session, conn: Connection, room: ZoneRoom, player: Player, resumed: boolean) {
     session.token = newSecret();
     session.conn = conn;
     session.room = room;
-    session.state = undefined;
     this.sessions.set(session.token, session);
     return { session, room, player, resumed };
   }
 
-  leaveSession(session: Session, lastState: MovementState): void {
+  leaveSession(session: Session): void {
     session.conn = undefined;
-    session.state = lastState;
     session.expiresAt = this.now() + this.deps.cfg.resumeGraceMs;
-    if (this.deps.cfg.resumeGraceMs <= 0) this.sessions.delete(session.token);
+    if (this.deps.cfg.resumeGraceMs <= 0) this.expire(session);
+  }
+
+  private expire(session: Session): void {
+    this.sessions.delete(session.token);
+    session.room?.leave(session.playerId);
+    session.room = undefined;
   }
 
   private sweep(): void {
@@ -182,13 +188,17 @@ export class Gateway {
         c.congestedSince = -1;
       }
     }
-    for (const [token, s] of this.sessions) {
-      if (!s.conn && s.expiresAt <= now) this.sessions.delete(token);
+    for (const s of [...this.sessions.values()]) {
+      if (!s.conn && s.expiresAt <= now) this.expire(s);
     }
   }
 
   private heartbeat(): void {
     for (const c of [...this.connections]) c.heartbeat();
+  }
+
+  private probeRtt(): void {
+    for (const c of this.connections) c.probeRtt();
   }
 }
 
@@ -207,6 +217,8 @@ export class Connection implements ClientSink {
   private readonly rateScore: DecayingScore;
   private readonly strikes: DecayingScore;
   private strikeCount = 0;
+  private rttProbeSent = -1;
+  rttMs: number | undefined;
   private readonly helloTimer: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -226,8 +238,9 @@ export class Connection implements ClientSink {
     this.helloTimer.unref();
 
     ws.on('message', (data, isBinary) => this.onMessage(data, isBinary));
-    ws.on('pong', () => {
+    ws.on('pong', (data) => {
       this.alive = true;
+      this.onPong(data);
     });
     ws.on('error', (err) => {
       gw.deps.log.debug('conn.error', { conn: this.id, err: err.message });
@@ -282,7 +295,7 @@ export class Connection implements ClientSink {
       case 'input': {
         if (!this.player || !this.room) return;
         const r = this.room.queueInput(this.player, msg);
-        if (r === 'stale') this.strike('stale input seq');
+        if (r.strike !== undefined) this.strike(r.strike);
         return;
       }
       case 'ping':
@@ -324,7 +337,10 @@ export class Connection implements ClientSink {
       resume: session.token,
       aoiEnter: cfg.aoiEnterRadius,
       aoiLeave: cfg.aoiLeaveRadius,
+      ...(room.pvpMode ? { pvp: room.pvpMode } : {}),
+      ...(player.faction !== undefined ? { faction: player.faction } : {}),
     });
+    this.probeRtt();
     metrics.counters.inc(resumed ? 'player.resume' : 'player.join');
     log.info('player.join', { player: player.id, conn: this.id, ip: this.ip, line: room.opts.line, resumed, players: room.size });
   }
@@ -351,6 +367,25 @@ export class Connection implements ClientSink {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.ping();
   }
 
+  probeRtt(): void {
+    if (this.phase !== 'playing' || this.ws.readyState !== WebSocket.OPEN) return;
+    const sent = this.gw.now();
+    const payload = Buffer.allocUnsafe(RTT_PROBE_BYTES);
+    payload.writeDoubleLE(sent);
+    this.rttProbeSent = sent;
+    this.ws.ping(payload);
+  }
+
+  private onPong(data: Buffer): void {
+    if (data.length !== RTT_PROBE_BYTES || this.rttProbeSent < 0) return;
+    if (data.readDoubleLE() !== this.rttProbeSent) return;
+    const sample = Math.min(this.gw.now() - this.rttProbeSent, MAX_RTT_SAMPLE_MS);
+    this.rttProbeSent = -1;
+    this.rttMs = this.rttMs === undefined ? sample : this.rttMs + (sample - this.rttMs) * RTT_SMOOTHING;
+    if (this.player) this.player.rttMs = this.rttMs;
+    this.gw.deps.metrics.rttMs.add(sample);
+  }
+
   kick(code: number, reason: string): void {
     if (this.phase === 'closed') return;
     const { metrics, log } = this.gw.deps;
@@ -372,9 +407,9 @@ export class Connection implements ClientSink {
     this.phase = 'closed';
     clearTimeout(this.helloTimer);
     const { metrics, log } = this.gw.deps;
-    if (this.player && this.room) {
-      this.room.leave(this.player.id);
-      if (this.session && this.session.conn === this) this.gw.leaveSession(this.session, this.player.state);
+    if (this.player && this.room && this.session?.conn === this) {
+      this.room.detach(this.player.id);
+      this.gw.leaveSession(this.session);
       metrics.counters.inc('player.leave');
       log.info('player.leave', { player: this.player.id, conn: this.id, code, reason, players: this.room.size });
     }

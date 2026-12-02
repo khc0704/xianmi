@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { MovementInput } from '@xianmi/shared';
-import { InputQueue } from './input-queue';
+import { buttonBits, NO_BUTTONS, type DecodedInput } from '@xianmi/shared/protocol';
+import { IDLE_INPUT, InputQueue } from './input-queue';
 
-const RIGHT: MovementInput = { moveX: 1, moveZ: 0, toggleFlight: false };
-const TOGGLE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: true };
+const input = (moveX: number, moveZ = 0, extra: Partial<DecodedInput> = {}): DecodedInput => ({
+  ...IDLE_INPUT,
+  move: { moveX, moveZ, toggleFlight: false },
+  ...extra,
+});
+const RIGHT = input(1);
+const TOGGLE: DecodedInput = { ...IDLE_INPUT, move: { moveX: 0, moveZ: 0, toggleFlight: true } };
+const ATTACK = buttonBits({ attack: true });
+const DODGE = buttonBits({ dodge: true });
 
 function queue(max = 8) {
   return new InputQueue({ max, starveDecay: 0.5, starveMaxRepeat: 3, driftWindowTicks: 10_000 });
@@ -12,9 +19,9 @@ function queue(max = 8) {
 describe('InputQueue', () => {
   it('applies exactly one input per tick, in order, and acks it', () => {
     const q = queue();
-    for (let s = 0; s < 5; s++) q.push(s, { moveX: s / 10, moveZ: 0, toggleFlight: false });
+    for (let s = 0; s < 5; s++) q.push(s, input(s / 10));
     for (let s = 0; s < 5; s++) {
-      expect(q.next().moveX).toBe(s / 10);
+      expect(q.next().move.moveX).toBe(s / 10);
       expect(q.ackSeq).toBe(s);
     }
   });
@@ -41,24 +48,49 @@ describe('InputQueue', () => {
     const q = queue(1);
     q.push(0, TOGGLE);
     q.push(1, RIGHT);
-    expect(q.next()).toEqual({ ...RIGHT, toggleFlight: true });
+    expect(q.next().move).toEqual({ ...RIGHT.move, toggleFlight: true });
 
     const q2 = queue(1);
     q2.push(0, TOGGLE);
     q2.push(1, TOGGLE);
-    expect(q2.next().toggleFlight).toBe(false);
+    expect(q2.next().move.toggleFlight).toBe(false);
   });
 
-  it('starvation repeats the last move with decay, then stops; toggles never repeat', () => {
+  it('dropped button presses survive (OR-folded) with their aim, but never multiply', () => {
+    const q = queue(1);
+    q.push(0, input(0, 0, { buttons: ATTACK, aimX: 0, aimZ: 1 }));
+    q.push(1, input(0, 0, { buttons: DODGE }));
+    q.push(2, RIGHT);
+    const out = q.next();
+    expect(out.buttons).toBe(ATTACK | DODGE);
+    expect([out.aimX, out.aimZ]).toEqual([0, 1]);
+    expect(q.next().buttons).toBe(NO_BUTTONS);
+  });
+
+  it('starvation repeats the last move with decay, then stops; toggles, presses and aim never repeat', () => {
     const q = queue();
-    q.push(0, { moveX: 1, moveZ: -1, toggleFlight: true });
+    q.push(0, { move: { moveX: 1, moveZ: -1, toggleFlight: true }, aimX: 1, aimZ: 0, buttons: ATTACK, viewTick: 40 });
     q.next();
-    expect(q.next()).toEqual({ moveX: 0.5, moveZ: -0.5, toggleFlight: false });
-    expect(q.next()).toEqual({ moveX: 0.25, moveZ: -0.25, toggleFlight: false });
-    expect(q.next()).toEqual({ moveX: 0.125, moveZ: -0.125, toggleFlight: false });
-    expect(q.next()).toEqual({ moveX: 0, moveZ: 0, toggleFlight: false });
+    const repeat = (k: number) => ({
+      move: { moveX: k, moveZ: -k, toggleFlight: false },
+      aimX: 0,
+      aimZ: 0,
+      buttons: NO_BUTTONS,
+      viewTick: 40,
+    });
+    expect(q.next()).toEqual(repeat(0.5));
+    expect(q.next()).toEqual(repeat(0.25));
+    expect(q.next()).toEqual(repeat(0.125));
+    expect(q.next()).toEqual({ ...IDLE_INPUT, viewTick: 40 });
     expect(q.ackSeq).toBe(0);
     expect(q.stats.starvedTicks).toBe(4);
+  });
+
+  it('starvation without a prior view tick repeats none', () => {
+    const q = queue();
+    q.push(0, RIGHT);
+    q.next();
+    expect(q.next().viewTick).toBeUndefined();
   });
 
   it('drift control: a persistent backlog is trimmed so added latency stays small', () => {

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UI Art</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+        background: linear-gradient(90deg, #6aa84f 0 50%, #1b2a2e 50%);
+        font: 12px sans-serif;
+        color: #fff;
+      }
+      figure {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+      img {
+        image-rendering: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      const arts = import.meta.glob('../art/*.svg', { eager: true, query: '?url', import: 'default' });
+      const sizes = (new URLSearchParams(location.search).get('h') ?? '160,48').split(',');
+      for (const [path, url] of Object.entries(arts)) {
+        const fig = document.createElement('figure');
+        for (const h of sizes) {
+          const img = new Image();
+          img.src = url;
+          img.style.height = `${h}px`;
+          fig.append(img);
+        }
+        const cap = document.createElement('figcaption');
+        cap.textContent = path.split('/').pop();
+        fig.append(cap);
+        document.body.append(fig);
+      }
+    </script>
+  </body>
+</html>

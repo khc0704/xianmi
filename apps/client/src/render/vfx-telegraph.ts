@@ -172,7 +172,7 @@ export function createTelegraphMaterial(layer: TelegraphLayer, clock: VfxClock):
   const frontLine = inside
     .mul(float(1).sub(smoothstep(0.0, 0.025, abs(growCoord.sub(progress)))))
     .mul(step(progress, 0.999));
-  const wash = inside.mul(flow.mul(0.08).add(0.16));
+  const wash = inside.mul(flow.mul(0.08).add(0.12));
 
   const sinceEnd = age.sub(duration);
   const flash = smoothstep(0, FLASH * 0.4, sinceEnd).mul(float(1).sub(smoothstep(FLASH, FLASH + FADE, sinceEnd)));
@@ -182,15 +182,15 @@ export function createTelegraphMaterial(layer: TelegraphLayer, clock: VfxClock):
   const pulse = float(0.85).add(sin(age.mul(14)).mul(0.15));
   const vis = expiry.mul(cancelFade).mul(fadeIn);
 
-  const matterA = max(max(rimBand.mul(0.62), fill.mul(fine.mul(0.08).add(0.24)).add(wash)), frontLine.mul(0.5))
+  const matterA = max(max(rimBand.mul(0.62), fill.mul(fine.mul(0.08).add(0.34)).add(wash)), frontLine.mul(0.5))
     .add(inside.mul(flash).mul(0.25))
     .mul(vis);
   const red = colorUniform(VFX_HEX.telegraph);
   const hot = colorUniform(VFX_HEX.telegraphCore);
   const emit = red
-    .mul(rimBand.mul(1.2).mul(pulse).add(fill.mul(0.35)).add(frontLine.mul(1.6)).add(inside.mul(flash).mul(1.4)))
-    .add(hot.mul(rimHot.mul(1.6).add(frontLine.mul(0.8))))
+    .mul(rimBand.mul(0.9).mul(pulse).add(fill.mul(0.15)).add(frontLine.mul(1.0)).add(inside.mul(flash).mul(1.0)))
+    .add(hot.mul(rimHot.mul(0.9).add(frontLine.mul(0.3))))
     .mul(vis);
-  setOverAdd(m, red.mul(0.85), clamp(matterA, 0, 1), max(emit, vec3(0, 0, 0)));
+  setOverAdd(m, red.mul(0.7), clamp(matterA, 0, 1), max(emit, vec3(0, 0, 0)));
   return m;
 }

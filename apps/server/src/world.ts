@@ -3,6 +3,7 @@ import { newId } from './ids';
 import type { Logger } from './log';
 import type { Metrics } from './metrics';
 import { ZoneRoom } from './zone-room';
+import { zoneDefinition } from './zones';
 
 const REAP_EMPTY_LINE_TICKS = 60 * 30;
 
@@ -50,6 +51,9 @@ export class World {
     let line = 1;
     while (used.has(line)) line++;
     const c = this.cfg;
+    const zone = zoneDefinition(c.zoneId);
+    const regions = c.spawnRegions ?? zone.spawnRegions;
+    const seed = c.combatSeed !== undefined ? (c.combatSeed + line - 1) >>> 0 : Math.floor(this.random() * 0x1_0000_0000);
     const room = new ZoneRoom({
       zoneId: c.zoneId,
       line,
@@ -65,15 +69,28 @@ export class World {
         starveDecay: c.starveDecay,
         starveMaxRepeat: c.starveMaxRepeatTicks,
       },
-      worldHalfExtent: c.worldHalfExtent,
       spawn: { x: c.spawnX, z: c.spawnZ, radius: c.spawnRadius },
+      seed,
+      ...(zone.walkable ? { walkable: zone.walkable } : {}),
+      isLand: zone.isLand,
+      ...(c.pvpMode ? { pvp: { mode: c.pvpMode } } : {}),
+      respawnSeconds: c.respawnSeconds,
+      ...(c.spawners && regions.length > 0
+        ? { spawner: { regions, playerClearance: c.spawnPlayerClearance, monsterCap: c.monsterCap } }
+        : {}),
+      lagComp: { interpAllowanceMs: c.lagCompInterpMs, toleranceMs: c.lagCompToleranceMs },
       random: this.random,
       log: this.log.child({ zone: c.zoneId, line }),
       counters: this.metrics.counters,
+      clock: this.metrics.clock,
+      onTiming: (simMs, netMs) => {
+        this.metrics.simMs.add(simMs);
+        this.metrics.netMs.add(netMs);
+      },
     });
     this.lines.push(room);
     this.lines.sort((a, b) => a.opts.line - b.opts.line);
-    this.log.info('line.open', { zone: c.zoneId, line, room: room.opts.instanceId });
+    this.log.info('line.open', { zone: c.zoneId, line, room: room.opts.instanceId, seed, pvp: c.pvpMode ?? 'off', regions: regions.length });
     return room;
   }
 }

@@ -646,7 +646,7 @@ async function boot(): Promise<void> {
         : 'vfx off\n') +
       '←/→ effect · Space replay · L loop · F freeze · H hud';
 
-    if (frozen && !reported && frames > 20) {
+    if (frozen && !reported && frames > 3) {
       reported = true;
       console.log(`[vfx-lab] fx=${current} t=${time.toFixed(3)} draws=${draws} vfxLayers=${st?.drawLayers ?? 0} sprites=${st?.sprites ?? 0} strokes=${st?.strokes ?? 0} decals=${st?.decals ?? 0}`);
     }

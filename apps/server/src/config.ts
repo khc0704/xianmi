@@ -1,4 +1,5 @@
-import { MOVEMENT } from '@xianmi/shared';
+import { MOVEMENT, type PvpMode } from '@xianmi/shared';
+import type { SpawnRegionConfig } from './spawner';
 
 export interface ServerConfig {
   serverId: string;
@@ -36,10 +37,20 @@ export interface ServerConfig {
   inputQueueMax: number;
   starveDecay: number;
   starveMaxRepeatTicks: number;
-  worldHalfExtent: number;
   spawnX: number;
   spawnZ: number;
   spawnRadius: number;
+  respawnSeconds: number;
+  pvpMode?: PvpMode;
+  combatSeed?: number;
+  lagCompInterpMs: number;
+  lagCompToleranceMs: number;
+  rttProbeMs: number;
+
+  spawners: boolean;
+  spawnRegions?: SpawnRegionConfig[];
+  spawnPlayerClearance: number;
+  monsterCap: number;
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
@@ -80,10 +91,17 @@ export const DEFAULT_CONFIG: ServerConfig = {
   inputQueueMax: 8,
   starveDecay: 0.7,
   starveMaxRepeatTicks: 4,
-  worldHalfExtent: 2000,
   spawnX: 0,
   spawnZ: 0,
   spawnRadius: 8,
+  respawnSeconds: 5,
+  lagCompInterpMs: 200,
+  lagCompToleranceMs: 50,
+  rttProbeMs: 2_000,
+
+  spawners: true,
+  spawnPlayerClearance: 16,
+  monsterCap: 120,
 };
 
 type Env = Record<string, string | undefined>;
@@ -126,10 +144,20 @@ export function loadConfig(env: Env = process.env, overrides: Partial<ServerConf
     inputQueueMax: int(env, 'INPUT_QUEUE_MAX', d.inputQueueMax, 1, 120),
     starveDecay: num(env, 'STARVE_DECAY', d.starveDecay, 0, 1),
     starveMaxRepeatTicks: int(env, 'STARVE_MAX_REPEAT_TICKS', d.starveMaxRepeatTicks, 0, 30),
-    worldHalfExtent: num(env, 'WORLD_HALF_EXTENT', d.worldHalfExtent, 10, 1e6),
     spawnX: num(env, 'SPAWN_X', d.spawnX, -1e6, 1e6),
     spawnZ: num(env, 'SPAWN_Z', d.spawnZ, -1e6, 1e6),
     spawnRadius: num(env, 'SPAWN_RADIUS', d.spawnRadius, 0, 1e6),
+    respawnSeconds: num(env, 'RESPAWN_SECONDS', d.respawnSeconds, 0, 3600),
+    pvpMode: pvpMode(env, 'PVP_MODE'),
+    combatSeed: optionalInt(env, 'COMBAT_SEED', 0, 0xffffffff),
+    lagCompInterpMs: num(env, 'LAGCOMP_INTERP_MS', d.lagCompInterpMs, 0, 1000),
+    lagCompToleranceMs: num(env, 'LAGCOMP_TOLERANCE_MS', d.lagCompToleranceMs, 0, 1000),
+    rttProbeMs: int(env, 'RTT_PROBE_MS', d.rttProbeMs, 100, 600_000),
+
+    spawners: bool(env, 'SPAWNERS', d.spawners),
+    spawnRegions: spawnRegions(env, 'SPAWN_REGIONS'),
+    spawnPlayerClearance: num(env, 'SPAWN_PLAYER_CLEARANCE', d.spawnPlayerClearance, 0, 1000),
+    monsterCap: int(env, 'MONSTER_CAP', d.monsterCap, 0, 10_000),
     ...overrides,
   };
   if (cfg.tickRate % cfg.snapshotRate !== 0) {
@@ -183,4 +211,60 @@ function bool(env: Env, key: string, def: boolean): boolean {
 function list(env: Env, key: string): string[] {
   const v = raw(env, key);
   return v === undefined ? [] : v.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function optionalInt(env: Env, key: string, min: number, max: number): number | undefined {
+  return raw(env, key) === undefined ? undefined : int(env, key, 0, min, max);
+}
+
+function pvpMode(env: Env, key: string): PvpMode | undefined {
+  const v = str(env, key, 'off', /^(off|duel|teams)$/);
+  return v === 'off' ? undefined : (v as PvpMode);
+}
+
+function spawnRegions(env: Env, key: string): SpawnRegionConfig[] | undefined {
+  const v = raw(env, key);
+  if (v === undefined) return undefined;
+  const fail = (why: string): never => {
+    throw new Error(`config: ${key} ${why}`);
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(v);
+  } catch {
+    return fail('is not valid JSON');
+  }
+  if (!Array.isArray(parsed)) return fail('must be a JSON array of regions');
+  const fields = ['id', 'x', 'z', 'radius', 'packs', 'packSize', 'packSpread', 'golemChance', 'maxGolems', 'respawnSeconds'];
+  return parsed.map((r: unknown, i): SpawnRegionConfig => {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return fail(`[${i}] must be an object`);
+    const o = r as Record<string, unknown>;
+    for (const k of Object.keys(o)) if (!fields.includes(k)) fail(`[${i}] has unknown field ${k}`);
+    const n = (k: string, min: number, max: number, integer = false): number => {
+      const x = o[k];
+      if (typeof x !== 'number' || !Number.isFinite(x) || x < min || x > max || (integer && !Number.isInteger(x))) {
+        return fail(`[${i}].${k} must be a${integer ? 'n integer' : ' number'} in [${min}, ${max}]`);
+      }
+      return x;
+    };
+    if (typeof o.id !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(o.id)) fail(`[${i}].id must match /^[a-z0-9_-]{1,32}$/`);
+    const size = o.packSize;
+    if (!Array.isArray(size) || size.length !== 2) return fail(`[${i}].packSize must be [min, max]`);
+    const [lo, hi] = size as unknown[];
+    if (!Number.isInteger(lo) || !Number.isInteger(hi) || (lo as number) < 1 || (hi as number) < (lo as number) || (hi as number) > 50) {
+      fail(`[${i}].packSize must be integers with 1 <= min <= max <= 50`);
+    }
+    return {
+      id: o.id as string,
+      x: n('x', -1e6, 1e6),
+      z: n('z', -1e6, 1e6),
+      radius: n('radius', 0, 1e4),
+      packs: n('packs', 0, 100, true),
+      packSize: [lo as number, hi as number],
+      packSpread: n('packSpread', 0, 100),
+      golemChance: n('golemChance', 0, 1),
+      maxGolems: n('maxGolems', 0, 100, true),
+      respawnSeconds: n('respawnSeconds', 0, 86_400),
+    };
+  });
 }

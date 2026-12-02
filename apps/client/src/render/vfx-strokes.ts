@@ -175,12 +175,12 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
   const scorchCol = colorUniform(VFX_HEX.scorch);
 
   const boltHot = float(1).sub(smoothstep(0.2, 0.65, t01));
-  const boltCore = smoothstep(0.24, 0.04, dist);
-  const boltHalo = exp(dist.mul(dist).mul(-5)).mul(float(1).sub(smoothstep(0.8, 1, dist)));
+  const boltCore = smoothstep(0.14, 0.02, dist);
+  const boltHalo = exp(dist.mul(dist).mul(-6)).mul(float(1).sub(smoothstep(0.8, 1, dist)));
   const boltTail = boltCore.mul(float(1).sub(t01)).mul(0.35);
   const boltEmit = glow
-    .mul(boltHalo.mul(1.1).mul(boltHot).add(boltTail))
-    .add(core.mul(boltCore.mul(3.2).mul(boltHot)))
+    .mul(boltHalo.mul(1.3).mul(boltHot).add(boltTail))
+    .add(core.mul(boltCore.mul(1.8).mul(boltHot)))
     .mul(flicker);
 
   const crackGlow = float(1).sub(smoothstep(0.08, 0.5, t01));
@@ -214,8 +214,9 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
   const isCrack = abs(style.sub(StrokeStyle.Crack)).lessThan(0.5);
   const isScorch = abs(style.sub(StrokeStyle.Scorch)).lessThan(0.5);
   const emit = select(isBolt, boltEmit, select(isCrack, crackEmit, select(isScorch, scorchEmit, streakEmit)));
-  const matterA = select(isCrack, crackA, select(isScorch, scorchA, float(0)));
+  const boltA = boltHalo.mul(0.35).mul(boltHot);
+  const matterA = select(isCrack, crackA, select(isScorch, scorchA, select(isBolt, boltA, float(0))));
   const alpha = clamp(matterA.mul(s3.w).mul(revealMask), 0, 1);
-  setOverAdd(m, scorchCol, alpha, max(emit.mul(intensity).mul(revealMask), vec3(0, 0, 0)));
+  setOverAdd(m, select(isBolt, glow.mul(0.12), scorchCol), alpha, max(emit.mul(intensity).mul(revealMask), vec3(0, 0, 0)));
   return m;
 }

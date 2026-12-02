@@ -111,7 +111,7 @@ const touch = (cdp, type, points) =>
   check(s2.x > s1.x + 1, 'still steering during take-off (multi-touch)');
   check(
     await page.locator('.xm-flight.is-airborne').isVisible(),
-    'button switches to airborne (朱文) style',
+    'button switches to airborne style',
   );
   await page.screenshot({ path: `${shots}/ce-mobile-flying.png` });
 

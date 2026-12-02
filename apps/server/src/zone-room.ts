@@ -1,28 +1,62 @@
 import {
-  MOVEMENT_DT,
-  createMovementState,
+  COMBAT,
+  createCombatWorld,
+  getEntities,
+  getEntity,
   isWithinMovementBounds,
-  stepMovement,
+  removeEntity,
+  spawnEnemy,
+  spawnPlayer,
+  stepCombat,
+  type CombatButton,
+  type CombatEntityView,
+  type CombatEvent,
+  type CombatInput,
+  type CombatWorld,
+  type CombatWorldOptions,
+  type EnemyKind,
+  type EntityId,
+  type EntityKind,
   type MovementState,
+  type PvpMode,
+  type Team,
 } from '@xianmi/shared';
 import {
   LIMITS,
+  NO_BUTTONS,
+  combatViewOf,
+  combatViewsEqual,
+  cooldownTicks,
+  decodeInput,
+  netEventHandles,
+  netEventPosition,
+  pressedFromBits,
   quantizeView,
-  simulatedInput,
+  toNetEvent,
   viewsEqual,
+  type CombatView,
+  type DecodedInput,
   type EntityEnter,
   type EntityView,
   type InputMsg,
+  type NetEvent,
   type S2CMessage,
 } from '@xianmi/shared/protocol';
 import { SpatialGrid, selectNearest, type GridItem } from './aoi';
+import { EventLog, type Routed } from './event-log';
 import { InputQueue, type InputQueueOptions, type PushResult } from './input-queue';
 import { silentLogger, type Logger } from './log';
 import type { Counters } from './metrics';
+import { Spawner, type SpawnSite, type SpawnerOptions } from './spawner';
 
 export interface ClientSink {
   send(msg: S2CMessage): void;
   congested(): boolean;
+}
+
+export interface LagCompOptions {
+  interpAllowanceMs: number;
+  toleranceMs: number;
 }
 
 export interface ZoneRoomOptions {
@@ -36,38 +70,123 @@ export interface ZoneRoomOptions {
   aoiLeaveRadius: number;
   aoiMaxEntities: number;
   inputQueue: InputQueueOptions;
-  worldHalfExtent: number;
   spawn: { x: number; z: number; radius: number };
+  seed: number;
+  walkable?: CombatWorldOptions['walkable'];
+  isLand?: (x: number, z: number) => boolean;
+  pvp?: CombatWorldOptions['pvp'];
+  respawnSeconds: number;
+  spawner?: Omit<SpawnerOptions, 'tickRate'>;
+  lagComp?: LagCompOptions;
   random?: () => number;
   log?: Logger;
   counters?: Counters;
+  clock?: () => number;
+  onTiming?: (simMs: number, netMs: number) => void;
 }
 
+const TICK_RATE = COMBAT.tickRate;
+const TICK_MS = 1000 / TICK_RATE;
 const HANDLE_QUARANTINE_TICKS = 300;
+const EVENT_KEEP_TICKS = TICK_RATE;
+const RESPAWN_ENEMY_CLEARANCE = 10;
+const RESPAWN_ATTEMPTS = 16;
+const DEFAULT_LAG_COMP: LagCompOptions = { interpAllowanceMs: 200, toleranceMs: 50 };
+const QUEUE_SLACK_TICKS = 2;
+const UNMEASURED_RTT_MS = 1000;
+const VIEW_FUTURE_SLACK_TICKS = 3;
+const VIEW_STRIKE_SLACK_TICKS = 15;
+const VIEW_STRIKE_INTERVAL_TICKS = TICK_RATE;
+const RATE_WINDOW_TICKS = 3 * TICK_RATE;
+const RATE_WINDOW_ALLOWANCE = RATE_WINDOW_TICKS * 1.25 + 20;
+const NO_PRESS: Partial<Record<CombatButton, boolean>> = Object.freeze({});
 
-export class Player implements GridItem {
+export class Replica implements GridItem {
   cellKey = Number.NaN;
-  readonly queue: InputQueue;
   view: EntityView;
   viewTick: number;
-  visible = new Set<Player>();
-  lastSnapTick = -1;
+  combat: CombatView;
+  combatTick: number;
+  seenTick: number;
+
+  constructor(
+    readonly id: EntityId,
+    readonly handle: number,
+    readonly kind: EntityKind,
+    readonly team: Team,
+    readonly name: string,
+    readonly faction: string | undefined,
+    public live: CombatEntityView,
+    tick: number,
+  ) {
+    this.view = quantizeView(handle, live.movement);
+    this.combat = combatViewOf(handle, live, tick);
+    this.viewTick = tick;
+    this.combatTick = tick;
+    this.seenTick = tick;
+  }
+
+  get state(): MovementState {
+    return this.live.movement;
+  }
+
+  enterInfo(): EntityEnter {
+    return {
+      id: this.id,
+      kind: this.kind,
+      team: this.team,
+      name: this.name,
+      ...(this.faction !== undefined ? { faction: this.faction } : {}),
+      view: this.view,
+      combat: this.combat,
+    };
+  }
+}
+
+export class Player extends Replica {
+  queue: InputQueue;
+  visible = new Set<Replica>();
+  lastSnapTick: number;
+  lastEventTick: number;
   removed = false;
+  respawnAtTick = -1;
+  rttMs: number | undefined;
+  rateWindowStart: number;
+  rateCount = 0;
+  lastViewStrikeTick = Number.NEGATIVE_INFINITY;
   private boundsWarned = false;
 
   constructor(
-    readonly id: string,
-    readonly name: string,
-    readonly handle: number,
-    readonly sink: ClientSink,
-    public state: MovementState,
-    readonly phase: number,
-    queue: InputQueueOptions,
+    id: EntityId,
+    handle: number,
+    name: string,
+    faction: string | undefined,
+    live: CombatEntityView,
     tick: number,
+    public sink: ClientSink | undefined,
+    readonly phase: number,
+    private readonly queueOpts: InputQueueOptions,
   ) {
-    this.queue = new InputQueue(queue);
-    this.view = quantizeView(handle, state);
-    this.viewTick = tick;
+    super(id, handle, 'cultivator', 'player', name, faction, live, tick);
+    this.queue = new InputQueue(queueOpts);
+    this.lastSnapTick = tick;
+    this.lastEventTick = tick;
+    this.rateWindowStart = tick;
+  }
+
+  get attached(): boolean {
+    return this.sink !== undefined;
+  }
+
+  resetConnection(sink: ClientSink | undefined, tick: number): void {
+    this.sink = sink;
+    this.queue = new InputQueue(this.queueOpts);
+    this.visible = new Set();
+    this.lastSnapTick = tick;
+    this.lastEventTick = tick;
+    this.rttMs = undefined;
+    this.rateWindowStart = tick;
+    this.rateCount = 0;
   }
 
   warnOnce(): boolean {
@@ -96,27 +215,62 @@ class HandleAllocator {
   }
 }
 
+export interface QueueResult {
+  result: PushResult;
+  strike?: string;
+}
+
 export class ZoneRoom {
   tick: number;
   emptySinceTick: number;
+  readonly world: CombatWorld;
+  readonly tickOffset: number;
   private readonly players = new Map<string, Player>();
-  private readonly grid: SpatialGrid<Player>;
+  private readonly replicas = new Map<EntityId, Replica>();
+  private readonly byHandle = new Map<number, Replica>();
+  private readonly grid: SpatialGrid<Replica>;
   private readonly handles = new HandleAllocator();
+  private readonly events = new EventLog<Replica>(EVENT_KEEP_TICKS);
+  private readonly spawner: Spawner | undefined;
   private readonly random: () => number;
   private readonly log: Logger;
+  private readonly isLand: (x: number, z: number) => boolean;
+  private readonly lagComp: LagCompOptions;
+  private readonly respawnTicks: number;
   private readonly enter2: number;
   private readonly leave2: number;
-  private readonly candidates: Player[] = [];
+  private readonly candidates: Replica[] = [];
   private readonly dist: number[] = [];
+  private readonly inputs = new Map<EntityId, CombatInput>();
+  private readonly site: SpawnSite;
 
   constructor(readonly opts: ZoneRoomOptions) {
     this.tick = opts.startTick;
     this.emptySinceTick = opts.startTick;
+    this.world = createCombatWorld({
+      seed: opts.seed,
+      idPrefix: opts.instanceId,
+      ...(opts.walkable ? { walkable: opts.walkable } : {}),
+      ...(opts.pvp ? { pvp: opts.pvp } : {}),
+    });
+    this.tickOffset = opts.startTick + 1 - this.world.tick;
     this.grid = new SpatialGrid(Math.max(opts.aoiLeaveRadius, 1));
     this.random = opts.random ?? Math.random;
     this.log = opts.log ?? silentLogger;
+    this.isLand = opts.isLand ?? (() => true);
+    this.lagComp = opts.lagComp ?? DEFAULT_LAG_COMP;
+    this.respawnTicks = Math.max(1, Math.round(opts.respawnSeconds * TICK_RATE));
     this.enter2 = opts.aoiEnterRadius * opts.aoiEnterRadius;
     this.leave2 = opts.aoiLeaveRadius * opts.aoiLeaveRadius;
+    this.spawner = opts.spawner
+      ? new Spawner({ ...opts.spawner, tickRate: TICK_RATE }, this.random, opts.startTick + 1)
+      : undefined;
+    this.site = {
+      isLand: this.isLand,
+      nearestPlayerDistance: (x, z, within) => this.nearestDistance(x, z, within, 'player'),
+      aliveEnemies: () => this.aliveEnemies(),
+      spawn: (kind, x, z) => this.spawnEnemyAt(kind, x, z),
+    };
   }
 
   get size(): number {
@@ -127,28 +281,65 @@ export class ZoneRoom {
     return this.players.size >= this.opts.capacity;
   }
 
+  get pvpMode(): PvpMode | undefined {
+    return this.opts.pvp?.mode;
+  }
+
+  get entityCount(): number {
+    return this.replicas.size;
+  }
+
+  get spawnerStats(): Spawner['stats'] | undefined {
+    return this.spawner?.stats;
+  }
+
   get(id: string): Player | undefined {
     return this.players.get(id);
   }
 
-  join(id: string, name: string, sink: ClientSink, state?: MovementState): Player | undefined {
+  entity(id: EntityId): CombatEntityView | undefined {
+    return getEntity(this.world, id);
+  }
+
+  allPlayers(): IterableIterator<Player> {
+    return this.players.values();
+  }
+
+  aliveEnemies(): number {
+    let n = 0;
+    for (const r of this.replicas.values()) if (r.team === 'enemy' && r.live.action !== 'dead') n++;
+    return n;
+  }
+
+  regionAlive(regionId: string): ReturnType<Spawner['aliveIn']> | undefined {
+    return this.spawner?.aliveIn(regionId);
+  }
+
+  join(id: string, name: string, sink: ClientSink, faction?: string): Player | undefined {
     if (this.full || this.players.has(id)) return undefined;
     const handle = this.handles.alloc(this.tick);
     if (handle === undefined) return undefined;
-    const start = state ? this.clampToWorld(state) : this.spawnState();
-    const p = new Player(
-      id,
-      name,
-      handle,
-      sink,
-      start,
-      handle % this.opts.ticksPerSnapshot,
-      this.opts.inputQueue,
-      this.tick,
-    );
+    const at = this.safeSpawnPoint();
+    spawnPlayer(this.world, { id, x: at.x, z: at.z, ...(faction !== undefined ? { faction } : {}) });
+    const live = getEntity(this.world, id)!;
+    const p = new Player(id, handle, name, faction, live, this.tick, sink, handle % this.opts.ticksPerSnapshot, this.opts.inputQueue);
+    this.addReplica(p);
     this.players.set(id, p);
-    this.grid.insert(p, start.x, start.z);
     this.emptySinceTick = -1;
+    return p;
+  }
+
+  detach(id: string): Player | undefined {
+    const p = this.players.get(id);
+    if (!p || !p.attached) return undefined;
+    p.resetConnection(undefined, this.tick);
+    return p;
+  }
+
+  attach(id: string, sink: ClientSink): Player | undefined {
+    const p = this.players.get(id);
+    if (!p || p.attached) return undefined;
+    p.resetConnection(sink, this.tick);
     return p;
   }
 
@@ -156,52 +347,205 @@ export class ZoneRoom {
     const p = this.players.get(id);
     if (!p) return undefined;
     this.players.delete(id);
-    this.grid.remove(p);
-    this.handles.release(p.handle, this.tick);
+    this.dropReplica(p);
+    removeEntity(this.world, id);
     p.removed = true;
     p.visible.clear();
+    p.sink = undefined;
     if (this.players.size === 0) this.emptySinceTick = this.tick;
     return p;
   }
 
-  queueInput(p: Player, msg: InputMsg): PushResult {
-    const input = simulatedInput(msg);
-    const r = p.queue.push(msg.seq, input);
-    if (r !== 'queued') this.opts.counters?.inc(`input.${r}`);
-    return r;
+  spawnEnemyAt(kind: EnemyKind, x: number, z: number): EntityId {
+    const id = spawnEnemy(this.world, kind, x, z);
+    const handle = this.handles.alloc(this.tick);
+    const live = getEntity(this.world, id)!;
+    if (handle === undefined) {
+      removeEntity(this.world, id);
+      this.opts.counters?.inc('spawn.no_handle');
+      return id;
+    }
+    this.addReplica(new Replica(id, handle, kind, 'enemy', '', undefined, live, this.tick));
+    this.opts.counters?.inc('spawn.enemy');
+    return id;
+  }
+
+  queueInput(p: Player, msg: InputMsg): QueueResult {
+    const counters = this.opts.counters;
+    const result = p.queue.push(msg.seq, decodeInput(msg));
+    if (result !== 'queued') counters?.inc(`input.${result}`);
+    let strike: string | undefined = result === 'stale' ? 'stale input seq' : undefined;
+
+    if (this.tick - p.rateWindowStart >= RATE_WINDOW_TICKS) {
+      p.rateWindowStart = this.tick;
+      p.rateCount = 0;
+    }
+    if (++p.rateCount > RATE_WINDOW_ALLOWANCE) {
+      p.rateCount = 0;
+      counters?.inc('input.rate_strike');
+      strike ??= 'input rate';
+    }
+
+    if (msg.vt !== undefined && this.tick - p.lastViewStrikeTick >= VIEW_STRIKE_INTERVAL_TICKS) {
+      const behind = this.tick - msg.vt;
+      if (behind < -VIEW_FUTURE_SLACK_TICKS || behind > this.expectedViewLag(p) + VIEW_STRIKE_SLACK_TICKS) {
+        p.lastViewStrikeTick = this.tick;
+        counters?.inc('input.viewtick_strike');
+        strike ??= 'viewTick out of range';
+      }
+    }
+    return strike === undefined ? { result } : { result, strike };
+  }
+
+  rewindAllowance(p: Player): number {
+    return Math.min(COMBAT.maxRewindTicks, this.expectedViewLag(p));
+  }
+
+  private expectedViewLag(p: Player): number {
+    const rtt = p.rttMs ?? UNMEASURED_RTT_MS;
+    return Math.ceil((rtt + this.lagComp.interpAllowanceMs + this.lagComp.toleranceMs) / TICK_MS) + QUEUE_SLACK_TICKS;
   }
 
   step(): void {
     const tick = ++this.tick;
-    const counters = this.opts.counters;
+    const clock = this.opts.clock;
+    const t0 = clock?.() ?? 0;
 
+    this.respawnDue(tick);
+    this.spawner?.update(tick, this.site);
+
+    const inputs = this.inputs;
+    inputs.clear();
     for (const p of this.players.values()) {
-      const input = p.queue.next();
-      let next = stepMovement(p.state, input, MOVEMENT_DT);
-      if (!isWithinMovementBounds(next)) {
-        counters?.inc('sim.bounds_violation');
-        if (p.warnOnce()) this.log.error('sim.bounds_violation', { player: p.id, state: next });
-        next = { ...p.state, vx: 0, vz: 0, vy: 0 };
-      }
-      next = this.clampToWorld(next);
-      p.state = next;
-      this.grid.update(p, next.x, next.z);
-      const view = quantizeView(p.handle, next);
-      if (!viewsEqual(view, p.view)) {
-        p.view = view;
-        p.viewTick = tick;
-      }
+      if (p.attached) inputs.set(p.id, this.combatInput(p, p.queue.next(), tick));
     }
+    const events = stepCombat(this.world, inputs);
+    this.syncReplicas(tick);
+    this.recordEvents(tick, events);
+    const t1 = clock?.() ?? 0;
 
     const every = this.opts.ticksPerSnapshot;
     for (const p of this.players.values()) {
-      if ((tick + p.phase) % every === 0) this.replicate(p);
+      if (p.attached && (tick + p.phase) % every === 0) this.replicate(p);
+    }
+    if (clock) this.opts.onTiming?.(t1 - t0, clock() - t1);
+  }
+
+  private combatInput(p: Player, d: DecodedInput, tick: number): CombatInput {
+    const input: CombatInput = {
+      move: d.move,
+      aimX: d.aimX,
+      aimZ: d.aimZ,
+      pressed: d.buttons === NO_BUTTONS ? NO_PRESS : pressedFromBits(d.buttons),
+    };
+    if (d.viewTick !== undefined) {
+      const earliest = tick - this.rewindAllowance(p);
+      let vt = d.viewTick;
+      if (vt < earliest) {
+        vt = earliest;
+        this.opts.counters?.inc('lagcomp.clamped');
+      }
+      input.viewTick = Math.min(vt, tick) - this.tickOffset;
+    }
+    return input;
+  }
+
+  private addReplica(r: Replica): void {
+    this.replicas.set(r.id, r);
+    this.byHandle.set(r.handle, r);
+    this.grid.insert(r, r.state.x, r.state.z);
+  }
+
+  private dropReplica(r: Replica): void {
+    this.replicas.delete(r.id);
+    if (this.byHandle.get(r.handle) === r) this.byHandle.delete(r.handle);
+    this.grid.remove(r);
+    this.handles.release(r.handle, this.tick);
+  }
+
+  private syncReplicas(tick: number): void {
+    let seen = 0;
+    for (const v of getEntities(this.world)) {
+      const r = this.replicas.get(v.id);
+      if (!r) continue;
+      seen++;
+      r.seenTick = tick;
+      r.live = v;
+      const m = v.movement;
+      this.grid.update(r, m.x, m.z);
+      const view = quantizeView(r.handle, m);
+      if (!viewsEqual(view, r.view)) {
+        r.view = view;
+        r.viewTick = tick;
+      }
+      const cv = combatViewOf(r.handle, v, tick);
+      if (!combatViewsEqual(cv, r.combat)) {
+        r.combat = cv;
+        r.combatTick = tick;
+      }
+      if (r instanceof Player) this.checkPlayer(r, tick);
+    }
+    if (seen === this.replicas.size) return;
+    for (const r of [...this.replicas.values()]) {
+      if (r.seenTick === tick) continue;
+      if (r instanceof Player) {
+        this.log.error('sim.player_missing', { player: r.id });
+        continue;
+      }
+      this.dropReplica(r);
+      this.spawner?.onEnemyGone(r.id, tick);
     }
   }
 
+  private checkPlayer(p: Player, tick: number): void {
+    const v = p.live;
+    if (v.action === 'dead') {
+      if (p.respawnAtTick < 0) {
+        p.respawnAtTick = tick + this.respawnTicks;
+        this.opts.counters?.inc('player.death');
+      }
+      return;
+    }
+    if ((v.action === 'idle' || v.action === 'move') && !isWithinMovementBounds(v.movement)) {
+      this.opts.counters?.inc('sim.bounds_violation');
+      if (p.warnOnce()) this.log.error('sim.bounds_violation', { player: p.id, state: v.movement });
+    }
+  }
+
+  private respawnDue(tick: number): void {
+    for (const p of this.players.values()) {
+      if (p.respawnAtTick < 0 || tick < p.respawnAtTick) continue;
+      p.respawnAtTick = -1;
+      const at = this.safeSpawnPoint();
+      spawnPlayer(this.world, { id: p.id, x: at.x, z: at.z, ...(p.faction !== undefined ? { faction: p.faction } : {}) });
+      p.live = getEntity(this.world, p.id)!;
+      this.opts.counters?.inc('player.respawn');
+    }
+  }
+
+  private recordEvents(tick: number, events: readonly CombatEvent[]): void {
+    const counters = this.opts.counters;
+    const items: Routed<Replica>[] = [];
+    for (const e of events) {
+      const ev = toNetEvent(e, this.handleOf, this.tickOffset);
+      const hs = netEventHandles(ev);
+      const a = hs[0] ? this.byHandle.get(hs[0]) : undefined;
+      const b = hs[1] ? this.byHandle.get(hs[1]) : undefined;
+      const pos = netEventPosition(ev) ?? (a ?? b)?.state;
+      if (!pos) continue;
+      items.push({ ev, a, b, x: pos.x, z: pos.z });
+      if (e.type === 'death' && a?.team === 'enemy') this.spawner?.onEnemyGone(a.id, tick);
+      counters?.inc(`combat.${e.type}`);
+    }
+    this.events.push(tick, items);
+  }
+
+  private readonly handleOf = (id: EntityId): number => this.replicas.get(id)?.handle ?? 0;
+
   private replicate(o: Player): void {
     const counters = this.opts.counters;
-    if (o.sink.congested()) {
+    const sink = o.sink!;
+    if (sink.congested()) {
       counters?.inc('snap.skipped_congested');
       return;
     }
@@ -233,52 +577,90 @@ export class ZoneRoom {
     }
     cand.length = n;
 
-    const next = new Set<Player>(cand);
+    const next = new Set<Replica>(cand);
     const left: number[] = [];
     for (const e of o.visible) if (!next.has(e)) left.push(e.handle);
     const entered: EntityEnter[] = [];
     const changed: EntityView[] = [];
+    const changedCombat: CombatView[] = [];
     for (const e of cand) {
       if (!o.visible.has(e)) {
-        entered.push({ id: e.id, kind: 'player', name: e.name, view: e.view });
-      } else if (e.viewTick > o.lastSnapTick) {
-        changed.push(e.view);
+        entered.push(e.enterInfo());
+        continue;
       }
+      if (e.viewTick > o.lastSnapTick) changed.push(e.view);
+      if (e.combatTick > o.lastSnapTick) changedCombat.push(e.combat);
     }
+    const prev = o.visible;
+    const enter2 = this.enter2;
+    const ev = this.events.collect(
+      o.lastEventTick,
+      (r) => {
+        if (r.a === o || r.b === o) return true;
+        const a = r.a;
+        const b = r.b;
+        if (a && (next.has(a) || prev.has(a))) return true;
+        if (b && (next.has(b) || prev.has(b))) return true;
+        const dx = r.x - x;
+        const dz = r.z - z;
+        return dx * dx + dz * dz <= enter2;
+      },
+      [] as NetEvent[],
+    );
     o.visible = next;
     o.lastSnapTick = tick;
+    o.lastEventTick = tick;
 
-    if (left.length > 0) o.sink.send({ t: 'leave', tick, hs: left });
-    if (entered.length > 0) o.sink.send({ t: 'enter', tick, ents: entered });
-    o.sink.send({ t: 'snap', tick, ack: o.queue.ackSeq, you: o.state, ents: changed });
+    if (left.length > 0) sink.send({ t: 'leave', tick, hs: left });
+    if (entered.length > 0) sink.send({ t: 'enter', tick, ents: entered });
+    sink.send({
+      t: 'snap',
+      tick,
+      ack: o.queue.ackSeq,
+      you: { state: o.state, combat: o.combat, cooldowns: cooldownTicks(o.live) },
+      ents: changed,
+      cs: changedCombat,
+      ev,
+    });
     counters?.inc('snap.sent');
     counters?.inc('snap.entities', changed.length);
+    if (changedCombat.length) counters?.inc('snap.combat_views', changedCombat.length);
+    if (ev.length) counters?.inc('snap.events', ev.length);
     if (entered.length) counters?.inc('aoi.enter', entered.length);
     if (left.length) counters?.inc('aoi.leave', left.length);
   }
 
-  private spawnState(): MovementState {
+  private nearestDistance(x: number, z: number, within: number, team: Team): number {
+    const cand = this.candidates;
+    cand.length = 0;
+    this.grid.query(x, z, within, cand);
+    let best = Number.POSITIVE_INFINITY;
+    for (const r of cand) {
+      if (r.team !== team || r.live.action === 'dead') continue;
+      const d = Math.hypot(r.state.x - x, r.state.z - z);
+      if (d < best) best = d;
+    }
+    cand.length = 0;
+    return best;
+  }
+
+  private safeSpawnPoint(): { x: number; z: number } {
     const { x, z, radius } = this.opts.spawn;
-    const r = radius * Math.sqrt(this.random());
-    const a = this.random() * 2 * Math.PI;
-    return this.clampToWorld(createMovementState(x + r * Math.cos(a), z + r * Math.sin(a)));
-  }
-
-  private clampToWorld(s: MovementState): MovementState {
-    const e = this.opts.worldHalfExtent;
-    const outX = s.x < -e || s.x > e;
-    const outZ = s.z < -e || s.z > e;
-    if (!outX && !outZ) return s;
-    return {
-      ...s,
-      x: outX ? Math.max(-e, Math.min(e, s.x)) : s.x,
-      z: outZ ? Math.max(-e, Math.min(e, s.z)) : s.z,
-      vx: outX ? 0 : s.vx,
-      vz: outZ ? 0 : s.vz,
-    };
-  }
-
-  allPlayers(): IterableIterator<Player> {
-    return this.players.values();
+    let best = { x, z };
+    let bestClearance = -1;
+    for (let i = 0; i < RESPAWN_ATTEMPTS; i++) {
+      const r = radius * Math.sqrt(this.random());
+      const a = this.random() * 2 * Math.PI;
+      const cx = x + r * Math.cos(a);
+      const cz = z + r * Math.sin(a);
+      if (!this.isLand(cx, cz)) continue;
+      const clearance = this.nearestDistance(cx, cz, RESPAWN_ENEMY_CLEARANCE, 'enemy');
+      if (clearance >= RESPAWN_ENEMY_CLEARANCE) return { x: cx, z: cz };
+      if (clearance > bestClearance) {
+        best = { x: cx, z: cz };
+        bestClearance = clearance;
+      }
+    }
+    return best;
   }
 }

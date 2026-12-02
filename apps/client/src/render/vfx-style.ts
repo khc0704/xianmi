@@ -2,6 +2,7 @@ import {
   AddEquation,
   Color,
   CustomBlending,
+  DoubleSide,
   MeshBasicNodeMaterial,
   OneFactor,
   OneMinusSrcAlphaFactor,
@@ -62,6 +63,7 @@ export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
   m.transparent = true;
   m.depthWrite = false;
   m.fog = false;
+  m.side = DoubleSide;
   m.blending = CustomBlending;
   m.blendEquation = AddEquation;
   m.blendSrc = OneFactor;
@@ -72,6 +74,8 @@ export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
   return m;
 }
 
+const EMISSION_GAIN = 0.55;
+
 export function setOverAdd(
   m: MeshBasicNodeMaterial,
   matter: Node<'vec3'>,
@@ -79,7 +83,7 @@ export function setOverAdd(
   emission: Node<'vec3'>,
 ): void {
   const a = clamp(alpha, 0, 1);
-  const glow = max(emission, vec3(0));
+  const glow = max(emission.mul(EMISSION_GAIN), vec3(0));
   m.colorNode = matter.mul(a).add(glow);
   m.opacityNode = a;
   applyGlowMRT(m, glow, a);

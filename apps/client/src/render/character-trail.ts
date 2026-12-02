@@ -1,3 +1,5 @@
+// Sword trail (劍光): pooled world-space glow ribbon, white-hot core with a thunder-blue edge.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §7.
 import {
   BufferAttribute,
   BufferGeometry,
@@ -6,43 +8,43 @@ import {
   Mesh,
   MeshBasicNodeMaterial,
   Vector3,
+  type Node,
 } from 'three/webgpu';
-import { attribute, clamp, float, max, mix, sin, smoothstep, time, vec2 } from 'three/tsl';
-import { renderState } from './context';
-import { colorUniform, noiseAt } from './materials';
-import { inkColors, pigmentColor } from './palette';
+import { attribute, exp, float, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
+import type { QualityTier } from '../platform/quality';
+import { THUNDER_CORE, THUNDER_GLOW } from './character-material';
 
 export interface SwordTrail {
   readonly mesh: Mesh;
+  /** Add a sample (world space): blade base, blade tip, swing pivot (chest), pressure 0..1. */
   stroke(base: Vector3, tip: Vector3, pivot: Vector3, pressure: number, thunder: boolean): void;
+  /** End the current stroke; the next `stroke` starts a new ribbon. */
   lift(): void;
   update(dt: number): void;
   clear(): void;
   dispose(): void;
 }
 
-interface Sample {
-  base: Vector3;
-  tip: Vector3;
-  age: number;
-  pressure: number;
-  thunder: number;
-  along: number;
-  stroke: number;
-}
-
-const LIFE = 0.26;
-const REACH = 1.08;
-const ARC_STEP = (8 * Math.PI) / 180;
-const TIER = {
-  high: { capacity: 72, substeps: 4 },
+const LIFE = 0.22;
+const REACH = 1.06;
+const ARC_STEP = (7 * Math.PI) / 180;
+const TIER: Record<QualityTier, { capacity: number; substeps: number }> = {
+  high: { capacity: 72, substeps: 5 },
   medium: { capacity: 48, substeps: 3 },
   low: { capacity: 28, substeps: 2 },
-} as const;
+};
+
+const hexVec3 = (hex: string): Node<'vec3'> => {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = (c: number) => ((c / 255) <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  return vec3(lin((n >> 16) & 255), lin((n >> 8) & 255), lin(n & 255));
+};
+
+type GlowMaterial = MeshBasicNodeMaterial & { emissiveNode: Node | null };
 
 function trailMaterial(): MeshBasicNodeMaterial {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'ink-sword-trail';
+  const m = new MeshBasicNodeMaterial() as GlowMaterial;
+  m.name = 'creature-sword-trail';
   m.transparent = true;
   m.depthWrite = false;
   m.side = DoubleSide;
@@ -51,32 +53,30 @@ function trailMaterial(): MeshBasicNodeMaterial {
   const along = d.y;
   const alpha = d.z;
   const thunder = d.w;
-  const streak = noiseAt(vec2(along.mul(0.55), across.mul(0.3)), 'a');
-  const grain = noiseAt(vec2(along.mul(2.1), across.mul(1.6)), 'b');
-  const threshold = mix(float(0.78), float(0.22), across).add(float(0.6).sub(alpha).mul(0.45));
-  const coverage = smoothstep(threshold.sub(0.07), threshold.add(0.07), streak.add(grain.sub(0.5).mul(0.25)));
-  const edges = smoothstep(0.0, 0.18, across).mul(smoothstep(1.0, 0.9, across));
-  const inkOpacity = coverage.mul(edges).mul(clamp(alpha.mul(1.8), 0, 1)).mul(0.94);
-  const ink = mix(colorUniform(inkColors[1]!), colorUniform(inkColors[0]!), grain.mul(0.6));
-  const flicker = sin(time.mul(41).add(along.mul(7))).mul(0.2).add(0.8);
-  const band = smoothstep(0.82, 0.94, across.add(grain.sub(0.5).mul(0.14))).mul(thunder).mul(flicker);
-  m.colorNode = mix(ink, colorUniform(pigmentColor('gamboge')).mul(1.12), clamp(band.mul(1.4), 0, 1));
-  m.opacityNode = max(inkOpacity, band.mul(clamp(alpha.mul(2), 0, 1)));
+  const core = exp(across.sub(0.8).div(0.09).pow(2).negate());
+  const body = smoothstep(0.0, 0.75, across).mul(smoothstep(1.0, 0.86, across));
+  const crackle = sin(time.mul(53).add(along.mul(23))).mul(sin(time.mul(31).sub(along.mul(9)))).mul(0.5).add(0.5);
+  const flicker = mix(float(1), crackle.mul(0.7).add(0.55), thunder);
+  const gain = mix(float(1.6), float(2.6), thunder).mul(flicker);
+  const color = mix(hexVec3(THUNDER_GLOW), hexVec3(THUNDER_CORE), core).mul(gain);
+  m.colorNode = vec3(0, 0, 0);
+  m.emissiveNode = color;
+  m.opacityNode = body.max(core).mul(alpha);
   return m;
 }
 
-export function createSwordTrail(): SwordTrail {
-  const { capacity, substeps } = TIER[renderState.tier];
-  const samples: Sample[] = [];
-  const pool: Sample[] = Array.from({ length: capacity }, () => ({
-    base: new Vector3(),
-    tip: new Vector3(),
-    age: 0,
-    pressure: 0,
-    thunder: 0,
-    along: 0,
-    stroke: 0,
-  }));
+/** World-space ribbon; add `mesh` anywhere in the scene graph (its world matrix stays identity). */
+export function createSwordTrail(tier: QualityTier): SwordTrail {
+  const { capacity, substeps } = TIER[tier];
+  const base = new Float32Array(capacity * 3);
+  const tip = new Float32Array(capacity * 3);
+  const age = new Float32Array(capacity);
+  const pressure = new Float32Array(capacity);
+  const thunderOf = new Float32Array(capacity);
+  const along = new Float32Array(capacity);
+  const strokeOf = new Int32Array(capacity);
+  let head = 0;
+  let count = 0;
   let strokeId = 0;
   let drawing = false;
   const lastPivot = new Vector3();
@@ -92,35 +92,37 @@ export function createSwordTrail(): SwordTrail {
   geometry.setDrawRange(0, 0);
   const material = trailMaterial();
   const mesh = new Mesh(geometry, material);
+  mesh.name = 'sword-trail';
   mesh.frustumCulled = false;
   mesh.matrixAutoUpdate = false;
+  mesh.matrixWorldAutoUpdate = false;
   mesh.renderOrder = 6;
 
-  const take = (): Sample => {
-    const s = samples.length < capacity ? pool[samples.length]! : samples.shift()!;
-    samples.push(s);
-    return s;
-  };
+  const slot = (i: number) => (head - count + i + capacity * 2) % capacity;
 
-  const append = (base: Vector3, tip: Vector3, pressure: number, thunder: number) => {
-    const prev = samples[samples.length - 1];
-    const continues = drawing && prev !== undefined && prev.stroke === strokeId;
-    const along = continues ? prev.along + prev.tip.distanceTo(tip) : 0;
-    const s = take();
-    s.base.copy(base);
-    s.tip.copy(tip);
-    s.age = 0;
-    s.pressure = pressure;
-    s.thunder = thunder;
-    s.along = along;
-    s.stroke = strokeId;
+  const append = (b: Vector3, t: Vector3, p: number, th: number) => {
+    const prev = count > 0 ? slot(count - 1) : -1;
+    const continues = drawing && prev >= 0 && strokeOf[prev] === strokeId;
+    const dist = continues ? Math.hypot(t.x - tip[prev * 3]!, t.y - tip[prev * 3 + 1]!, t.z - tip[prev * 3 + 2]!) : 0;
+    const s = head;
+    base.set([b.x, b.y, b.z], s * 3);
+    tip.set([t.x, t.y, t.z], s * 3);
+    age[s] = 0;
+    pressure[s] = p;
+    thunderOf[s] = th;
+    along[s] = continues ? along[prev]! + dist : 0;
+    strokeOf[s] = strokeId;
+    head = (head + 1) % capacity;
+    count = Math.min(capacity, count + 1);
   };
 
   const a = new Vector3();
   const b = new Vector3();
   const pivot = new Vector3();
-  const ib = new Vector3();
-  const it = new Vector3();
+  const prevBase = new Vector3();
+  const prevTip = new Vector3();
+  const sb = new Vector3();
+  const st = new Vector3();
   const arcPoint = (out: Vector3, from: Vector3, to: Vector3, p0: Vector3, p1: Vector3, s: number) => {
     pivot.lerpVectors(p0, p1, s);
     a.copy(from).sub(p0);
@@ -129,68 +131,69 @@ export function createSwordTrail(): SwordTrail {
     return out.copy(a.normalize()).lerp(b.normalize(), s).normalize().multiplyScalar(r).add(pivot);
   };
 
-  const stroke = (base: Vector3, tip: Vector3, pivotNow: Vector3, pressure: number, thunder: boolean) => {
-    const prev = samples[samples.length - 1];
+  const stroke = (bNow: Vector3, tNow: Vector3, pivotNow: Vector3, p: number, thunder: boolean) => {
+    const th = thunder ? 1 : 0;
+    const prev = count > 0 ? slot(count - 1) : -1;
     if (!drawing) {
       strokeId++;
       drawing = true;
-    } else if (prev && prev.stroke === strokeId) {
-      a.copy(prev.tip).sub(lastPivot).normalize();
-      b.copy(tip).sub(pivotNow).normalize();
+    } else if (prev >= 0 && strokeOf[prev] === strokeId) {
+      prevBase.fromArray(base, prev * 3);
+      prevTip.fromArray(tip, prev * 3);
+      a.copy(prevTip).sub(lastPivot).normalize();
+      b.copy(tNow).sub(pivotNow).normalize();
       const angle = Math.acos(Math.min(1, Math.max(-1, a.dot(b))));
       const n = Math.min(substeps, Math.floor(angle / ARC_STEP));
-      const prevBase = ib.copy(prev.base);
-      const prevTip = it.copy(prev.tip);
-      const prevPressure = prev.pressure;
+      const p0 = pressure[prev]!;
       for (let i = 1; i <= n; i++) {
         const s = i / (n + 1);
-        const sb = new Vector3();
-        const st = new Vector3();
-        arcPoint(sb, prevBase, base, lastPivot, pivotNow, s);
-        arcPoint(st, prevTip, tip, lastPivot, pivotNow, s);
-        append(sb, st, prevPressure + (pressure - prevPressure) * s, thunder ? 1 : 0);
+        arcPoint(sb, prevBase, bNow, lastPivot, pivotNow, s);
+        arcPoint(st, prevTip, tNow, lastPivot, pivotNow, s);
+        append(sb, st, p0 + (p - p0) * s, th);
       }
     }
-    append(base, tip, pressure, thunder ? 1 : 0);
+    append(bNow, tNow, p, th);
     lastPivot.copy(pivotNow);
   };
 
   const outer = new Vector3();
-  const writeVertex = (i: number, p: Vector3, across: number, s: Sample) => {
-    positions[i * 3] = p.x;
-    positions[i * 3 + 1] = p.y;
-    positions[i * 3 + 2] = p.z;
-    const fade = 1 - smoothstep01(s.age / LIFE);
-    data[i * 4] = across;
-    data[i * 4 + 1] = s.along;
-    data[i * 4 + 2] = s.pressure * fade;
-    data[i * 4 + 3] = s.thunder;
+  const pt = new Vector3();
+  let v = 0;
+  const vertex = (s: number, outerEdge: boolean) => {
+    pt.fromArray(base, s * 3);
+    if (outerEdge) pt.lerp(outer.fromArray(tip, s * 3), REACH);
+    positions.set([pt.x, pt.y, pt.z], v * 3);
+    const life = Math.min(1, age[s]! / LIFE);
+    const fade = 1 - life * life * (3 - 2 * life);
+    data.set([outerEdge ? 1 : 0, along[s]!, pressure[s]! * fade, thunderOf[s]!], v * 4);
+    v++;
   };
-  const outerOf = (s: Sample) => outer.copy(s.tip).sub(s.base).multiplyScalar(REACH).add(s.base);
 
   const update = (dt: number) => {
-    for (const s of samples) s.age += dt;
-    while (samples.length > 0 && samples[0]!.age >= LIFE) {
-      const old = samples.shift()!;
-      samples.push(old);
-      samples.pop();
-      pool.push(pool.splice(pool.indexOf(old), 1)[0]!);
-    }
-    let v = 0;
-    for (let i = 0; i + 1 < samples.length; i++) {
-      const s0 = samples[i]!;
-      const s1 = samples[i + 1]!;
-      if (s0.stroke !== s1.stroke) continue;
-      writeVertex(v++, s0.base, 0, s0);
-      writeVertex(v++, outerOf(s0), 1, s0);
-      writeVertex(v++, s1.base, 0, s1);
-      writeVertex(v++, s1.base, 0, s1);
-      writeVertex(v++, outerOf(s0), 1, s0);
-      writeVertex(v++, outerOf(s1), 1, s1);
+    for (let i = 0; i < count; i++) age[slot(i)]! += dt;
+    while (count > 0 && age[slot(0)]! >= LIFE) count--;
+    v = 0;
+    for (let i = 0; i + 1 < count; i++) {
+      const s0 = slot(i);
+      const s1 = slot(i + 1);
+      if (strokeOf[s0] !== strokeOf[s1]) continue;
+      vertex(s0, false);
+      vertex(s0, true);
+      vertex(s1, false);
+      vertex(s1, false);
+      vertex(s0, true);
+      vertex(s1, true);
     }
     geometry.setDrawRange(0, v);
-    posAttr.needsUpdate = true;
-    dataAttr.needsUpdate = true;
+    mesh.visible = v > 0;
+    if (v > 0) {
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, v * 3);
+      posAttr.needsUpdate = true;
+      dataAttr.clearUpdateRanges();
+      dataAttr.addUpdateRange(0, v * 4);
+      dataAttr.needsUpdate = true;
+    }
   };
 
   return {
@@ -201,17 +204,14 @@ export function createSwordTrail(): SwordTrail {
     },
     update,
     clear: () => {
-      samples.length = 0;
+      count = 0;
       drawing = false;
+      geometry.setDrawRange(0, 0);
+      mesh.visible = false;
     },
     dispose: () => {
       geometry.dispose();
       material.dispose();
     },
   };
-}
-
-function smoothstep01(x: number): number {
-  const t = x < 0 ? 0 : x > 1 ? 1 : x;
-  return t * t * (3 - 2 * t);
 }

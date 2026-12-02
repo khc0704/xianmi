@@ -434,10 +434,10 @@ export class Recipes {
       st.bz = nz;
       st.delay = delay + t * 0.035;
       st.life = 0.46;
-      st.widthA = (0.34 + 0.2 * (t - 1 / segs)) * scale;
-      st.widthB = (0.34 + 0.2 * t) * scale;
+      st.widthA = (0.26 + 0.14 * (t - 1 / segs)) * scale;
+      st.widthB = (0.26 + 0.14 * t) * scale;
       st.seed = this.rand();
-      st.intensity = 1.5;
+      st.intensity = 1.2;
       lightUp(st, light);
       this.L.strokes.emit(now);
       const branchChance = 0.35 * Math.min(1, this.density + 0.2);
@@ -451,11 +451,11 @@ export class Recipes {
     }
     if (!impact) return;
     const d = delay + 0.03;
-    this.flash(x, 0.7, z, 1.6 * scale, 3.2 * scale, 0.14, light, 2, d);
+    this.flash(x, 0.7, z, 1.0 * scale, 2.0 * scale, 0.14, light, 1.2, d);
     this.sparks(x, 0.3, z, 0, TAU, this.count(7, this.L.glow), 0.8 * scale, d, light);
     this.motes(x, 0.3, z, 0.8 * scale, this.count(3, this.L.glow), light, d + 0.05, 1.2);
-    this.decal(DecalKind.Burst, x, z, 1.4 * scale, this.rand() * TAU, 0, 1.3, light, 1.2, 0.9, 0, d);
-    this.decal(DecalKind.Ring, x, z, 2.4 * scale, 0, 0, 0.32, light, 1, 0.8, 0, d);
+    this.decal(DecalKind.Burst, x, z, 1.4 * scale, this.rand() * TAU, 0, 1.3, light, 1.0, 0.9, 0, d);
+    this.decal(DecalKind.Ring, x, z, 2.4 * scale, 0, 0, 0.32, light, 0.8, 0.8, 0, d);
   }
 
   private branch(
@@ -616,12 +616,12 @@ export class Recipes {
       lightUp(sp, THUNDER);
       L.emit(now);
     }
-    this.flash(x, y, z, 0.4, 1.8, windup, THUNDER, 1.2);
-    this.decal(DecalKind.Sigil, x, z, radius, this.rand() * TAU, 0, windup + 0.3, THUNDER, 1.1, 1, this.rand() * TAU);
+    this.flash(x, y, z, 0.4, 1.4, windup, THUNDER, 0.8);
+    this.decal(DecalKind.Sigil, x, z, radius, this.rand() * TAU, 0, windup + 0.08, THUNDER, 0.55, 1, this.rand() * TAU);
   }
 
   heavenStrike(x: number, z: number, radius: number): void {
-    this.bolt(x, z, 1.4, 0, false);
+    this.bolt(x, z, 1.2, 0, false);
     const nb = Math.max(2, Math.min(8, Math.round(6 * this.density)));
     const base = this.rand() * TAU;
     for (let i = 0; i < nb; i++) {
@@ -629,10 +629,10 @@ export class Recipes {
       const rr = radius * this.r(0.4, 0.92);
       this.bolt(x + Math.cos(a) * rr, z + Math.sin(a) * rr, this.r(0.8, 1.05), 0.03 + this.r(0, 0.14), true);
     }
-    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 1.3, 1, 0);
-    this.decal(DecalKind.Ring, x, z, radius * 1.45, 0, 0, 0.45, THUNDER, 1.3, 1, 0);
-    this.decal(DecalKind.Flash, x, z, radius * 1.7, 0, 0, 0.38, THUNDER, 1.1, 0, 0);
-    this.flash(x, 1.2, z, 5, 8, 0.18, THUNDER, 1.6);
+    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 1.0, 1, 0);
+    this.decal(DecalKind.Ring, x, z, radius * 1.45, 0, 0, 0.45, THUNDER, 1.0, 1, 0);
+    this.decal(DecalKind.Flash, x, z, radius * 1.15, 0, 0, 0.3, THUNDER, 0.45, 0, 0);
+    this.flash(x, 1.2, z, 1.8, 3.6, 0.16, THUNDER, 1.0);
     this.sparks(x, 0.6, z, 0, TAU, this.count(18, this.L.glow), 1.2, 0, THUNDER);
     this.motes(x, 0.3, z, radius * 0.8, this.count(10, this.L.glow), THUNDER, 0.1, 1.3);
     this.dust(x, 0, z, this.count(6, this.L.matter), radius * 0.85, 1.2);

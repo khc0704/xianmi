@@ -33,7 +33,7 @@ import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DI
 import { fbm2, rng, valueNoise3 } from './random';
 import type { Footprint } from './terrain';
 
-function blob(
+export function blob(
   radius: number,
   scale: readonly [number, number, number],
   roughness: number,
@@ -228,44 +228,6 @@ function rockGeometry(seed: number, flat: boolean): BufferGeometry {
   return paintBy(g, (p) => [0.66 + p.y * 0.05, 0.12, 0]);
 }
 
-function grassTuftGeometry(seed: number): BufferGeometry {
-  const r = rng(seed);
-  const blades = 5;
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  const ink: number[] = [];
-  const idx: number[] = [];
-  for (let b = 0; b < blades; b++) {
-    const ang = (b / blades) * Math.PI * 2 + r() * 0.6;
-    const out = new Vector3(Math.cos(ang), 0, Math.sin(ang));
-    const side = new Vector3(-out.z, 0, out.x);
-    const h = 0.3 + r() * 0.35;
-    const lean = 0.25 + r() * 0.35;
-    const w = 0.022 + r() * 0.012;
-    const base = pos.length / 3;
-    const rows = 3;
-    for (let i = 0; i <= rows; i++) {
-      const t = i / rows;
-      const c = out.clone().multiplyScalar(lean * t * t * h + 0.03).setY(h * t);
-      const ww = w * (1 - t);
-      pos.push(c.x + side.x * ww, c.y, c.z + side.z * ww, c.x - side.x * ww, c.y, c.z - side.z * ww);
-      nrm.push(out.x * 0.4, 0.9, out.z * 0.4, out.x * 0.4, 0.9, out.z * 0.4);
-      const tone = 0.18 + r() * 0.12;
-      ink.push(tone, 0.2, t * t, tone, 0.2, t * t);
-      if (i < rows) {
-        const a = base + i * 2;
-        idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-      }
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
-  g.setAttribute('ink', new BufferAttribute(new Float32Array(ink), 3));
-  g.setIndex(idx);
-  return g;
-}
-
 interface Placement {
   x: number;
   z: number;
@@ -282,11 +244,16 @@ export interface PropPlan {
   plum: Placement[];
   rocksTall: Placement[];
   rocksFlat: Placement[];
-  grass: Placement[];
   footprints: Footprint[];
 }
 
-export function planProps(grassCount: number): PropPlan {
+export interface Keepout {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export function planProps(keepout: Keepout[] = []): PropPlan {
   const r = rng(0x7a11);
   const plan: PropPlan = {
     pinesA: [],
@@ -295,10 +262,10 @@ export function planProps(grassCount: number): PropPlan {
     plum: [],
     rocksTall: [],
     rocksFlat: [],
-    grass: [],
     footprints: [],
   };
-  const clearOK = (x: number, z: number, extra = 0) => Math.hypot(x, z) > CLEAR_RADIUS + extra;
+  const clearOK = (x: number, z: number, extra = 0) =>
+    Math.hypot(x, z) > CLEAR_RADIUS + extra && keepout.every((k) => Math.hypot(x - k.x, z - k.z) > k.radius + extra);
   const fp = (x: number, z: number, radius: number, ao: number, moss: number) =>
     plan.footprints.push({ x, z, radius, ao, moss });
 
@@ -384,34 +351,6 @@ export function planProps(grassCount: number): PropPlan {
     fp(x, z, s * 1.2, 0.5, 0.8);
   }
 
-  for (let i = -2; i <= 2; i++) {
-    const u = -6;
-    const ax = STREAM_ORIGIN.x + STREAM_DIR.x * u;
-    const az = STREAM_ORIGIN.z + STREAM_DIR.z * u;
-    const { s } = streamCoords(ax, az);
-    const off = -s + i * 0.95;
-    const x = ax - STREAM_DIR.z * off + (r() - 0.5) * 0.2;
-    const z = az + STREAM_DIR.x * off + (r() - 0.5) * 0.2;
-    plan.rocksFlat.push({ x, z, yaw: r() * 6.28, scale: [0.42 + r() * 0.1, 0.14, 0.36 + r() * 0.1] });
-  }
-
-  let tries = 0;
-  while (plan.grass.length < grassCount && tries < grassCount * 12) {
-    tries++;
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * 62;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    if (!isLand(x, z, 1.5)) continue;
-    const wd = waterDistance(x, z);
-    const bank = wd < 3 ? 1 - wd / 3 : 0;
-    const meadow = fbm2(x * 0.06 + 2, z * 0.06 - 3, 3);
-    const p = Math.max(bank * 0.9, (meadow - 0.45) * 2.2);
-    if (r() > p) continue;
-    const reed = bank > 0.45 && r() < 0.55;
-    const s = reed ? 1.7 + r() * 1.3 : 0.7 + r() * 0.7;
-    plan.grass.push({ x, z, yaw: r() * 6.28, scale: reed ? [s * 0.8, s, s * 0.8] : s });
-  }
   return plan;
 }
 
@@ -476,21 +415,6 @@ function twoPartMaterial(
   return m;
 }
 
-function grassMaterial(): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial();
-  m.name = 'grass';
-  m.side = DoubleSide;
-  m.positionNode = windSway(0.18, 2.0);
-  const t = inkAttr().z.sqrt();
-  const patch = surfaceNoiseAt(positionWorld.xz.mul(0.05), 'r');
-  const base = mix(surfaceColor('grassLush'), surfaceColor('grass'), patch).mul(0.55);
-  const tip = mix(surfaceColor('grassTip'), surfaceColor('grassDry'), smoothstep(0.6, 0.9, patch));
-  m.colorNode = mix(base, tip, t);
-  m.roughnessNode = float(0.7);
-  m.metalnessNode = float(0);
-  return m;
-}
-
 export function buildProps(plan: PropPlan): Props {
   const pineMat = twoPartMaterial(
     'pine',
@@ -515,7 +439,6 @@ export function buildProps(plan: PropPlan): Props {
     windSway(0.12, 1.1),
   );
   const rockMat = createSurfaceMaterial('rock', { name: 'rocks', scale: 1.1, moss: 0.75 });
-  const grassMat = grassMaterial();
 
   const meshes = [
     instanced(pineGeometry(11), pineMat, plan.pinesA, 'pines-a'),
@@ -524,10 +447,9 @@ export function buildProps(plan: PropPlan): Props {
     instanced(plumGeometry(7), peachMat, plan.plum, 'peach'),
     instanced(rockGeometry(3, false), rockMat, plan.rocksTall, 'rocks-tall'),
     instanced(rockGeometry(9, true), rockMat, plan.rocksFlat, 'rocks-flat'),
-    instanced(grassTuftGeometry(1), grassMat, plan.grass, 'grass'),
   ].filter((m): m is InstancedMesh => m !== null);
   for (const m of meshes) {
-    m.castShadow = m.name !== 'grass';
+    m.castShadow = true;
     m.receiveShadow = true;
   }
 
@@ -535,7 +457,7 @@ export function buildProps(plan: PropPlan): Props {
     meshes,
     dispose: () => {
       for (const m of meshes) m.geometry.dispose();
-      for (const mat of [pineMat, bambooMat, peachMat, rockMat, grassMat]) mat.dispose();
+      for (const mat of [pineMat, bambooMat, peachMat, rockMat]) mat.dispose();
     },
   };
 }

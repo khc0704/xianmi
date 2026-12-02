@@ -23,12 +23,12 @@ import {
   getSkill,
   skillPhaseAt,
   type ActionState,
-  type EnemyKind,
+  type EntityKind,
   type SkillId,
 } from '@xianmi/shared';
 import { detectQuality } from '../../platform/quality';
 import { noiseAt } from '../character-material';
-import type { CharacterVisual } from '../characters';
+import { createCultivator, type CharacterVisual } from '../characters';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
 import { createRenderer } from '../renderer';
@@ -40,7 +40,7 @@ const TICK = 30;
 type Script = (t: number, a: CombatAnimState, dt: number) => void;
 
 interface Station {
-  kind: EnemyKind;
+  kind: EntityKind;
   pos: Vector3;
   yaw: number;
   label: string;
@@ -144,8 +144,28 @@ function gridStations(): Omit<Station, 'visual' | 'tag'>[] {
   return list;
 }
 
+function heroStations(): Omit<Station, 'visual' | 'tag'>[] {
+  const list: Omit<Station, 'visual' | 'tag'>[] = [];
+  const hero = (x: number, z: number, label: string, script: Script) =>
+    list.push({ kind: 'cultivator', pos: new Vector3(x, 0, z), yaw: 0, label, script });
+  const combo = (id: SkillId): Script => sequence(cast(id), [0.6, (t, a) => setAction(a, 'idle', t)]);
+  hero(-7.5, 2.2, 'idle (sheathed)', (t, a) => setAction(a, 'idle', t + 100));
+  hero(-4.5, 2.2, 'run', constant({ speed01: 1 }, (t, a) => setAction(a, 'move', t)));
+  hero(-1.5, 2.2, '斬 basic1', combo('sword.basic1'));
+  hero(1.5, 2.2, '斬 basic2', combo('sword.basic2'));
+  hero(4.5, 2.2, '突刺 basic3', combo('sword.basic3'));
+  hero(7.5, 2.2, '御劍 flying', constant({ flying: true, speed01: 0.6 }, (t, a) => setAction(a, 'move', t)));
+  hero(-7.5, -2.2, '驚雷步 dashSlash', combo('thunder.dashSlash'));
+  hero(-4.5, -2.2, '天雷引 heavenCall', combo('thunder.heavenCall'));
+  hero(-1.5, -2.2, 'dodge', sequence(cast('move.dodge'), [0.6, idle]));
+  hero(1.5, -2.2, 'hitstun · marks 2', constant({ thunderMarks: 2 }, sequence(hit(0.35), [0.6, idle])));
+  hero(4.5, -2.2, 'stunned / knockdown', sequence(hold('stunned', 1.5), hold('knockdown', 1.6), [0.6, idle]));
+  hero(7.5, -2.2, 'dead', sequence(hold('dead', 2.2), [0.6, idle]));
+  return list;
+}
+
 function singleStation(): Omit<Station, 'visual' | 'tag'> {
-  const kind = (q.get('kind') === 'stoneGolem' ? 'stoneGolem' : 'inkling') as EnemyKind;
+  const kind = (['stoneGolem', 'cultivator'].includes(q.get('kind') ?? '') ? q.get('kind') : 'inkling') as EntityKind;
   const action = (q.get('action') ?? 'idle') as ActionState;
   const skill = q.get('skill') ?? undefined;
   const at = num('at', 0);
@@ -154,6 +174,7 @@ function singleStation(): Omit<Station, 'visual' | 'tag'> {
     hp01: num('hp', 1),
     hitFlash: num('flash', 0),
     speed01: num('speed', 0),
+    flying: q.get('flying') === '1',
   };
   return {
     kind,
@@ -284,11 +305,11 @@ async function main(): Promise<void> {
   gfx.renderer.toneMappingExposure = num('exposure', 1);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
-  const showTags = q.get('labels') !== '0' && mode === 'grid';
-  const defs = mode === 'single' ? [singleStation()] : mode === 'grid' ? gridStations() : [];
+  const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero');
+  const defs = mode === 'single' ? [singleStation()] : mode === 'grid' ? gridStations() : mode === 'hero' ? heroStations() : [];
   const stations: Station[] = [];
   const add = (d: Omit<Station, 'visual' | 'tag'>) => {
-    const visual = createEnemyVisual(d.kind);
+    const visual = d.kind === 'cultivator' ? createCultivator() : createEnemyVisual(d.kind);
     visual.root.position.copy(d.pos);
     visual.root.rotation.y = d.yaw;
     scene.add(visual.root);
@@ -314,9 +335,12 @@ async function main(): Promise<void> {
     for (let i = 0; i < num('golems', 1); i++) add({ kind: 'stoneGolem', pos: new Vector3(4 * i, 0, -2), yaw: 0, label: '', script: idle });
   }
 
-  const target = new Vector3(0, mode === 'single' ? (q.get('kind') === 'stoneGolem' ? 1.5 : 0.5) : 0.6, mode === 'grid' ? -0.2 : 0);
+  const kind = q.get('kind');
+  const focusY = { stoneGolem: 1.5, cultivator: 1.0 }[kind ?? ''] ?? 0.5;
+  const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
   const pitch = (num('pitch', 50) * Math.PI) / 180;
-  const dist = num('dist', mode === 'single' ? (q.get('kind') === 'stoneGolem' ? 9 : 4) : mode === 'swarm' ? 26 : 20);
+  const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
+  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 17 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
   buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);

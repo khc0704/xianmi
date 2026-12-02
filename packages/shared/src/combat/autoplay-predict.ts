@@ -39,9 +39,12 @@ export interface Threat {
 
 export interface Trajectory {
   readonly delay: number;
+  readonly startX: number;
+  readonly startZ: number;
   readonly motion: SkillMotion | undefined;
   readonly iframes: readonly [number, number] | undefined;
   readonly walkPerTick: number;
+  readonly reach: number;
 }
 
 const motions = new WeakMap<SkillDef, SkillMotion>();
@@ -135,8 +138,6 @@ export function predictHits(
 export function trajectoryClears(
   t: Threat,
   traj: Trajectory,
-  x: number,
-  z: number,
   dirX: number,
   dirZ: number,
   radius: number,
@@ -146,9 +147,10 @@ export function trajectoryClears(
     const st = j - 1 - traj.delay;
     const iframes = traj.iframes;
     if (allowIframes && iframes && st >= iframes[0] && st < iframes[1]) continue;
-    const d =
-      st < 0 ? 0 : traj.motion ? travelledAt(traj.motion, st) : traj.walkPerTick * (st + 1);
-    if (circleHitsShape(t.shape, x + dirX * d, z + dirZ * d, radius)) return false;
+    const d = st < 0 ? 0 : traj.motion ? travelledAt(traj.motion, st) : traj.walkPerTick * (st + 1);
+    if (circleHitsShape(t.shape, traj.startX + dirX * d, traj.startZ + dirZ * d, radius)) {
+      return false;
+    }
   }
   return true;
 }
