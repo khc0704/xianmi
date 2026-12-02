@@ -7,6 +7,7 @@ import {
   OneMinusSrcAlphaFactor,
   type Node,
 } from 'three/webgpu';
+import { clamp, max, vec3 } from 'three/tsl';
 import type { ElementKind } from '@xianmi/shared';
 import { applyGlowMRT } from './materials';
 
@@ -77,7 +78,9 @@ export function setOverAdd(
   alpha: Node<'float'>,
   emission: Node<'vec3'>,
 ): void {
-  m.colorNode = matter.mul(alpha).add(emission);
-  m.opacityNode = alpha;
-  applyGlowMRT(m, emission, alpha);
+  const a = clamp(alpha, 0, 1);
+  const glow = max(emission, vec3(0));
+  m.colorNode = matter.mul(a).add(glow);
+  m.opacityNode = a;
+  applyGlowMRT(m, glow, a);
 }
