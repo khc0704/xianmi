@@ -182,12 +182,12 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const burstEmbers = smoothstep(0.8, 0.93, speck).mul(scorchDisc).mul(float(1).sub(smoothstep(0.15, 0.85, t01)));
   const burstEmit = glow
     .mul(burstRim.mul(1.1).add(burstRays.mul(0.9)).add(burstEmbers.mul(1.4)))
-    .add(core.mul(pow(burstRim, 3).mul(1.2)));
+    .add(core.mul(pow(burstRim, 3).mul(0.5)));
 
   const ringFront = easeOut(t01.mul(1.4));
   const ringBand = band(u, ringFront.mul(0.95), ringFront.mul(0.25).add(0.18).div(R)).mul(spikes.mul(0.6).add(0.7));
   const ringFade = pow(float(1).sub(t01), 1.5);
-  const ringEmit = glow.mul(ringBand.mul(1.2)).add(core.mul(pow(ringBand, 3).mul(0.8))).mul(ringFade);
+  const ringEmit = glow.mul(ringBand.mul(1.2)).add(core.mul(pow(ringBand, 3).mul(0.4))).mul(ringFade);
   const ringA = ringBand.mul(0.4).mul(ringFade);
 
   const half = max(extent.mul(0.5), 1e-3);

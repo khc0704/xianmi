@@ -629,10 +629,10 @@ export class Recipes {
       const rr = radius * this.r(0.4, 0.92);
       this.bolt(x + Math.cos(a) * rr, z + Math.sin(a) * rr, this.r(0.8, 1.05), 0.03 + this.r(0, 0.14), true);
     }
-    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 0.55, 1, 0);
+    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 0.45, 1, 0);
     this.decal(DecalKind.Ring, x, z, radius * 1.45, 0, 0, 0.45, THUNDER, 0.6, 1, 0);
     this.decal(DecalKind.Flash, x, z, radius * 1.15, 0, 0, 0.3, THUNDER, 0.3, 0, 0);
-    this.flash(x, 1.2, z, 1.8, 3.6, 0.16, THUNDER, 1.0);
+    this.flash(x, 1.2, z, 1.8, 3.6, 0.16, THUNDER, 0.7);
     this.sparks(x, 0.6, z, 0, TAU, this.count(18, this.L.glow), 1.2, 0, THUNDER);
     this.motes(x, 0.3, z, radius * 0.8, this.count(10, this.L.glow), THUNDER, 0.1, 1.3);
     this.dust(x, 0, z, this.count(6, this.L.matter), radius * 0.85, 1.2);

@@ -30,8 +30,10 @@ export const RIG = {
   fov: 40,
   portraitFovBoost: 8,
   pitch: 52 * DEG,
-  flightPitch: 57 * DEG,
-  flightPull: 1.45,
+  flightPull: 1.35,
+  distanceMin: 0.8,
+  distanceMax: 1.25,
+  distanceMaxFlight: 1.35,
   bodyHeight: 1.9,
   bodyFractionDesktop: 0.097,
   bodyFractionPhone: 0.118,
@@ -44,8 +46,8 @@ export const RIG = {
   combatHold: 1.5,
   combatInOmega: 2.4,
   combatOutOmega: 1.1,
-  zoomMin: 0.75,
-  zoomMax: 1.4,
+  zoomMin: 0.8,
+  zoomMax: 1.25,
   zoomStep: 0.08,
   lookHeight: 1.1,
   altitudeFollow: 0.85,
@@ -139,7 +141,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const fx = new Spring();
   const fy = new Spring();
   const fz = new Spring();
-  const pitch = new Spring();
   const distance = new Spring();
   const fov = new Spring();
   const flight = new Spring();
@@ -164,6 +165,8 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const yaw = RIG.yaw;
   const sinYaw = Math.sin(yaw);
   const cosYaw = Math.cos(yaw);
+  const sinPitch = Math.sin(RIG.pitch);
+  const cosPitch = Math.cos(RIG.pitch);
 
   const update = (rawDt: number, target: Vector3, hint?: CameraHint) => {
     const dt = MathUtils.clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, MAX_DT);
@@ -213,18 +216,17 @@ export function createFollowCamera(aspect: number): FollowCamera {
     const desiredX = target.x + aheadX;
     const desiredY = target.y * RIG.altitudeFollow + RIG.lookHeight;
     const desiredZ = target.z + aheadZ;
-    const desiredPitch = MathUtils.lerp(RIG.pitch, RIG.flightPitch, f01);
-    const desiredDist =
-      framing.distance *
-      MathUtils.lerp(1, RIG.flightPull, f01) *
-      MathUtils.lerp(1, RIG.combatZoom, c01) *
-      zoom;
+    const distanceScale = MathUtils.clamp(
+      MathUtils.lerp(1, RIG.flightPull, f01) * MathUtils.lerp(1, RIG.combatZoom, c01) * zoom,
+      RIG.distanceMin,
+      MathUtils.lerp(RIG.distanceMax, RIG.distanceMaxFlight, f01),
+    );
+    const desiredDist = framing.distance * distanceScale;
 
     if (snapNext) {
       fx.reset(desiredX);
       fy.reset(desiredY);
       fz.reset(desiredZ);
-      pitch.reset(desiredPitch);
       distance.reset(desiredDist);
       fov.reset(framing.vfov);
       snapNext = false;
@@ -232,7 +234,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
       fx.step(desiredX, RIG.followOmega, dt);
       fy.step(desiredY, RIG.followOmegaY, dt);
       fz.step(desiredZ, RIG.followOmega, dt);
-      pitch.step(desiredPitch, RIG.zoomOmega, dt);
       distance.step(desiredDist, RIG.zoomOmega, dt);
       fov.step(framing.vfov, RIG.zoomOmega, dt);
     }
@@ -240,13 +241,11 @@ export function createFollowCamera(aspect: number): FollowCamera {
     lookAt.set(fx.value, fy.value, fz.value);
     focus.set(fx.value, 0, fz.value);
 
-    const p = pitch.value;
     const d = distance.value;
-    const horiz = Math.cos(p) * d;
     camera.position.set(
-      lookAt.x + sinYaw * horiz,
-      lookAt.y + Math.sin(p) * d,
-      lookAt.z + cosYaw * horiz,
+      lookAt.x + sinYaw * cosPitch * d,
+      lookAt.y + sinPitch * d,
+      lookAt.z + cosYaw * cosPitch * d,
     );
     if (Math.abs(camera.fov - fov.value) > 1e-4) {
       camera.fov = fov.value;
