@@ -288,6 +288,14 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
   const r = s.rng;
   const ends = [
     noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.1, peak: 0.75, drive: 2.5 }),
+    tone(s, {
+      wave: 'square',
+      freq: pts(0, 3200, 0.035, 180),
+      filter: { type: 'highpass', freq: 900 },
+      attack: 0.0005,
+      decay: 0.05,
+      peak: big ? 0.3 : 0.24,
+    }),
     noise(s, {
       src: 'crackle',
       type: 'highpass',
@@ -334,7 +342,7 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
       type: 'lowpass',
       freq: pts(0, 520, t + 0.6, 130),
       shape: roll,
-      decay: big ? 1.3 : 0.7,
+      decay: big ? 1.1 : 0.6,
       peak: big ? 0.45 : 0.32,
       drive: 1.5,
     }),
@@ -527,42 +535,64 @@ export const stoneCrack: SoundFn = (s) => {
   return done(s, ...ends);
 };
 
-export interface PoofParams {
+/** C D F G A (宮商角徵羽 on C), the same mode as the guqin ambience; also the evade ting's G6. */
+export const CHIME_SCALE = [1046.5, 1174.66, 1396.91, 1567.98, 1760.0] as const;
+
+export interface PurifyParams {
   big: boolean;
 }
 
-export const inkPoof: SoundFn<PoofParams> = (s, { big }) => {
-  if (!big) {
-    return done(
-      s,
-      noise(s, {
-        type: 'lowpass',
-        freq: pts(0, 1600, 0.35, 200),
-        q: 0.8,
-        attack: 0.025,
-        decay: 0.45,
-        peak: 0.55,
-      }),
-      noise(s, { type: 'bandpass', freq: 2800, q: 0.7, attack: 0.012, decay: 0.18, peak: 0.1 }),
-      tone(s, { wave: 'sine', freq: pts(0, 120, 0.4, 82), attack: 0.02, decay: 0.6, peak: 0.34 }),
-      tone(s, { wave: 'triangle', freq: pts(0, 240, 0.4, 164), attack: 0.02, decay: 0.35, peak: 0.07 }),
-    );
-  }
-  return done(
-    s,
+/** 妖邪 death: a dark exhale that resolves into a purified chime. */
+export const purify: SoundFn<PurifyParams> = (s, { big }) => {
+  const note = CHIME_SCALE[Math.floor(s.rng() * CHIME_SCALE.length)]! * (big ? 0.5 : 1);
+  const chimeAt = big ? 0.3 : 0.17;
+  const ends = [
     noise(s, {
       type: 'lowpass',
-      freq: pts(0, 1100, 0.6, 140),
-      q: 0.8,
-      attack: 0.04,
-      decay: 0.8,
-      peak: 0.6,
+      freq: big ? pts(0, 700, 0.5, 110) : pts(0, 900, 0.3, 150),
+      q: 1.4,
+      attack: big ? 0.05 : 0.03,
+      decay: big ? 0.6 : 0.35,
+      peak: big ? 0.65 : 0.5,
     }),
-    tone(s, { wave: 'sine', freq: pts(0, 90, 0.3, 40), attack: 0.003, decay: 0.4, peak: 0.5, drive: 1.6 }),
-    tone(s, { wave: 'sine', freq: pts(0, 78, 0.6, 48), attack: 0.03, decay: 1.0, peak: 0.4 }),
-    tone(s, { wave: 'triangle', freq: pts(0, 156, 0.6, 96), attack: 0.03, decay: 0.5, peak: 0.08 }),
-    noise(s, { src: 'crackle', type: 'lowpass', freq: 1800, at: 0.03, attack: 0.02, decay: 0.7, peak: 0.8 }),
+    tone(s, {
+      wave: 'sine',
+      freq: big ? pts(0, 82, 0.5, 46) : pts(0, 110, 0.3, 70),
+      attack: 0.02,
+      decay: big ? 0.7 : 0.4,
+      peak: big ? 0.4 : 0.28,
+    }),
+  ];
+  if (big) {
+    ends.push(
+      tone(s, { wave: 'sine', freq: pts(0, 90, 0.3, 40), attack: 0.003, decay: 0.4, peak: 0.45, drive: 1.6 }),
+      noise(s, { src: 'crackle', type: 'lowpass', freq: 1800, at: 0.03, attack: 0.02, decay: 0.6, peak: 0.6 }),
+    );
+  }
+  for (const [ratio, gain, decay] of BELL) {
+    ends.push(
+      tone(s, {
+        wave: 'sine',
+        freq: (note * ratio) / s.rate,
+        at: chimeAt,
+        attack: 0.004,
+        decay: decay * (big ? 1.3 : 1),
+        peak: gain * (big ? 0.6 : 0.5),
+      }),
+    );
+  }
+  ends.push(
+    noise(s, {
+      type: 'bandpass',
+      freq: pts(0, 3000, 0.25, 7000),
+      q: 2,
+      at: chimeAt - 0.04,
+      attack: 0.06,
+      decay: 0.3,
+      peak: 0.1,
+    }),
   );
+  return done(s, ...ends);
 };
 
 export const markChirp: SoundFn<number> = (s, stacks) => {

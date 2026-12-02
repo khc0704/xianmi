@@ -29,6 +29,7 @@ import {
   Sphere,
   clamp01,
   damp,
+  easeIn,
   easeOut,
   instanceSeed,
   newAnim,
@@ -49,9 +50,12 @@ const BELLY = 2;
 const HEAD = 3;
 const EYES = 4;
 const MOUTH = 5;
-const LEGS = [6, 7, 8, 9] as const;
+const LEGS = [6, 7, 8, 9, 10, 11] as const;
+const CROWN = 12;
 
-const LEG_ANGLES = [0.8, -0.8, 2.35, -2.35];
+const LEG_ANGLES = [0.62, -0.62, 1.62, -1.62, 2.55, -2.55];
+const LEG_LENGTH = [0.6, 0.58, 0.66, 0.62, 0.56, 0.6];
+const TRIPOD = [1, -1, -1, 1, 1, -1];
 const LEG_ATTACH_R = 0.24;
 
 const BONES: BoneDef[] = [
@@ -62,6 +66,7 @@ const BONES: BoneDef[] = [
   { parent: HEAD, at: [0, 0.6, 0.36] },
   { parent: HEAD, at: [0, 0.43, 0.36] },
   ...LEG_ANGLES.map((a) => ({ parent: BASE, at: [Math.sin(a) * LEG_ATTACH_R, 0.1, Math.cos(a) * LEG_ATTACH_R] as const })),
+  { parent: HEAD, at: [0, 0.74, -0.12] },
 ];
 
 const T = { body: 0.24, drip: 0.06, horn: 0.02, leg: 0.1, eye: 1, tooth: 1 } as const;
@@ -190,20 +195,38 @@ function bodyGeometry(): BufferGeometry {
   parts.push(mouthLocal);
 
   LEG_ANGLES.forEach((a, i) => {
+    const len = LEG_LENGTH[i]!;
     const dir = new Vector3(Math.sin(a), 0, Math.cos(a));
+    const side = new Vector3(dir.z, 0, -dir.x).multiplyScalar(0.05 * (i % 2 ? -1 : 1));
     const pts = [
-      dir.clone().multiplyScalar(0.2).setY(0.16),
-      dir.clone().multiplyScalar(0.42).setY(0.11),
-      dir.clone().multiplyScalar(0.56).setY(0.05),
-      dir.clone().multiplyScalar(0.66).setY(0.015),
+      dir.clone().multiplyScalar(0.22).setY(0.13),
+      dir.clone().multiplyScalar(0.4).add(side).setY(0.07),
+      dir.clone().multiplyScalar(len * 0.82).sub(side).setY(0.03),
+      dir.clone().multiplyScalar(len).setY(0.018),
     ];
-    const leg = tube(pts, 0.085, 0.03, () => T.leg, () => 0, 7, 8);
-    const tip = new SphereGeometry(0.034, 7, 5);
-    tip.deleteAttribute('uv');
-    tip.translate(pts[3]!.x, pts[3]!.y + 0.008, pts[3]!.z);
-    const w = (p: Vector3) => blend(BASE, LEGS[i]!, Math.hypot(p.x, p.z), 0.28, 0.4);
-    parts.push(skinBy(leg, w), skinBy(paint(tip, T.leg), w));
+    const leg = tube(pts, 0.1, 0.012, () => T.leg, () => 0, 8, 9);
+    const pos = leg.getAttribute('position');
+    for (let k = 0; k < pos.count; k++) pos.setY(k, 0.02 + (pos.getY(k) - 0.02) * 0.55);
+    leg.computeVertexNormals();
+    parts.push(skinBy(leg, (p) => blend(BASE, LEGS[i]!, Math.hypot(p.x, p.z), 0.28, 0.42)));
   });
+
+  const crown: [number, number, number, number][] = [
+    [0, 0.13, -0.2, 0.05],
+    [0.12, 0.09, -0.14, 0.035],
+    [-0.13, 0.1, -0.15, 0.04],
+    [0.05, 0.06, -0.3, 0.03],
+  ];
+  for (const [x, h, back, r] of crown) {
+    const from = surfaceAt(Math.PI + x * 2.2, 0.72, -0.03);
+    const tip = new Vector3(from.x * 1.3, from.y + h, from.z + back * 0.6);
+    const mid = from.clone().lerp(tip, 0.5).add(new Vector3(0, 0.02, 0.02));
+    const spike = tube([from, mid, tip], r, r * 0.15, () => T.drip, () => 0, 6, 6);
+    const drop = new SphereGeometry(r * 0.7, 7, 5);
+    drop.deleteAttribute('uv');
+    drop.translate(tip.x * 1.08, tip.y + r * 1.3, tip.z + back * 0.2);
+    parts.push(skinRigid(spike, CROWN), skinRigid(paint(drop, T.drip), CROWN));
+  }
 
   return mergeSkinned(parts);
 }
@@ -315,10 +338,10 @@ export function createInkling(): CharacterVisual {
       rig.rot(HEAD, -Math.cos(hop * 2) * 0.12 * gait);
       rig.rot(BELLY, 0, Math.sin(hop) * 0.1 * gait);
       LEGS.forEach((leg, i) => {
-        const pair = i === 0 || i === 3 ? 1 : -1;
-        const swing = Math.sin(hop) * pair;
-        legPose(leg, i, swing * 0.55 * gait, Math.max(0, swing) * 0.5 * gait);
+        const swing = Math.sin(hop) * TRIPOD[i]!;
+        legPose(leg, i, swing * 0.5 * gait, Math.max(0, swing) * 0.45 * gait);
       });
+      rig.rot(CROWN, -0.25 * gait + Math.cos(hop * 2) * 0.12 * gait);
     }
 
     blinkAt -= dt;
@@ -352,7 +375,8 @@ export function createInkling(): CharacterVisual {
         rig.rot(BASE, 0.22);
         rig.rot(BELLY, 0.42);
         rig.rot(HEAD, 0.25);
-        LEGS.forEach((leg, i) => legPose(leg, i, i < 2 ? -0.5 : 0.6, 0.3));
+        LEGS.forEach((leg, i) => legPose(leg, i, i < 2 ? -0.45 : i < 4 ? 0 : 0.5, i < 2 ? 0.35 : 0.1));
+        rig.rot(CROWN, -0.45);
         eyes = 1.4;
         mouth = 1.2;
         rate = 40;
@@ -404,14 +428,16 @@ export function createInkling(): CharacterVisual {
       rate = 25;
     } else if (s.action === 'dead') {
       const r = t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) * 10);
-      const m = easeOut(t / (DEATH_TIME * 0.85));
+      const m = easeOut(t / (DEATH_TIME * 0.9));
       rig.rot(BASE, -0.3 * r);
-      rig.scale(BASE, 1 + 0.55 * m, Math.max(0.12, 1 - 0.82 * m), 1 + 0.55 * m);
-      rig.rot(HEAD, 0.45 * m);
-      LEGS.forEach((leg, i) => legPose(leg, i, 0, -0.25 * m, 0.5 * m));
+      rig.move(BASE, 0, -0.14 * easeIn(t / DEATH_TIME), 0);
+      rig.scale(BASE, 1 + 0.32 * m, Math.max(0.3, 1 - 0.62 * m), 1 + 0.32 * m);
+      rig.rot(HEAD, 0.4 * m);
+      rig.rot(CROWN, 0.5 * m);
+      LEGS.forEach((leg, i) => legPose(leg, i, 0, -0.15 * m, 0.4 * m));
       eyes = Math.max(0.02, 1 - t * 5);
-      dissolve = clamp01((t - 0.08) / (DEATH_TIME * 0.92));
-      shadow = 0.85 * (1 - smooth(t / (DEATH_TIME * 1.15)));
+      dissolve = clamp01((t - 0.12) / (DEATH_TIME * 0.85));
+      shadow = 0.88 * (1 - smooth((t - 0.2) / DEATH_TIME));
       rate = 30;
     }
 

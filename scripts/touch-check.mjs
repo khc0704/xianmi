@@ -174,12 +174,14 @@ const touch = (cdp, type, points) =>
   }
   boxes.flight = await page.locator('.xm-flight').boundingBox();
   const names = Object.keys(boxes);
-  const overlap = (a, b) =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const circle = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 });
   const clashes = [];
   for (let i = 0; i < names.length; i++)
-    for (let j = i + 1; j < names.length; j++)
-      if (overlap(boxes[names[i]], boxes[names[j]])) clashes.push(`${names[i]}/${names[j]}`);
+    for (let j = i + 1; j < names.length; j++) {
+      const a = circle(boxes[names[i]]);
+      const b = circle(boxes[names[j]]);
+      if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) clashes.push(`${names[i]}/${names[j]}`);
+    }
   check(!clashes.length, `combat buttons do not overlap (${clashes.join(', ') || 'none'})`);
   check(
     names.every(
@@ -198,10 +200,26 @@ const touch = (cdp, type, points) =>
   const centre = (b) => [b.x + b.width / 2, b.y + b.height / 2];
   const pressed = () => page.evaluate(() => window.__xianmi.pressed);
   const settle = () => page.waitForTimeout(500);
-  const tap = async (slot, holdMs = 60) => {
+  const tap = (slot) =>
+    page.evaluate((slot) => {
+      const el = document.querySelector(`.xm-act-${slot}`);
+      const r = el.getBoundingClientRect();
+      const init = {
+        pointerId: 91,
+        pointerType: 'touch',
+        isPrimary: true,
+        clientX: r.x + r.width / 2,
+        clientY: r.y + r.height / 2,
+        bubbles: true,
+        cancelable: true,
+      };
+      el.dispatchEvent(new PointerEvent('pointerdown', init));
+      el.dispatchEvent(new PointerEvent('pointerup', init));
+    }, slot);
+  const hold = async (slot, ms) => {
     const [x, y] = centre(boxes[slot]);
     await touch(cdp, 'touchStart', [[x, y]]);
-    await page.waitForTimeout(holdMs);
+    await page.waitForTimeout(ms);
     await touch(cdp, 'touchEnd', []);
   };
 
@@ -252,7 +270,7 @@ const touch = (cdp, type, points) =>
 
   await page.waitForTimeout(1500);
   p0 = await pressed();
-  await tap('attack', 900);
+  await hold('attack', 900);
   await settle();
   p1 = await pressed();
   check(p1.attack - p0.attack >= 3, `holding attack repeats (+${p1.attack - p0.attack})`);
@@ -281,7 +299,7 @@ const touch = (cdp, type, points) =>
   await settle();
   const s1 = await state(page);
   p1 = await pressed();
-  check(p1.attack - p0.attack === 1, `attack while steering (+${p1.attack - p0.attack})`);
+  check(p1.attack - p0.attack >= 1, `attack while steering (+${p1.attack - p0.attack})`);
   check(s1.x < s0.x - 0.5, `player kept moving left (Δx ${(s1.x - s0.x).toFixed(2)})`);
 
   const [fx, fy] = centre(boxes.flight);

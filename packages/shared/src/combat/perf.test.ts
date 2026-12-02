@@ -1,49 +1,106 @@
 import { describe, expect, it } from 'vitest';
 import { actorOf, input } from './test-helpers';
-import type { CombatButton } from './types';
-import { createCombatWorld, getEntities, spawnEnemy, spawnPlayer, stepCombat } from './world';
+import type { CombatButton, CombatInput, CombatWorldOptions, EntityId } from './types';
+import {
+  createCombatWorld,
+  getEntities,
+  spawnEnemy,
+  spawnPlayer,
+  stepCombat,
+  type CombatWorld,
+} from './world';
 
 const { performance, console } = globalThis as unknown as {
   performance: { now(): number };
   console: { log(message: string): void };
 };
 
-describe('performance', () => {
-  it('1 player + 150 enemies for 300 ticks stays well under the 33 ms tick budget', () => {
-    const w = createCombatWorld({ seed: 1, idPrefix: 'perf' });
-    const hero = spawnPlayer(w, { x: 0, z: 0 });
-    actorOf(w, hero).hp = 1e9;
-    for (let i = 0; i < 150; i++) {
-      const angle = i * 2.399963229728653;
-      const radius = 4 + (i % 10) * 1.5;
-      const id = spawnEnemy(
-        w,
-        i % 15 === 0 ? 'stoneGolem' : 'inkling',
-        Math.sin(angle) * radius,
-        Math.cos(angle) * radius,
-      );
-      actorOf(w, id).hp = 1e7;
-    }
-    const cycle: (CombatButton | undefined)[] = ['attack', undefined, 'skill1', 'skill2', 'dodge'];
-    const heroInput = (t: number) =>
-      new Map([[hero, input({ move: [Math.sin(t / 20), 0], press: cycle[t % 10] })]]);
+const GOLDEN_ANGLE = 2.399963229728653;
+const CYCLE: (CombatButton | undefined)[] = ['attack', undefined, 'skill1', 'skill2', 'dodge'];
 
-    const timings: number[] = [];
-    let events = 0;
-    for (let t = 0; t < 300; t++) {
-      const t0 = performance.now();
-      events += stepCombat(w, heroInput(t)).length;
-      timings.push(performance.now() - t0);
-    }
-    const avg = timings.reduce((a, b) => a + b, 0) / timings.length;
-    const steady = timings.slice(60).reduce((a, b) => a + b, 0) / (timings.length - 60);
-    const worst = Math.max(...timings);
-    const alive = [...getEntities(w)].filter((v) => v.action !== 'dead').length;
-    console.log(
-      `[combat perf] 151 entities × 300 ticks: avg ${avg.toFixed(3)} ms/tick, ` +
-        `steady ${steady.toFixed(3)} ms, worst ${worst.toFixed(3)} ms, ${events} events, ${alive} alive`,
+function arena(opts: { players: number; enemies: number; pvp?: CombatWorldOptions['pvp'] }) {
+  const w = createCombatWorld({
+    seed: 1,
+    idPrefix: 'perf',
+    ...(opts.pvp ? { pvp: opts.pvp } : {}),
+  });
+  const players: EntityId[] = [];
+  for (let i = 0; i < opts.players; i++) {
+    const id = spawnPlayer(w, {
+      x: (i % 5) * 2 - 4,
+      z: Math.floor(i / 5) * 2 - 2,
+      faction: i % 2 === 0 ? 'red' : 'blue',
+    });
+    actorOf(w, id).hp = 1e9;
+    players.push(id);
+  }
+  for (let i = 0; i < opts.enemies; i++) {
+    const angle = i * GOLDEN_ANGLE;
+    const radius = 4 + (i % 10) * 1.5;
+    const kind = i % 15 === 0 ? 'stoneGolem' : 'inkling';
+    const id = spawnEnemy(w, kind, Math.sin(angle) * radius, Math.cos(angle) * radius);
+    actorOf(w, id).hp = 1e7;
+  }
+  return { w, players };
+}
+
+function measure(
+  label: string,
+  w: CombatWorld,
+  inputsAt: (tick: number) => Map<EntityId, CombatInput>,
+): number {
+  const timings: number[] = [];
+  let events = 0;
+  for (let t = 0; t < 300; t++) {
+    const inputs = inputsAt(t);
+    const t0 = performance.now();
+    events += stepCombat(w, inputs).length;
+    timings.push(performance.now() - t0);
+  }
+  const avg = timings.reduce((a, b) => a + b, 0) / timings.length;
+  const steady = timings.slice(60).reduce((a, b) => a + b, 0) / (timings.length - 60);
+  const worst = Math.max(...timings);
+  const entities = [...getEntities(w)].length;
+  console.log(
+    `[combat perf] ${label}: ${entities} entities × 300 ticks: avg ${avg.toFixed(3)} ms/tick, ` +
+      `steady ${steady.toFixed(3)} ms, worst ${worst.toFixed(3)} ms, ${events} events`,
+  );
+  return avg;
+}
+
+function playerInput(t: number, i: number, viewLag: number | undefined): CombatInput {
+  return input({
+    move: [Math.sin((t + i * 7) / 20), Math.cos((t + i * 5) / 25)],
+    press: CYCLE[(t + i) % 10],
+    ...(viewLag !== undefined ? { viewTick: t - viewLag } : {}),
+  });
+}
+
+describe('performance', () => {
+  it('1 player + 150 enemies, 300 ticks', () => {
+    const { w, players } = arena({ players: 1, enemies: 150 });
+    const avg = measure('PvE', w, (t) => new Map([[players[0]!, playerInput(t, 0, undefined)]]));
+    expect([...getEntities(w)].filter((v) => v.action !== 'dead')).toHaveLength(151);
+    expect(avg).toBeLessThan(10);
+  });
+
+  it('1 player rewinding 10 ticks + 150 enemies, 300 ticks', () => {
+    const { w, players } = arena({ players: 1, enemies: 150 });
+    const avg = measure(
+      'PvE + lag comp',
+      w,
+      (t) => new Map([[players[0]!, playerInput(t, 0, 10)]]),
     );
-    expect(alive).toBe(151);
+    expect(avg).toBeLessThan(10);
+  });
+
+  it('20 players in two factions with lag comp + 100 enemies, 300 ticks', () => {
+    const { w, players } = arena({ players: 20, enemies: 100, pvp: { mode: 'teams' } });
+    const avg = measure(
+      'PvP teams + lag comp',
+      w,
+      (t) => new Map(players.map((id, i) => [id, playerInput(t, i, 4 + (i % 9))])),
+    );
     expect(avg).toBeLessThan(10);
   });
 });

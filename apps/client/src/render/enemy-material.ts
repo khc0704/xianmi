@@ -120,7 +120,8 @@ export function createEnemyBodyMaterial(o: EnemyBodyOptions): InkMaterial {
   if (o.cracks) offset = offset.sub(crackLines(p, seed, fx.z).mul(0.95));
 
   const dissolve = fx.y;
-  const erosion = noiseAt(vec2(p.x.mul(1.3).add(p.z.mul(0.7)).add(seed.mul(9)), p.y.mul(1.1).sub(p.z.mul(0.5))).mul(o.dissolveScale), 'g');
+  const erosionUv = vec2(p.x.add(p.y.mul(0.6)).add(seed.mul(9)), p.z.sub(p.y.mul(0.6))).mul(o.dissolveScale);
+  const erosion = noiseAt(erosionUv, 'r').mul(0.75).add(noiseAt(erosionUv.mul(1.7), 'g').mul(0.25));
   const fromTop = clamp(p.y.div(o.height), 0, 1);
   const keep = erosion.mul(0.72).add(float(1).sub(fromTop).mul(0.26)).add(0.02);
   const edge = float(1).sub(smoothstep(0, 0.14, keep.sub(dissolve))).mul(step(0.001, dissolve));

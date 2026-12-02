@@ -1,5 +1,20 @@
 # 交接：場地資料進 shared、修士戰鬥姿勢、劍光（技術美術 #1，M1）
 
+> **移交（美術方向變更）**：總監指示技術美術 #1 改負責世界外觀（見 `docs/handoff/ta-world.md`）。
+> 修士、戰鬥姿勢、劍光自此由**技術美術 #2** 接手。以下是 #1 停手時的確切狀態。
+
+## 移交狀態（給技術美術 #2）
+
+- `render/characters.ts`：**本任務中未修改**（仍是 M0 版本：行走、飛行、御劍）。
+- `render/character-pose.ts`（新，已通過型別檢查，**尚未接上** `characters.ts`）：
+  - 姿勢 = 19 個純量通道（`POSE_CHANNELS`：body lift/lean/tilt/turn/slide、torso twist/bend/sway、左右袖 XYZ、wristPitch/wristRoll、robeBack/robeSide/flutter）。`mixPose` / `copyPose` 不配置記憶體。
+  - `locomotionPose(out, input)`：M0 的走路／飛行邏輯＋拔劍後的戰鬥站姿（STANCE）與奔跑持劍（CARRY），低血量駝背。
+  - `skillPose(out, skillId, t, entry, settle)`：每個技能有 windup／strike／follow（可選 coil）關鍵姿勢；時間點直接取自 shared `getSkill(id)` 的 `activeFromTick`、`recoveryFromTick`、`durationTicks`（30 Hz）。區段：entry→（coil）→windup（outCubic 蓄勢）→strike（outQuart 爆發；驚雷步用 smooth）→follow（收勢）→settle（目標是即時的 locomotion 姿勢）。已寫好 `sword.basic1/2/3`、`thunder.dashSlash`、`thunder.heavenCall`、`move.dodge`，數值是第一版、**未經目視調整**。
+  - `skillStroke(id, t, out)`：劍光筆壓包絡（入筆→重壓→出筆），雷系技能 `thunder = true`（由 hitbox element 判斷）。天雷引的筆畫在 recovery（劍下劈）。
+  - `reactionPose(out, action, t, base, variant)`：hitstun（50 ms 後仰再指數回復，variant ±1 換方向）、stunned（搖晃）、knockdown（0.3 s 後倒＋回彈）、dead（跪下→側倒）；`deathFade(t)`；`entryBlendTime(action, prev)`。
+- `render/character-trail.ts`（新，已通過型別檢查，**尚未接上**）：世界座標的劍光緞帶，物件池環形緩衝、單一 draw call、依 `renderState.tier` 決定容量與弧線細分；`stroke(base, tip, pivot, pressure, thunder)` 每幀呼叫、`lift()` 結束一筆、`update(dt)`。快速揮劍時以胸口為圓心做弧線內插。材質目前是**水墨風**（濃墨＋飛白＋藤黃電邊），新美術方向下需改成發光／半透明風格。網格需掛在 root 下並每幀設 `mesh.matrix = root.matrix 的反矩陣`（world space）。
+- 原計畫（未做）：`characters.ts` 加 `wristRoll > wristPitch > handSocket` 階層掛在右袖手部（0, −0.6, 0.02），劍的位置 = 背後／手中／腳下三者混合（拔劍 0.12 s、8 s 無戰鬥收劍）；`hitFlash` 與死亡淡出經材質 `fadeToPaper` uniform；調光台加姿勢對照表（每個動作 × windup 末／strike 末／follow／settle）。
+
 > 接手者先讀本檔，再讀 `docs/tech/ink-rendering.md`（§7 場景、§8 角色）。前一個任務的交接：`docs/handoff/ta-ink-rendering.md`。
 
 ## 目標（依序）
@@ -26,11 +41,11 @@
 
 ## 進行中
 
-- 第 2 項：戰鬥姿勢（`render/character-pose.ts` 新檔＋ `characters.ts` 骨架）。
+- 無（已移交技術美術 #2）。
 
-## 下一步
+## 下一步（技術美術 #2）
 
-- 第 3 項劍光（`render/character-trail.ts`）、第 4 項調光台姿勢輪播／對照表。
+- 把 `character-pose.ts` / `character-trail.ts` 接進 `characters.ts`，調整數值，做調光台姿勢對照表。
 
 ## 注意事項（坑）
 

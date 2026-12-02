@@ -27,6 +27,7 @@ export interface CreateRendererOptions {
 export async function createRenderer(opts: CreateRendererOptions): Promise<Gfx> {
   const { container, quality, scene, camera } = opts;
   renderState.writeOutlineBuffer = quality.postProcessing;
+  renderState.tier = quality.tier;
 
   // `?backend=webgl2` forces the WebGL2 fallback (debugging, headless screenshots, old devices).
   const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
