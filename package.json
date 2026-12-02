@@ -11,7 +11,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "dev:server": "pnpm --filter @xianmi/server dev"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
