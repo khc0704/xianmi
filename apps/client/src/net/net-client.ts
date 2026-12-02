@@ -1,11 +1,11 @@
-import type { MovementInput } from '@xianmi/shared';
 import {
   NO_RECONNECT_CODES,
   PROTOCOL_VERSION,
-  encodeMovementInput,
+  encodeInput,
   jsonCodec,
   validateS2C,
   type C2SMessage,
+  type ClientInput,
   type Codec,
   type EnterMsg,
   type ErrorMsg,
@@ -140,9 +140,9 @@ export class NetClient {
     this.setStatus('closed', { code: 1000 });
   }
 
-  sendInput(seq: number, input: MovementInput): boolean {
+  sendInput(seq: number, input: ClientInput): boolean {
     if (!this.online) return false;
-    return this.send(encodeMovementInput(seq, input));
+    return this.send(encodeInput(seq, input));
   }
 
   serverTimeMs(clientNowMs = this.timers.now()): number {

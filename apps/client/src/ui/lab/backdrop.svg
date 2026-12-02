@@ -6,8 +6,8 @@
       <stop offset="1" stop-color="#5aa634"/>
     </linearGradient>
     <filter id="mottle" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency=".006" numOctaves="4" seed="4"/>
-      <feColorMatrix values="0 0 0 0 .86  0 0 0 0 .80  0 0 0 0 .48  0 0 0 -3.2 1.55"/>
+      <feTurbulence type="fractalNoise" baseFrequency=".011" numOctaves="4" seed="4"/>
+      <feColorMatrix values="0 0 0 0 .84  0 0 0 0 .78  0 0 0 0 .42  0 0 0 -6 2.55"/>
       <feGaussianBlur stdDeviation="2"/>
     </filter>
     <filter id="grain" x="0" y="0" width="100%" height="100%">

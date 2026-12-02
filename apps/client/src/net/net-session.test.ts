@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MOVEMENT_DT, type MovementInput, type MovementState } from '@xianmi/shared';
-import { CloseCode } from '@xianmi/shared/protocol';
-import { NetSession } from './net-session';
+import { MOVEMENT_DT, type CombatButton, type CombatEvent, type MovementInput, type MovementState, type PvpMode } from '@xianmi/shared';
+import { CloseCode, type ClientInput } from '@xianmi/shared/protocol';
+import { NetSession, type NetFrame } from './net-session';
 import { FakeServer, ManualTimers, seeded } from './test-harness';
 
 const TICK_MS = MOVEMENT_DT * 1000;
@@ -13,9 +13,16 @@ interface Env {
   clientTick: number;
 }
 
-function setup(o: { latencyMs: number; jitterMs: number; seed?: number }): Env {
+function setup(o: { latencyMs: number; jitterMs: number; seed?: number; pvp?: PvpMode; withBot?: boolean }): Env {
   const timers = new ManualTimers();
-  const server = new FakeServer({ timers, latencyMs: o.latencyMs, jitterMs: o.jitterMs, random: seeded(o.seed ?? 1) });
+  const server = new FakeServer({
+    timers,
+    latencyMs: o.latencyMs,
+    jitterMs: o.jitterMs,
+    random: seeded(o.seed ?? 1),
+    pvp: o.pvp,
+    withBot: o.withBot ?? true,
+  });
   server.start();
   const session = new NetSession({
     url: 'ws://fake/ws',
@@ -35,14 +42,24 @@ function scripted(k: number): MovementInput {
 
 const IDLE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
 
-function drive(env: Env, ms: number, input: (k: number) => MovementInput, onTick?: (k: number) => void): void {
+function input(move: MovementInput, press?: CombatButton, aim: [number, number] = [0, 0]): ClientInput {
+  return { move, aimX: aim[0], aimZ: aim[1], pressed: press ? { [press]: true } : {} };
+}
+
+function drive(
+  env: Env,
+  ms: number,
+  next: (k: number) => MovementInput | ClientInput,
+  onTick?: (k: number, frame: NetFrame | undefined) => void,
+): void {
   const end = env.timers.now() + ms;
   for (;;) {
     const t = 7 + env.clientTick * TICK_MS;
     if (t > end) break;
     env.timers.advanceTo(t);
-    if (env.session.online) env.session.tick(input(env.clientTick));
-    onTick?.(env.clientTick);
+    const i = next(env.clientTick);
+    const frame = env.session.online ? env.session.tick('move' in i ? i : input(i)) : undefined;
+    onTick?.(env.clientTick, frame);
     env.clientTick++;
   }
   env.timers.advanceTo(end);
@@ -83,13 +100,18 @@ describe('prediction + reconciliation over a simulated network', () => {
     drive(env, 1500, scripted);
     env.server.perturbations.set(env.server.tick + 10, 2);
     let offsetAfter = 0;
-    drive(env, 1000, scripted, () => {
+    let shownJump = 0;
+    let lastShownX: number | undefined;
+    drive(env, 1000, scripted, (_k, frame) => {
       if (env.session.corrections.count === 1 && offsetAfter === 0) offsetAfter = env.session.renderOffset.x;
+      const x = frame?.self.movement.x;
+      if (x !== undefined && lastShownX !== undefined) shownJump = Math.max(shownJump, Math.abs(x - lastShownX));
+      lastShownX = x;
     });
     expect(env.session.corrections.count).toBe(1);
     expect(env.session.corrections.last).toBeCloseTo(2, 6);
     expect(offsetAfter).toBeCloseTo(-2, 6);
-    for (let i = 0; i < 60; i++) env.session.update(1 / 60);
+    expect(shownJump).toBeLessThan(1);
     expect(Math.abs(env.session.renderOffset.x)).toBeLessThan(0.01);
     settle(env);
     expect(env.session.predicted).toEqual(lastAuthoritative(env));
@@ -118,18 +140,17 @@ describe('remote interpolation', () => {
     const env = setup(net);
     let samples = 0;
     let worst = 0;
-    drive(env, 5000, scripted, (k) => {
-      if (k < 30) return;
-      const now = env.timers.now();
-      const views = env.session.remoteViews(now);
-      expect(views.length).toBe(1);
-      const v = views[0]!;
+    drive(env, 5000, scripted, (k, frame) => {
+      if (k < 30 || !frame) return;
+      expect(frame.remotes.length).toBe(1);
+      const v = frame.remotes[0]!;
       expect(v.id).toBe('pl_BOT');
-      const rt = env.session.renderTick(now);
+      expect(v.name).toBe('bot');
+      const rt = frame.renderTick;
       const expected = (env.server.serverMs() - net.latencyMs - net.jitterMs / 2 - 100) / TICK_MS;
       expect(Math.abs(rt - expected)).toBeLessThan(2);
       const p = truth(env.server, rt);
-      worst = Math.max(worst, Math.hypot(v.x - p.x, v.z - p.z));
+      worst = Math.max(worst, Math.hypot(v.movement.x - p.x, v.movement.z - p.z));
       samples++;
     });
     expect(samples).toBeGreaterThan(100);
@@ -174,7 +195,7 @@ describe('connection lifecycle', () => {
       env.timers.advance(60_000);
       expect(env.session.client.status).toBe('closed');
       expect(env.server.connections.length).toBe(1);
-      expect(env.session.tick(IDLE)).toBeUndefined();
+      expect(env.session.tick(input(IDLE))).toBeUndefined();
     },
   );
 
@@ -190,8 +211,131 @@ describe('connection lifecycle', () => {
 
   it('tick() returns undefined until the welcome arrives (the game keeps its local sim)', () => {
     const env = setup({ latencyMs: 50, jitterMs: 0 });
-    expect(env.session.tick(IDLE)).toBeUndefined();
+    expect(env.session.tick(input(IDLE))).toBeUndefined();
     env.timers.advance(300);
-    expect(env.session.tick(IDLE)).toBeDefined();
+    expect(env.session.tick(input(IDLE))).toBeDefined();
+  });
+});
+
+describe('online combat', () => {
+  function towards(env: Env, id: string): { aim: [number, number]; d: number } {
+    const me = env.server.playerState()!;
+    const t = env.server.world.entities.get(id)?.movement ?? me;
+    const dx = t.x - me.x;
+    const dz = t.z - me.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return { aim: [dx / d, dz / d], d };
+  }
+
+  it('presses travel to the authority; hit and death come back as CombatEvents with entity ids', () => {
+    const env = setup({ latencyMs: 50, jitterMs: 10, withBot: false });
+    env.timers.advance(400);
+    const enemy = env.server.spawnEnemy('inkling', 1.6, 0);
+    const got: CombatEvent[] = [];
+    let k = 0;
+    drive(
+      env,
+      6000,
+      () => {
+        const { aim, d } = towards(env, enemy);
+        const move = d > 1.8 ? { moveX: aim[0], moveZ: aim[1], toggleFlight: false } : IDLE;
+        return input(move, d <= 1.8 && k++ % 6 === 0 ? 'attack' : undefined, aim);
+      },
+      (_k, frame) => frame && got.push(...frame.events),
+    );
+    const hits = got.filter((e) => e.type === 'hit' && e.attacker === env.session.selfId && e.target === enemy);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(got.filter((e) => e.type === 'death' && e.target === enemy)).toHaveLength(1);
+    expect(got.some((e) => e.type === 'spawn' && e.id === enemy)).toBe(true);
+    const ticks = got.map((e) => e.tick);
+    expect(ticks.every((t, i) => i === 0 || t >= ticks[i - 1]! - 30)).toBe(true);
+    expect(env.server.sentEvents.length).toBeGreaterThanOrEqual(got.length);
+    expect(env.session.client.stats.invalidIn).toBe(0);
+  });
+
+  it('remote events are released on the render clock; own attacks right away', () => {
+    const env = setup({ latencyMs: 60, jitterMs: 0, withBot: false });
+    env.timers.advance(400);
+    const enemy = env.server.spawnEnemy('stoneGolem', 2.2, 0);
+    const lag: Array<{ own: boolean; lagTicks: number }> = [];
+    drive(
+      env,
+      5000,
+      (k) => input(IDLE, k % 10 === 0 ? 'attack' : undefined, towards(env, enemy).aim),
+      (_k, frame) => {
+        if (!frame) return;
+        for (const e of frame.events) {
+          const own = (e.type === 'hit' || e.type === 'skillStart') && (('attacker' in e ? e.attacker : e.caster) === env.session.selfId);
+          lag.push({ own, lagTicks: frame.renderTick - e.tick });
+        }
+      },
+    );
+    const own = lag.filter((l) => l.own);
+    const remote = lag.filter((l) => !l.own);
+    expect(own.length).toBeGreaterThan(3);
+    expect(remote.length).toBeGreaterThan(3);
+    expect(Math.max(...own.map((l) => l.lagTicks))).toBeLessThan(0);
+    expect(Math.min(...remote.map((l) => l.lagTicks))).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...remote.map((l) => l.lagTicks))).toBeLessThan(2);
+  });
+
+  it('sends viewTick = the remote render tick, which is what the authority rewinds to', () => {
+    const env = setup({ latencyMs: 40, jitterMs: 0 });
+    let last: NetFrame | undefined;
+    drive(env, 3000, scripted, (_k, f) => (last = f ?? last));
+    const vts = env.server.receivedViewTicks;
+    expect(vts.length).toBeGreaterThan(60);
+    const lagTicks = env.server.tick - vts[vts.length - 1]!;
+    const expected = (2 * 40 + 100) / TICK_MS;
+    expect(Math.abs(lagTicks - expected)).toBeLessThan(3);
+    expect(Math.floor(last!.renderTick)).toBe(vts[vts.length - 1]);
+  });
+
+  it('the self view carries authoritative HP and cooldowns that count down locally', () => {
+    const env = setup({ latencyMs: 30, jitterMs: 0, withBot: false });
+    env.timers.advance(400);
+    const cds: number[] = [];
+    let sawDodge = false;
+    drive(
+      env,
+      1500,
+      (k) => input(IDLE, k === 5 ? 'dodge' : undefined, [1, 0]),
+      (_k, f) => {
+        if (!f) return;
+        cds.push(f.self.cooldowns?.dodge ?? 0);
+        if (f.self.action === 'dodge') sawDodge = true;
+        expect(f.self.hp).toBe(1000);
+      },
+    );
+    expect(sawDodge).toBe(true);
+    const peak = Math.max(...cds);
+    expect(peak).toBeGreaterThan(0.5);
+    const after = cds.slice(cds.indexOf(peak));
+    expect(after.every((c, i) => i === 0 || c <= after[i - 1]! + 1e-9)).toBe(true);
+    expect(cds.at(-1)).toBe(0);
+  });
+
+  it('standing skills and dodges are replayed: one correction per unpredicted skill start at most', () => {
+    const env = setup({ latencyMs: 50, jitterMs: 0, withBot: false });
+    env.timers.advance(400);
+    const presses: CombatButton[] = ['attack', 'dodge', 'skill1', 'attack', 'dodge'];
+    drive(env, 6000, (k) => input(IDLE, k % 60 === 30 ? presses[(k / 60) | 0 % presses.length] : undefined, [0.6, 0.8]));
+    expect(env.session.corrections.count).toBeLessThanOrEqual(6);
+    settle(env);
+    expect(env.session.predicted).toEqual(lastAuthoritative(env));
+  });
+
+  it('hostility: enemies are hostile, other players only under PvP', () => {
+    const pve = setup({ latencyMs: 20, jitterMs: 0 });
+    pve.server.spawnEnemy('inkling', 8, 8);
+    let frame: NetFrame | undefined;
+    drive(pve, 800, () => IDLE, (_k, f) => (frame = f ?? frame));
+    const byId = new Map(frame!.remotes.map((r) => [r.id, r]));
+    expect(byId.get('pl_BOT')!.hostile).toBe(false);
+    expect([...byId.values()].find((r) => r.team === 'enemy')!.hostile).toBe(true);
+
+    const duel = setup({ latencyMs: 20, jitterMs: 0, pvp: 'duel' });
+    drive(duel, 800, () => IDLE, (_k, f) => (frame = f ?? frame));
+    expect(frame!.remotes.find((r) => r.id === 'pl_BOT')!.hostile).toBe(true);
   });
 });

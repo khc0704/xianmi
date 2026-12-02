@@ -151,7 +151,7 @@ describe('autoplay', () => {
       ...[1, 2, 3].map((seed) => golemWorld(seed, 20000)),
     ];
     for (const { w, player, golem } of fights) {
-      const s = play(w, player, { maxTicks: 120 * 30 });
+      const s = play(w, player, { maxTicks: 90 * 30 });
       expect(getEntity(w, golem)?.action ?? 'dead').toBe('dead');
       expect(getEntity(w, player)!.action).not.toBe('dead');
       const hits = hitsOn(s, player, SLAM.id).length;

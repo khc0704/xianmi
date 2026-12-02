@@ -32,3 +32,4 @@
 | D-026 | 2026-12-02 | 第三方素材只用免費可商用授權，首選 CC0（Poly Haven、ambientCG）；CC-BY 須署名；禁用 NC / SA / 授權不明；全部登記於 `docs/assets.md` | 監製授權搜尋下載素材但沒有預算；CC0 無署名與衍生限制，最安全 |
 | D-027 | 2026-12-02 | 素材處理：材質轉 WebP、模型以 gltf-transform 減面 + meshopt 壓縮成 GLB；Vite 將裸 `three` 別名到 `three/webgpu` 以使用 GLTFLoader 等 addon | 原始素材 60 MB → 約 12 MB；meshopt 解碼器隨 three.js 附帶，不增加相依；別名避免載入兩份 three.js |
 | D-028 | 2026-12-02 | 雲端開發改用專案專屬環境 `xianmi`，開放 Poly Haven、ambientCG、OpenGameArt、GitHub raw | 監製同意下載免費素材；預設環境維持不變 |
+| D-029 | 2026-12-02 | 2.5D 定義：3D 畫面 + 2D 玩法（XZ 平面）+ 固定斜俯角鏡頭；偏航角與俯角恆定、玩家不可旋轉，只允許小範圍調整距離 | 監製釐清；與 Lost Ark / POE / 黃天逆途一致，也讓美術可針對單一視角優化（模型背面、遠景、特效都只需好看一個角度） |

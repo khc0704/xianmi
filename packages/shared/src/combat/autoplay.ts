@@ -247,10 +247,10 @@ function decide(world: AutoplayWorld, playerId: EntityId, cfg: Config, mem: Memo
   if (next) {
     predictHits(next, sense.x, sense.z, dirX, dirZ, sense.foes, target, tally);
     if (tally.hitsTarget) {
-      const allowed =
-        next.cancelFromTick <= deadline &&
-        endpointAllowed(sense, cfg, dirX, dirZ, motionOf(next).total);
-      return allowed ? makeInput(0, 0, dirX, dirZ, cfg.kit.combo) : makeInput(0, 0, 0, 0);
+      if (next.cancelFromTick > deadline) return makeInput(0, 0, 0, 0);
+      if (endpointAllowed(sense, cfg, dirX, dirZ, motionOf(next).total)) {
+        return makeInput(0, 0, dirX, dirZ, cfg.kit.combo);
+      }
     }
   }
   return approach(sense, cfg, target, minDodgeDamage);

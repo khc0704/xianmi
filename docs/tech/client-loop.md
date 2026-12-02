@@ -84,5 +84,5 @@
 
 ## 開發掛勾 `window.__xianmi`（僅 dev）
 
-- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`entities()`。
+- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`entities()`、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
 - 寫：`shake()`、`press(slot, n)`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。

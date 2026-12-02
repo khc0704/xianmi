@@ -35,28 +35,32 @@ const KNOCKBACK_TICKS = COMBAT.knockbackTicks;
 const KNOCKBACK_WEIGHT_SUM = (KNOCKBACK_TICKS * (KNOCKBACK_TICKS + 1)) / 2;
 const UNCONSTRAINED: Constrain = (_from, to) => to;
 
-export function predictStep(
-  s: MovementState,
-  move: MovementInput,
-  tick: number,
-  combat: CombatView | undefined,
-  knockback: Knockback | undefined,
-  constrain: Constrain = UNCONSTRAINED,
-): MovementState {
-  const action = combat?.action ?? 'idle';
-  const skill = combat && action !== 'dead' ? knownSkill(combat.skillId) : undefined;
-  let next: MovementState;
-  if (skill) {
-    const st = tick - combat!.as;
-    const steering = move.moveX * move.moveX + move.moveZ * move.moveZ > STEERING_DEADZONE_SQ;
-    const ended = st >= skill.durationTicks || (steering && st >= skill.moveCancelFromTick);
-    next = ended ? stepMovement(s, move, MOVEMENT_DT) : rootMotion(s, skill.rootMotion, st);
-  } else if (action === 'idle' || action === 'move') {
-    next = stepMovement(s, move, MOVEMENT_DT);
-  } else {
-    next = withoutControl(s, tick, knockback);
+export class Replay {
+  private skillOver = false;
+
+  constructor(
+    readonly combat: CombatView | undefined,
+    readonly knockback: Knockback | undefined = undefined,
+    private readonly constrain: Constrain = UNCONSTRAINED,
+  ) {}
+
+  step(s: MovementState, move: MovementInput, tick: number): MovementState {
+    const combat = this.combat;
+    const action = combat?.action ?? 'idle';
+    const skill = combat && action !== 'dead' && !this.skillOver ? knownSkill(combat.skillId) : undefined;
+    let next: MovementState;
+    if (skill) {
+      const st = tick - combat!.as;
+      const steering = move.moveX * move.moveX + move.moveZ * move.moveZ > STEERING_DEADZONE_SQ;
+      this.skillOver = st >= skill.durationTicks || (steering && st >= skill.moveCancelFromTick);
+      next = this.skillOver ? stepMovement(s, move, MOVEMENT_DT) : rootMotion(s, skill.rootMotion, st);
+    } else if (action === 'idle' || action === 'move' || this.skillOver) {
+      next = stepMovement(s, move, MOVEMENT_DT);
+    } else {
+      next = withoutControl(s, tick, this.knockback);
+    }
+    return this.constrain(s, next);
   }
-  return constrain(s, next);
 }
 
 function rootMotion(
@@ -103,6 +107,7 @@ export class Prediction {
   private tick: number;
   private combat: CombatView | undefined;
   private knockback: Knockback | undefined;
+  private replay: Replay;
   lastAck = -1;
 
   constructor(
@@ -112,6 +117,7 @@ export class Prediction {
   ) {
     this.current = initial;
     this.tick = initialTick;
+    this.replay = this.newReplay();
   }
 
   get state(): MovementState {
@@ -126,15 +132,6 @@ export class Prediction {
     return this.pending.length;
   }
 
-  reset(state: MovementState, tick: number): void {
-    this.current = state;
-    this.tick = tick;
-    this.pending = [];
-    this.lastAck = -1;
-    this.combat = undefined;
-    this.knockback = undefined;
-  }
-
   noteKnockback(kb: Knockback): void {
     if (kb.distance <= 0) return;
     if (!this.knockback || kb.tick >= this.knockback.tick) this.knockback = kb;
@@ -142,7 +139,7 @@ export class Prediction {
 
   apply(seq: number, wireInput: MovementInput): MovementState {
     this.tick++;
-    this.current = this.step(this.current, wireInput, this.tick);
+    this.current = this.replay.step(this.current, wireInput, this.tick);
     this.pending.push({ seq, input: wireInput });
     if (this.pending.length > (this.opts.maxPending ?? 256)) this.pending.shift();
     return this.current;
@@ -156,9 +153,10 @@ export class Prediction {
     while (drop < this.pending.length && this.pending[drop]!.seq <= auth.ack) drop++;
     if (drop > 0) this.pending.splice(0, drop);
 
+    this.replay = this.newReplay();
     let s = auth.state;
     let tick = auth.tick;
-    for (const p of this.pending) s = this.step(s, p.input, ++tick);
+    for (const p of this.pending) s = this.replay.step(s, p.input, ++tick);
     const before = this.current;
     this.current = s;
     this.tick = tick;
@@ -170,7 +168,7 @@ export class Prediction {
     };
   }
 
-  private step(s: MovementState, input: MovementInput, tick: number): MovementState {
-    return predictStep(s, input, tick, this.combat, this.knockback, this.opts.constrain);
+  private newReplay(): Replay {
+    return new Replay(this.combat, this.knockback, this.opts.constrain);
   }
 }

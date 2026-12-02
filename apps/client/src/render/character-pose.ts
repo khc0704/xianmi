@@ -1,3 +1,4 @@
+// Cultivator pose channels, skill key poses and reactions. Owner: technical artist #2 (creatures). See docs/tech/creatures.md §3.
 import { COMBAT, getSkill, type ActionState, type SkillDef, type SkillId } from '@xianmi/shared';
 
 export const POSE_CHANNELS = [

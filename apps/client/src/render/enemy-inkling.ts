@@ -112,9 +112,9 @@ function bodyGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const torsoW = (p: Vector3) => blend(HIPS, CHEST, p.y, 0.4, 0.53);
 
-  parts.push(skinBy(paint(ellipsoid([0.15, 0.17, 0.13], [0, 0.5, 0.02], [0.4, 0, 0]), S.hide), torsoW));
-  parts.push(skinBy(paint(ellipsoid([0.13, 0.11, 0.12], [0, 0.42, 0.06]), S.belly), torsoW));
-  parts.push(skinRigid(paint(ellipsoid([0.11, 0.08, 0.1], [0, 0.35, -0.04]), S.hide), HIPS));
+  parts.push(skinBy(paint(ellipsoid([0.15, 0.17, 0.13], [0, 0.5, 0.02], [0.4, 0, 0], 9, 6), S.hide), torsoW));
+  parts.push(skinBy(paint(ellipsoid([0.13, 0.11, 0.12], [0, 0.42, 0.06], [0, 0, 0], 9, 6), S.belly), torsoW));
+  parts.push(skinRigid(paint(ellipsoid([0.11, 0.08, 0.1], [0, 0.35, -0.04], [0, 0, 0], 9, 6), S.hide), HIPS));
   parts.push(skinRigid(paint(ellipsoid([0.045, 0.055, 0.03], [0, 0.53, 0.145], [0.3, 0, 0], 10, 8), S.core), CHEST));
   for (const [i, z] of [
     [0, -0.1],
@@ -127,8 +127,8 @@ function bodyGeometry(): BufferGeometry {
   }
 
   const head: BufferGeometry[] = [];
-  head.push(paint(ellipsoid([0.14, 0.12, 0.14], [0, 0.72, 0.15]), S.hide));
-  head.push(paint(ellipsoid([0.12, 0.04, 0.06], [0, 0.765, 0.25], [-0.35, 0, 0]), S.horn));
+  head.push(paint(ellipsoid([0.14, 0.12, 0.14], [0, 0.72, 0.15], [0, 0, 0], 9, 6), S.hide));
+  head.push(paint(ellipsoid([0.12, 0.04, 0.06], [0, 0.765, 0.25], [-0.35, 0, 0], 9, 6), S.horn));
   head.push(paint(ellipsoid([0.075, 0.03, 0.04], [0, 0.66, 0.27], [0.1, 0, 0], 12, 6), S.maw));
   for (const side of [1, -1]) {
     head.push(paint(ellipsoid([0.04, 0.014, 0.02], [side * 0.06, 0.73, 0.28], [-0.4, side * 0.35, side * 0.45], 10, 6), S.eye));
@@ -153,7 +153,7 @@ function bodyGeometry(): BufferGeometry {
     head.push(paint(limb([side * 0.04, 0.675, 0.29], [side * 0.035, 0.625, 0.3], 0.012, 0.002, 5), S.bone));
   }
   for (const g of head) parts.push(skinRigid(g, HEAD));
-  parts.push(skinRigid(paint(ellipsoid([0.1, 0.04, 0.1], [0, 0.625, 0.2], [0.15, 0, 0]), S.hide), JAW));
+  parts.push(skinRigid(paint(ellipsoid([0.1, 0.04, 0.1], [0, 0.625, 0.2], [0.15, 0, 0], 9, 6), S.hide), JAW));
   for (const side of [1, -1]) parts.push(skinRigid(paint(limb([side * 0.05, 0.64, 0.27], [side * 0.045, 0.69, 0.285], 0.011, 0.002, 5), S.bone), JAW));
 
   for (const side of [1, -1]) {
@@ -163,11 +163,11 @@ function bodyGeometry(): BufferGeometry {
     const wr: Vec3 = L ? J.wristL : mirror(J.wristL);
     const arm = L ? ARM_L : ARM_R;
     const fore = L ? FORE_L : FORE_R;
-    parts.push(skinBy(paint(ellipsoid([0.06, 0.06, 0.06], sh), S.hide), () => [[CHEST, 0.5], [arm, 0.5]]));
-    parts.push(skinRigid(paint(limb(sh, el, 0.045, 0.034), S.hide), arm));
-    parts.push(skinBy(paint(ellipsoid([0.036, 0.036, 0.036], el), S.hide), () => [[arm, 0.5], [fore, 0.5]]));
-    parts.push(skinRigid(paint(limb(el, wr, 0.034, 0.026), S.hide), fore));
-    parts.push(skinRigid(paint(ellipsoid([0.04, 0.03, 0.05], [wr[0], wr[1] - 0.01, wr[2] + 0.02]), S.hide), fore));
+    parts.push(skinBy(paint(ellipsoid([0.06, 0.06, 0.06], sh, [0, 0, 0], 9, 6), S.hide), () => [[CHEST, 0.5], [arm, 0.5]]));
+    parts.push(skinRigid(paint(limb(sh, el, 0.045, 0.034, 6), S.hide), arm));
+    parts.push(skinBy(paint(ellipsoid([0.036, 0.036, 0.036], el, [0, 0, 0], 9, 6), S.hide), () => [[arm, 0.5], [fore, 0.5]]));
+    parts.push(skinRigid(paint(limb(el, wr, 0.034, 0.026, 6), S.hide), fore));
+    parts.push(skinRigid(paint(ellipsoid([0.04, 0.03, 0.05], [wr[0], wr[1] - 0.01, wr[2] + 0.02], [0, 0, 0], 9, 6), S.hide), fore));
     for (const k of [-1, 0, 1]) {
       const base: Vec3 = [wr[0] + k * 0.022, wr[1] - 0.02, wr[2] + 0.05];
       const tip: Vec3 = [wr[0] + k * 0.035, wr[1] - 0.09, wr[2] + 0.11];
@@ -180,10 +180,10 @@ function bodyGeometry(): BufferGeometry {
     const toe: Vec3 = L ? J.toeL : mirror(J.toeL);
     const thigh = L ? THIGH_L : THIGH_R;
     const shin = L ? SHIN_L : SHIN_R;
-    parts.push(skinRigid(paint(limb(hip, knee, 0.065, 0.042), S.hide), thigh));
-    parts.push(skinBy(paint(ellipsoid([0.042, 0.042, 0.042], knee), S.hide), () => [[thigh, 0.5], [shin, 0.5]]));
-    parts.push(skinRigid(paint(limb(knee, ankle, 0.04, 0.028), S.hide), shin));
-    parts.push(skinRigid(paint(limb(ankle, toe, 0.032, 0.026), S.hide), shin));
+    parts.push(skinRigid(paint(limb(hip, knee, 0.065, 0.042, 6), S.hide), thigh));
+    parts.push(skinBy(paint(ellipsoid([0.042, 0.042, 0.042], knee, [0, 0, 0], 9, 6), S.hide), () => [[thigh, 0.5], [shin, 0.5]]));
+    parts.push(skinRigid(paint(limb(knee, ankle, 0.04, 0.028, 6), S.hide), shin));
+    parts.push(skinRigid(paint(limb(ankle, toe, 0.032, 0.026, 6), S.hide), shin));
     for (const k of [-1, 1]) {
       const tip: Vec3 = [toe[0] + k * 0.025, 0.006, toe[2] + 0.06];
       parts.push(skinRigid(paint(limb([toe[0] + k * 0.015, 0.02, toe[2]], tip, 0.012, 0.002, 5), S.claw), shin));

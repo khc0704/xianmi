@@ -13,7 +13,8 @@ import {
   type Object3D,
   type Scene,
 } from 'three/webgpu';
-import { float, instancedBufferAttribute, length, pow, smoothstep, uv, vec3 } from 'three/tsl';
+import { float, instancedBufferAttribute, length, uv, vec3 } from 'three/tsl';
+import { towardSun } from './context';
 import { applyTransparentMRT } from './materials';
 
 export interface ContactShadows {
@@ -29,6 +30,7 @@ interface Actor {
 
 const MAX_ACTORS = 64;
 const RESCAN_SECONDS = 1;
+const SUN_OFFSET = 0.45;
 
 const isOpaque = (m: Material | Material[]) => (Array.isArray(m) ? m : [m]).every((x) => !x.transparent);
 
@@ -46,9 +48,9 @@ export function createContactShadows(strength: number, castShadows: boolean, ign
   material.polygonOffset = true;
   material.polygonOffsetFactor = -2;
   material.polygonOffsetUnits = -2;
-  const d = length(uv().sub(0.5).mul(2));
+  const falloff = float(1).sub(length(uv().sub(0.5).mul(2))).mul(1.5).clamp(0, 1);
   material.colorNode = vec3(0.04, 0.06, 0.05);
-  material.opacityNode = pow(float(1).sub(smoothstep(0.15, 1, d)), float(1.6)).mul(fade).mul(strength);
+  material.opacityNode = falloff.mul(falloff).mul(float(3).sub(falloff.mul(2))).mul(fade).mul(strength);
   applyTransparentMRT(material);
 
   const mesh = new InstancedMesh(geo, material, MAX_ACTORS);
@@ -77,7 +79,7 @@ export function createContactShadows(strength: number, castShadows: boolean, ign
     });
     if (!solid) return null;
     box.setFromObject(root, false).getSize(size);
-    const radius = Math.min(2.5, Math.max(0.75, Math.max(size.x, size.z) * 0.7));
+    const radius = Math.min(2.5, Math.max(0.95, Math.max(size.x, size.z) * 0.9));
     return { radius, checkedAt: clock };
   };
 
@@ -100,6 +102,8 @@ export function createContactShadows(strength: number, castShadows: boolean, ign
         const k = Math.max(0, 1 - lift / 4);
         if (k <= 0) continue;
         const r = actor.radius * (1 + lift * 0.15);
+        pos.x -= towardSun.value.x * SUN_OFFSET;
+        pos.z -= towardSun.value.z * SUN_OFFSET;
         mesh.setMatrixAt(n, m.compose(pos.setY(0.03), q, scale.set(r, 1, r)));
         fadeAttr.setX(n, k);
         n++;

@@ -51,7 +51,7 @@ export interface RemoteEntitiesOptions {
   maxExtrapolationTicks: number;
 }
 
-export type Hostility = (remote: { id: string; team: Team; faction?: string | undefined }) => boolean;
+export type Hostility = (remote: CombatEntityView) => boolean;
 
 const TAU = 2 * Math.PI;
 const NEVER = Number.POSITIVE_INFINITY;
@@ -167,18 +167,19 @@ export class RemoteEntities {
   }
 
   private viewAt(r: Remote, renderTick: number): RemoteView {
-    const fields = combatFieldsAt(r.combat[0]!.view, renderTick);
-    return {
+    const view: RemoteView = {
       id: r.id,
       team: r.team,
       kind: r.kind,
       ...(r.faction !== undefined ? { faction: r.faction } : {}),
       movement: this.movementAt(r.samples, renderTick),
-      ...fields,
+      ...combatFieldsAt(r.combat[0]!.view, renderTick),
       handle: r.handle,
       name: r.name,
-      hostile: this.hostility(r),
+      hostile: false,
     };
+    view.hostile = this.hostility(view);
+    return view;
   }
 
   private movementAt(s: Sample[], renderTick: number): MovementState {

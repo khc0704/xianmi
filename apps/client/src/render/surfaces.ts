@@ -1,6 +1,7 @@
 import { Color, FrontSide, MeshStandardNodeMaterial, type Node, type Side } from 'three/webgpu';
 import {
   abs,
+  cameraViewMatrix,
   clamp,
   cross,
   dFdx,
@@ -21,10 +22,13 @@ import {
   time,
   triplanarTexture,
   vec2,
+  vec3,
+  vec4,
 } from 'three/tsl';
 import { colorUniform } from './materials';
 import { worldColor, type WorldColorName } from './palette';
 import { surfaceNoiseTexture } from './textures';
+import type { PbrMaps } from './assets';
 
 type FloatNode = Node<'float'>;
 type Vec3Node = Node<'vec3'>;
@@ -280,3 +284,57 @@ export function createWaterMaterial(opts: WaterOptions = {}): MeshStandardNodeMa
 }
 
 export const surfaceColor = (name: WorldColorName): Vec3Node => C(name);
+
+export interface PbrLayer {
+  color: Vec3Node;
+  roughness: FloatNode;
+  metalness: FloatNode;
+  ao: FloatNode;
+  normal: Vec3Node;
+}
+
+export interface PbrLayerOptions {
+  tint?: Vec3Node;
+  normals?: boolean;
+  normalScale?: number;
+}
+
+export function pbrLayer(maps: PbrMaps, uvNode: Node<'vec2'>, opts: PbrLayerOptions = {}): PbrLayer {
+  const diff = texture(maps.diff, uvNode);
+  const arm = texture(maps.arm, uvNode);
+  const k = opts.normalScale ?? 1;
+  const normal =
+    opts.normals === false
+      ? vec3(0, 0, 1)
+      : texture(maps.nor, uvNode).xyz.mul(2).sub(1).mul(vec3(k, k, 1));
+  return {
+    color: opts.tint ? diff.rgb.mul(opts.tint) : diff.rgb,
+    roughness: arm.g,
+    metalness: arm.b,
+    ao: arm.r,
+    normal,
+  };
+}
+
+export function layerFromSurface(s: SurfaceNodes): PbrLayer {
+  return { color: s.color, roughness: s.roughness, metalness: s.metalness, ao: float(1), normal: vec3(0, 0, 1) };
+}
+
+export function mixLayers(a: PbrLayer, b: PbrLayer, t: FloatNode): PbrLayer {
+  return {
+    color: mix(a.color, b.color, t),
+    roughness: mix(a.roughness, b.roughness, t),
+    metalness: mix(a.metalness, b.metalness, t),
+    ao: mix(a.ao, b.ao, t),
+    normal: mix(a.normal, b.normal, t),
+  };
+}
+
+export function groundUV(scale: number): Node<'vec2'> {
+  return vec2(positionWorld.x, positionWorld.z.negate()).div(scale);
+}
+
+export function groundNormalView(tangentNormal: Vec3Node): Vec3Node {
+  const n = normalize(tangentNormal);
+  return normalize(cameraViewMatrix.mul(vec4(n.x, n.z, n.y.negate(), 0)).xyz);
+}

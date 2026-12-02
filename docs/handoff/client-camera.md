@@ -20,15 +20,25 @@
 
 ## 已完成
 
-- （進行中）
+- `game/camera.ts`：`framingFor(w, h)`（以修士佔螢幕短邊比例算距離，桌機 9.7%、手機 11.8%，直式保底 9 m 寬）、
+  俯角 52°/飛行 57°、飛行拉遠 ×1.45、前瞻（移動 + 瞄準，地面上限 2.2 m）、交戰拉近 ×0.92（維持 1.5 s 後慢慢拉回）、
+  `zoomBy`（0.75–1.4，不存檔）、`setViewport(w, h)`、`zoom`。`shake()` 不變。
+- 滾輪：`input/mouse.ts` → `DeviceSample.zoom` → `InputFrame.zoom`（加總）→ `camera.zoomBy`；Ctrl+滾輪不處理。
+- `game/combat-input.ts`：`aimLookAhead(aim, aspect, yaw)`（滑鼠用螢幕方向，不會自我回饋）。
+- `game/game.ts`：交戰判定（10 m 內有活著的敵人）、`setViewport`、前瞻/滾輪提示；開發掛勾加 `project(x, y, z)`、`cameraZoom`。
+- 浮字安全區：`ui/safe-area.ts`（`env(safe-area-inset-*)` 探針 + `clampIntoView`）、`ui/damage-numbers.ts` 夾取（錨點在畫面內才夾）。
+- 測試：`camera.test.ts`（構圖比例、直式寬度、俯角、交戰拉近/拉回、滾輪上下限、飛行拉遠、前瞻上限、震動衰減）、
+  `combat-input.test.ts`（`aimLookAhead`）、`input/mouse.test.ts`（`wheelSteps`）、`ui/safe-area.test.ts`。
+- 文件：`docs/tech/camera.md`（新，含實測表）、`docs/tech/client-loop.md`。
+- 截圖：`screenshots/ce-cam-{desktop,landscape,portrait}-{explore,combat,edge-float}.png`、`ce-cam-desktop-wheel-out.png`。
 
 ## 下一步
 
-1. camera.ts 重寫構圖參數與 API（`setViewport`、`zoomBy`、提示 `aimX/aimZ/combat01`）。
-2. 滾輪輸入；game.ts 傳入提示。
-3. 浮字安全區夾取。
-4. 截圖驗證（桌機、手機橫/直），量測修士佔畫面比例；測試、typecheck。
+- 技術美術的 `render/lab` `cam=game`/`cam=flight` 預設（50°/20 m、55°/27 m）與 `ink-rendering.md` 構圖說明要跟著改成 52°/約 16.6 m、57°/×1.45（不是我的檔案，已在報告提出）。
+- 視需要依監製回饋微調 `RIG.bodyFraction*`、`combatZoom`、`aimAheadGround`。
 
 ## 注意事項
 
 - 驗證用 5202 埠 + `?backend=webgl2`；凍結版 Vite（`hmr: false`）改檔後要重啟。
+- 無頭 Chromium 約 4 fps，鏡頭每幀 dt 上限 0.1 s，所以截圖裡彈簧看起來比實機慢；量測要等夠久。
+- 截圖腳本在 scratchpad（`camera-shots.mjs desktop|landscape|portrait`），用 `__xianmi.project()` 量修士投影高度。

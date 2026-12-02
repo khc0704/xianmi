@@ -98,32 +98,32 @@
 .xm-bar-player {
   grid-area: bar;
   width: clamp(240px, 34vw, 420px);
-  height: 20px;
-  margin: 0 22px;
+  height: 22px;
+  margin: 0 28px;
 }
 .xm-bar-player::before,
 .xm-bar-player::after {
   content: '';
   position: absolute;
   top: 50%;
-  width: 30px;
-  height: 35px;
+  width: 36px;
+  height: 42px;
   background: var(--xm-art-cap) center / contain no-repeat;
   filter: drop-shadow(0 2px 2px rgba(3, 10, 14, 0.55));
 }
 .xm-bar-player::before {
-  left: -24px;
+  left: -29px;
   transform: translateY(-50%);
 }
 .xm-bar-player::after {
-  right: -24px;
+  right: -29px;
   transform: translateY(-50%) scaleX(-1);
 }
 .xm-player-nums {
   grid-area: bar;
   align-self: center;
   z-index: 1;
-  font: 700 12px/1 var(--xm-font-num);
+  font: 700 13px/1 var(--xm-font-num);
   letter-spacing: 0.08em;
   color: #fffaf0;
   -webkit-text-stroke: 2.5px rgba(30, 6, 2, 0.85);
@@ -153,7 +153,7 @@
 .xm-energy {
   grid-area: energy;
   width: clamp(180px, 24vw, 300px);
-  height: 10px;
+  height: 7px;
   overflow: visible;
 }
 .xm-energy polyline {
@@ -163,13 +163,12 @@
   vector-effect: non-scaling-stroke;
 }
 .xm-energy-track {
-  stroke: rgba(12, 18, 52, 0.78);
-  stroke-width: 4;
-  filter: drop-shadow(0 0 1px rgba(127, 155, 255, 0.6));
+  stroke: rgba(8, 14, 40, 0.62);
+  stroke-width: 3;
 }
 .xm-energy-fill {
   stroke: var(--xm-thunder-core);
-  stroke-width: 2;
+  stroke-width: 2.2;
   stroke-dasharray: 0 100;
   filter: drop-shadow(0 0 2px var(--xm-thunder)) drop-shadow(0 0 5px var(--xm-thunder));
 }
@@ -243,7 +242,7 @@
 }
 :has(> .xm-touch) > .xm-chud .xm-energy {
   width: clamp(130px, 22vw, 190px);
-  height: 8px;
+  height: 6px;
 }
 
 .xm-ebars {

@@ -52,6 +52,8 @@ export interface Paving {
   cover: FloatNode;
   stone: FloatNode;
   tone: FloatNode;
+  path: FloatNode;
+  plaza: FloatNode;
 }
 
 export function pavingTSL(p: Vec2Node): Paving {
@@ -96,7 +98,7 @@ export function pavingTSL(p: Vec2Node): Paving {
   const chip = surfaceNoiseAt(p.mul(1.7), 'b').sub(0.5).mul(0.05);
   const stone = smoothstep(0.035, 0.1, edge.add(chip)).mul(cover).mul(mix(float(1), engraved, centre.mul(usePlaza)));
   const tone = mix(pathHash, plazaHash, usePlaza);
-  return { cover, stone, tone };
+  return { cover, stone, tone, path: inPath, plaza: usePlaza.mul(plazaCover) };
 }
 
 function roofGeometry(halfW: number, halfD: number, ridgeHalf: number, rise: number, upturn: number): BufferGeometry {

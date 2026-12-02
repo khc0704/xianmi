@@ -3,6 +3,7 @@
 // CONTRACT: `buildScenery` + `Scenery` are consumed by main.ts and game/.
 import type { Scene, Vector3 } from 'three/webgpu';
 import type { QualitySettings } from '../platform/quality';
+import { loadSkyHdr, loadTextureSet } from './assets';
 import { applyWorldFog, createCloudSea, createMist, createPetals, type FogKnobs } from './atmosphere';
 import { focusPoint } from './context';
 import { createContactShadows } from './contact-shadows';
@@ -46,9 +47,26 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
 
   const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, cloudSea.mesh, petals.mesh, mist.mesh];
-  const contact = createContactShadows(tier === 'low' ? 0.6 : 0.38, tier !== 'low', new Set(objects));
+  const contact = createContactShadows(tier === 'low' ? 0.7 : 0.4, tier !== 'low', new Set(objects));
   objects.push(contact.mesh);
   for (const o of objects) scene.add(o);
+
+  let alive = true;
+  const warn = (what: string) => (err: unknown) => console.warn(`[scenery] ${what} unavailable, keeping procedural fallback`, err);
+  void Promise.all(
+    (['rocky_terrain_02', 'leafy_grass', 'grass_path_2', 'mossy_rock', 'marble_01', 'monastery_stone_floor'] as const).map(loadTextureSet),
+  )
+    .then(([grass, leafy, dirt, rock, marble, flag]) => {
+      if (alive) terrain.useGroundMaps({ grass, leafy, dirt, rock, marble, flag }, tier !== 'low');
+    })
+    .catch(warn('ground textures'));
+  void loadSkyHdr()
+    .then((hdr) => {
+      if (!alive) return;
+      scene.environment = hdr;
+      scene.environmentIntensity = 0.45;
+    })
+    .catch(warn('sky HDRI'));
 
   return {
     fog,
@@ -60,10 +78,11 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       contact.update(scene, dt);
     },
     dispose: () => {
+      alive = false;
       for (const o of objects) scene.remove(o);
       lights.dispose();
       environment?.dispose();
-      if (scene.environment === environment) scene.environment = null;
+      scene.environment = null;
       terrain.dispose();
       props.dispose();
       courtyard.dispose();

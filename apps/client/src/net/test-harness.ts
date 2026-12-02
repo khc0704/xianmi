@@ -1,19 +1,35 @@
 import {
   MOVEMENT_DT,
-  createMovementState,
-  stepMovement,
-  type MovementInput,
+  createCombatWorld,
+  getEntities,
+  getEntity,
+  spawnEnemy,
+  spawnPlayer,
+  stepCombat,
+  type CombatInput,
+  type CombatWorld,
+  type EnemyKind,
+  type EntityId,
   type MovementState,
+  type PvpMode,
 } from '@xianmi/shared';
 import {
+  NO_BUTTONS,
   PROTOCOL_VERSION,
+  combatViewOf,
+  combatViewsEqual,
+  cooldownTicks,
+  decodeInput,
   jsonCodec,
+  pressedFromBits,
   quantizeView,
-  simulatedInput,
+  toNetEvent,
   validateC2S,
   viewsEqual,
+  type CombatView,
+  type DecodedInput,
   type EntityView,
-  type InputMsg,
+  type NetEvent,
   type S2CMessage,
 } from '@xianmi/shared/protocol';
 import type { NetSocket, SocketFactory, Timers } from './transport';
@@ -128,25 +144,42 @@ export interface FakeServerOptions {
   serverClockOffsetMs: number;
   ticksPerSnapshot: number;
   withBot: boolean;
+  pvp: PvpMode | undefined;
 }
 
 const TICK_MS = MOVEMENT_DT * 1000;
-const IDLE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
+const PLAYER_HANDLE = 1;
 const BOT_HANDLE = 2;
+
+interface Replica {
+  handle: number;
+  sentView: EntityView | undefined;
+  sentCombat: CombatView | undefined;
+}
 
 export class FakeServer {
   readonly opts: FakeServerOptions;
   tick: number;
-  player: { state: MovementState; queue: InputMsg[]; ack: number; lastSeq: number } | undefined;
+  readonly world: CombatWorld;
+  readonly tickOffset: number;
+  player: { queue: Array<{ seq: number; input: DecodedInput }>; ack: number; lastSeq: number; last: DecodedInput | undefined } | undefined;
   readonly playerId = 'pl_FAKE';
-  bot: MovementState = createMovementState(5, 5);
+  readonly botId = 'pl_BOT';
   readonly botHistory = new Map<number, MovementState>();
   readonly sentStates = new Map<number, MovementState>();
+  readonly receivedViewTicks: number[] = [];
   readonly connections: FakeSocket[] = [];
   readonly perturbations = new Map<number, number>();
+  readonly sentEvents: NetEvent[] = [];
+  botInput: (tick: number) => CombatInput = (tick) => {
+    const a = tick * 0.02;
+    return { move: { moveX: Math.cos(a), moveZ: Math.sin(a), toggleFlight: false }, aimX: 0, aimZ: 0, pressed: {} };
+  };
   resumeToken = 'a'.repeat(32);
   private socket: FakeSocket | undefined;
-  private botSent: EntityView | undefined;
+  private readonly replicas = new Map<EntityId, Replica>();
+  private nextHandle = 3;
+  private pendingEvents: NetEvent[] = [];
   private running = false;
 
   constructor(opts: Partial<FakeServerOptions> & { timers: ManualTimers }) {
@@ -157,9 +190,13 @@ export class FakeServer {
       serverClockOffsetMs: 5000,
       ticksPerSnapshot: 2,
       withBot: true,
+      pvp: undefined,
       ...opts,
     };
     this.tick = Math.floor(this.serverMs() / TICK_MS);
+    this.world = createCombatWorld({ seed: 1, idPrefix: 'fake', ...(this.opts.pvp ? { pvp: { mode: this.opts.pvp } } : {}) });
+    this.tickOffset = this.tick + 1;
+    if (this.opts.withBot) this.spawnTracked(this.botId, BOT_HANDLE, () => spawnPlayer(this.world, { id: this.botId, x: 5, z: 5 }));
   }
 
   readonly factory: SocketFactory = () => {
@@ -200,6 +237,20 @@ export class FakeServer {
     if (this.socket === s) this.socket = undefined;
   }
 
+  spawnEnemy(kind: EnemyKind, x: number, z: number): EntityId {
+    let id = '';
+    this.spawnTracked(undefined, this.nextHandle++, () => (id = spawnEnemy(this.world, kind, x, z)));
+    return id;
+  }
+
+  handleOf(id: EntityId): number {
+    return this.replicas.get(id)?.handle ?? 0;
+  }
+
+  playerState(): MovementState | undefined {
+    return getEntity(this.world, this.playerId)?.movement;
+  }
+
   receive(s: FakeSocket, data: unknown): void {
     if (s !== this.socket || typeof data !== 'string') return;
     const r = validateC2S(jsonCodec.decode(data));
@@ -207,34 +258,48 @@ export class FakeServer {
     const m = r.msg;
     if (m.t === 'hello') {
       if (m.resume !== this.resumeToken || !this.player) {
-        this.player = { state: createMovementState(0, 0), queue: [], ack: -1, lastSeq: -1 };
+        this.player = { queue: [], ack: -1, lastSeq: -1, last: undefined };
+        if (!getEntity(this.world, this.playerId)) {
+          this.spawnTracked(this.playerId, PLAYER_HANDLE, () => spawnPlayer(this.world, { id: this.playerId, x: 0, z: 0 }));
+        }
       } else {
         this.player.queue = [];
         this.player.lastSeq = -1;
       }
-      this.botSent = undefined;
+      for (const rep of this.replicas.values()) {
+        rep.sentView = undefined;
+        rep.sentCombat = undefined;
+      }
+      this.pendingEvents = [];
       this.send(s, {
         t: 'welcome',
         v: PROTOCOL_VERSION,
         id: this.playerId,
-        h: 1,
+        h: PLAYER_HANDLE,
         zone: 'test',
         line: 1,
         tickRate: 30,
         snapshotRate: 30 / this.opts.ticksPerSnapshot,
         tick: this.tick,
         time: this.serverMs(),
-        state: this.player.state,
+        state: this.playerState()!,
         resume: this.resumeToken,
         aoiEnter: 60,
         aoiLeave: 70,
+        ...(this.opts.pvp ? { pvp: this.opts.pvp } : {}),
       });
     } else if (m.t === 'input' && this.player && m.seq > this.player.lastSeq) {
       this.player.lastSeq = m.seq;
-      this.player.queue.push(m);
+      this.player.queue.push({ seq: m.seq, input: decodeInput(m) });
+      if (m.vt !== undefined) this.receivedViewTicks.push(m.vt);
     } else if (m.t === 'ping') {
       this.send(s, { t: 'pong', id: m.id, ct: m.ct, st: this.serverMs() });
     }
+  }
+
+  private spawnTracked(id: EntityId | undefined, handle: number, spawn: () => EntityId): void {
+    const actual = spawn();
+    this.replicas.set(id ?? actual, { handle, sentView: undefined, sentCombat: undefined });
   }
 
   private send(s: FakeSocket, msg: S2CMessage): void {
@@ -252,34 +317,77 @@ export class FakeServer {
 
   private step(): void {
     const tick = ++this.tick;
+    const inputs = new Map<EntityId, CombatInput>();
     const p = this.player;
-    if (p) {
-      const msg = p.queue.shift();
-      if (msg) p.ack = msg.seq;
-      p.state = stepMovement(p.state, msg ? simulatedInput(msg) : IDLE, MOVEMENT_DT);
-      const dx = this.perturbations.get(tick);
-      if (dx !== undefined) p.state = { ...p.state, x: p.state.x + dx };
-    }
-    if (this.opts.withBot) {
-      const a = tick * 0.02;
-      this.bot = stepMovement(this.bot, { moveX: Math.cos(a), moveZ: Math.sin(a), toggleFlight: false }, MOVEMENT_DT);
-      this.botHistory.set(tick, this.bot);
-    }
-    const s = this.socket;
-    if (s && p && tick % this.opts.ticksPerSnapshot === 0) {
-      const ents: EntityView[] = [];
-      if (this.opts.withBot) {
-        const view = quantizeView(BOT_HANDLE, this.bot);
-        if (!this.botSent) {
-          this.send(s, { t: 'enter', tick, ents: [{ id: 'pl_BOT', kind: 'player', name: 'bot', view }] });
-        } else if (!viewsEqual(view, this.botSent)) {
-          ents.push(view);
-        }
-        this.botSent = view;
+    if (p && getEntity(this.world, this.playerId)) {
+      const item = p.queue.shift();
+      if (item) {
+        p.ack = item.seq;
+        p.last = item.input;
       }
-      this.sentStates.set(tick, p.state);
-      this.send(s, { t: 'snap', tick, ack: p.ack, you: p.state, ents });
+      const d = item?.input;
+      inputs.set(this.playerId, {
+        move: d ? d.move : { moveX: 0, moveZ: 0, toggleFlight: false },
+        aimX: d?.aimX ?? 0,
+        aimZ: d?.aimZ ?? 0,
+        pressed: d && d.buttons !== NO_BUTTONS ? pressedFromBits(d.buttons) : {},
+        ...(d?.viewTick !== undefined ? { viewTick: d.viewTick - this.tickOffset } : {}),
+      });
     }
+    if (this.opts.withBot) inputs.set(this.botId, this.botInput(tick));
+    const dx = this.perturbations.get(tick);
+    if (dx !== undefined) {
+      const m = this.playerState()!;
+      spawnPlayer(this.world, { id: this.playerId, x: m.x + dx, z: m.z });
+    }
+    const events = stepCombat(this.world, inputs);
+    const handleOf = (id: EntityId) => this.handleOf(id);
+    for (const e of events) this.pendingEvents.push(toNetEvent(e, handleOf, this.tickOffset));
+    if (this.opts.withBot) this.botHistory.set(tick, getEntity(this.world, this.botId)!.movement);
+
+    const s = this.socket;
+    if (s && p && tick % this.opts.ticksPerSnapshot === 0) this.snapshot(s, tick);
     this.scheduleTick();
+  }
+
+  private snapshot(s: FakeSocket, tick: number): void {
+    const p = this.player!;
+    const left: number[] = [];
+    for (const [id, rep] of this.replicas) {
+      if (getEntity(this.world, id)) continue;
+      if (id !== this.playerId) left.push(rep.handle);
+      this.replicas.delete(id);
+    }
+    if (left.length) this.send(s, { t: 'leave', tick, hs: left });
+
+    const ents: EntityView[] = [];
+    const cs: CombatView[] = [];
+    const entered = [];
+    let you;
+    for (const v of getEntities(this.world)) {
+      const rep = this.replicas.get(v.id);
+      if (!rep) continue;
+      const view = quantizeView(rep.handle, v.movement);
+      const combat = combatViewOf(rep.handle, v, tick);
+      if (v.id === this.playerId) {
+        you = { state: v.movement, combat, cooldowns: cooldownTicks(v) };
+        continue;
+      }
+      if (!rep.sentView || !rep.sentCombat) {
+        entered.push({ id: v.id, kind: v.kind, team: v.team, name: v.id === this.botId ? 'bot' : '', view, combat });
+      } else {
+        if (!viewsEqual(view, rep.sentView)) ents.push(view);
+        if (!combatViewsEqual(combat, rep.sentCombat)) cs.push(combat);
+      }
+      rep.sentView = view;
+      rep.sentCombat = combat;
+    }
+    if (entered.length) this.send(s, { t: 'enter', tick, ents: entered });
+    if (!you) return;
+    this.sentStates.set(tick, you.state);
+    const ev = this.pendingEvents;
+    this.pendingEvents = [];
+    this.sentEvents.push(...ev);
+    this.send(s, { t: 'snap', tick, ack: p.ack, you, ents, cs, ev });
   }
 }

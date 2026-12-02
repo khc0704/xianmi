@@ -18,6 +18,8 @@ const wantsTouch =
 const touch = wantsTouch ? createTouchControls(app) : null;
 const skillBar = wantsTouch ? null : createSkillBar(app);
 const hp = Number(params.get('hp') ?? 640);
+const hpBefore = Number(params.get('hpFrom') ?? hp + 140);
+const hpDropAt = Number.isFinite(Number(params.get('freeze'))) ? Number(params.get('freeze')) - 0.45 : 0.55;
 
 const enemies: EnemyBarInfo[] = [
   { id: 'a', kind: 'inkling', hp: 96, maxHp: 160, marks: 1, dying: false },
@@ -34,21 +36,21 @@ const enemies: EnemyBarInfo[] = [
   },
 ];
 const anchors: Record<string, [number, number]> = {
-  a: [0.3, 0.42],
-  b: [0.42, 0.36],
-  g: [0.6, 0.3],
+  a: [0.24, 0.5],
+  b: [0.38, 0.44],
+  g: [0.62, 0.47],
 };
 
 const floatSet: Array<[FloatStyle, string, number, number, string?]> = [
-  ['normal', '42', 0.28, 0.55],
-  ['heavy', '118', 0.36, 0.62],
-  ['crit', '137', 0.47, 0.55],
-  ['thunder', '188', 0.56, 0.62],
-  ['burst', '420', 0.64, 0.5, t('thunderBurst')],
-  ['hurt', '35', 0.5, 0.75],
-  ['break', t('poiseBreak'), 0.7, 0.4],
-  ['evade', t('evade'), 0.2, 0.7],
-  ['stun', t('stun'), 0.78, 0.6],
+  ['normal', '42', 0.2, 0.62],
+  ['heavy', '118', 0.31, 0.6],
+  ['crit', '137', 0.42, 0.58],
+  ['thunder', '188', 0.53, 0.64],
+  ['burst', '420', 0.66, 0.6, t('thunderBurst')],
+  ['hurt', '35', 0.5, 0.74],
+  ['break', t('poiseBreak'), 0.76, 0.42],
+  ['evade', t('evade'), 0.12, 0.72],
+  ['stun', t('stun'), 0.84, 0.6],
 ];
 const project = (x: number, y: number, _z: number, out: { x: number; y: number }) => {
   out.x = x * app.clientWidth;
@@ -68,14 +70,14 @@ const cooldowns: Partial<Record<CombatButton, number>> = {
 };
 const frozenAt = Number(params.get('freeze') ?? NaN);
 let last = performance.now();
-let elapsed = 0;
-let floatTimer = 0;
+let elapsed = Number(params.get('t') ?? 0);
+let floatTimer = Number.isFinite(frozenAt) ? 1.4 - Math.max(0, frozenAt - 0.3) : 0;
 if (params.get('banner') !== '0')
   hud.banner(t(params.get('banner') === 'defeat' ? 'defeated' : 'waveIncoming'), 1e9,
     params.get('banner') === 'defeat' ? 'defeat' : 'wave');
 if (params.get('flash'))
   flash.flash(HIT_FEEL.screenFlash[params.get('flash') as 'thunder' | 'burst' | 'hurt']);
-spawnFloats();
+if (!Number.isFinite(frozenAt)) spawnFloats();
 touch?.setCooldowns({ skill1: 4, skill2: 9 });
 skillBar?.setCooldowns({ skill1: 4, skill2: 9 });
 if (params.get('fly') === '1') {
@@ -103,7 +105,8 @@ const frame = (now: number) => {
     e.sx = ax * app.clientWidth;
     e.sy = ay * app.clientHeight;
   }
-  hud.update(step, { hp, maxHp: 1000, energy01: Math.min(1, 0.35 + elapsed / 9) }, enemies);
+  const hpNow = elapsed < hpDropAt ? hpBefore : hp;
+  hud.update(step, { hp: hpNow, maxHp: 1000, energy01: Math.min(1, 0.35 + elapsed / 9) }, enemies);
   floats.update(step, project);
   flash.update(step);
   requestAnimationFrame(frame);

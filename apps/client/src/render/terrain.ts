@@ -9,6 +9,7 @@ import {
   RGBAFormat,
   UnsignedByteType,
   ClampToEdgeWrapping,
+  Color,
   Vector3,
   type Node,
 } from 'three/webgpu';
@@ -26,6 +27,8 @@ import {
   max,
   min,
   mix,
+  normalView,
+  normalize,
   positionWorld,
   pow,
   sin,
@@ -46,9 +49,15 @@ import {
   mixSurfaces,
   surfaceColor,
   surfaceNodes,
+  groundNormalView,
+  groundUV,
+  mixLayers,
+  pbrLayer,
   surfaceNoiseAt,
   waterNodes,
 } from './surfaces';
+import type { PbrMaps } from './assets';
+import { colorUniform } from './materials';
 import { pavingTSL } from './courtyard';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 import { hash12 } from './tsl-utils';
@@ -239,6 +248,75 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   return m;
 }
 
+export interface GroundMaps {
+  grass: PbrMaps;
+  leafy: PbrMaps;
+  dirt: PbrMaps;
+  rock: PbrMaps;
+  marble: PbrMaps;
+  flag: PbrMaps;
+}
+
+const JADE_TINT = new Color(1.0, 1.12, 1.02);
+
+function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: boolean): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial();
+  m.name = 'ground-pbr';
+  const p = positionWorld.xz;
+  const st = streamTSL(p);
+  const lake = lakeTSL(p);
+  const wd = min(st.sdf, lake);
+  const inLake = step(lake, st.sdf);
+  const rd = rimTSL(p);
+  const gd = texture(data, p.add(GROUND_EXTENT).div(2 * GROUND_EXTENT));
+  const contact = gd.r;
+  const shade = gd.g;
+  const n2 = surfaceNoiseAt(p.mul(0.07), 'g');
+  const n3 = surfaceNoiseAt(p.mul(0.23), 'b');
+  const macro = surfaceNoiseAt(p.mul(0.021), 'r');
+  const opts = { normals };
+
+  const tint = colorUniform(JADE_TINT);
+  const grassNear = pbrLayer(maps.grass, groundUV(4.2), { ...opts, tint });
+  const grassFar = pbrLayer(maps.grass, groundUV(9.7).add(vec2(0.37, 0.61)), { ...opts, tint });
+  let ground = mixLayers(grassNear, grassFar, smoothstep(0.3, 0.7, n2).mul(0.6));
+  ground = { ...ground, color: ground.color.mul(mix(float(0.82), float(1.18), macro)) };
+  const leafy = pbrLayer(maps.leafy, groundUV(3.6), opts);
+  ground = mixLayers(ground, leafy, smoothstep(0.35, 0.8, max(shade.mul(0.8), contact)).mul(0.65));
+  const dirt = pbrLayer(maps.dirt, groundUV(4.5), opts);
+  const bank = smoothstep(2.2, 0.2, wd.add(n2.sub(0.5).mul(1.4))).mul(step(-0.3, wd));
+  ground = mixLayers(ground, dirt, bank);
+  const rock = pbrLayer(maps.rock, groundUV(3.2), opts);
+  ground = mixLayers(ground, rock, smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6))));
+
+  const pave = pavingTSL(p);
+  const dry = smoothstep(0.6, 1.2, wd);
+  const stoneId = vec2(pave.tone.mul(7.31), pave.tone.mul(3.17));
+  const marble = pbrLayer(maps.marble, groundUV(3.1).add(stoneId), opts);
+  const marbleTone = { ...marble, color: marble.color.mul(mix(float(0.88), float(1.05), pave.tone)) };
+  const mortar = { ...dirt, color: mix(dirt.color.mul(0.5), surfaceColor('moss').mul(0.7), n3) };
+  const plaza = pave.plaza.mul(dry);
+  ground = mixLayers(ground, mortar, plaza);
+  ground = mixLayers(ground, marbleTone, pave.stone.mul(plaza));
+  const flag = pbrLayer(maps.flag, groundUV(2.6), opts);
+  const pathEdge = smoothstep(0.0, 0.25, pave.path.mul(n3.mul(0.6).add(0.7)).sub(0.3));
+  ground = mixLayers(ground, flag, pathEdge.mul(dry).mul(float(1).sub(pave.plaza)));
+
+  const water = smoothstep(0.02, -0.22, wd);
+  const shore = smoothstep(0.45, 0.0, abs(wd.add(0.12)));
+  const stones = smoothstep(0.25, 0.6, contact).mul(step(wd, 0));
+  const flow = mix(vec2(STREAM_DIR.x, STREAM_DIR.z).mul(0.9), vec2(0.06, 0.02), inLake);
+  const wet = waterNodes({ shallow: smoothstep(-3.5, -0.1, wd), foam: clamp(shore.mul(0.8).add(stones), 0, 1), flow });
+
+  const ao = ground.ao.mul(float(1).sub(contact.mul(0.3)));
+  m.colorNode = mix(ground.color.mul(ao), wet.color, water);
+  m.roughnessNode = mix(ground.roughness, wet.roughness, water);
+  m.metalnessNode = mix(ground.metalness, wet.metalness, water);
+  const landNormal = normals ? groundNormalView(ground.normal) : normalView;
+  m.normalNode = normalize(mix(landNormal, bumpNormal(wet.height, 0.02), water));
+  return m;
+}
+
 function buildCliffGeometry(): BufferGeometry {
   const seg = 200;
   const ys = [0, -0.8, -2.5, -5, -9, -15, -23, -33, -46, -62, -82, -108, -140];
@@ -369,6 +447,7 @@ function buildPeaksGeometry(): BufferGeometry {
 
 export interface Terrain {
   meshes: Mesh[];
+  useGroundMaps(maps: GroundMaps, normals: boolean): void;
   dispose(): void;
 }
 
@@ -396,6 +475,11 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
 
   return {
     meshes: [ground, cliffs, peaks],
+    useGroundMaps: (maps, normals) => {
+      const old = ground.material as MeshStandardNodeMaterial;
+      ground.material = buildGroundMaterialPbr(data, maps, normals);
+      old.dispose();
+    },
     dispose: () => {
       data.dispose();
       for (const m of [ground, cliffs, peaks]) {

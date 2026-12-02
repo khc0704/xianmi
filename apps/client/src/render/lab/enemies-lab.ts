@@ -391,7 +391,7 @@ async function main(): Promise<void> {
       for (const s of stations) s.visual.root.visible = true;
     } else if (measure && frame === 9) {
       enemyCalls = info.drawCalls - baseline;
-      console.info(`[enemies-lab] creatures=${stations.length} drawCalls=${enemyCalls} total=${info.drawCalls}`);
+      console.info(`[enemies-lab] creatures=${stations.length} drawCalls=${enemyCalls} total=${info.drawCalls} triangles=${info.triangles}`);
     }
     if (showTags) {
       for (const s of stations) {
