@@ -486,10 +486,10 @@
   transform: translate(0, -40%);
 }
 .xm-banner.is-defeat::before {
-  filter: hue-rotate(160deg) saturate(1.5) brightness(0.85);
+  filter: saturate(0) brightness(0.62);
 }
 .xm-banner.is-defeat .xm-banner-text {
-  background: linear-gradient(180deg, #fff1ea 0%, #ffb39c 30%, #ff5a3c 58%, #a8170c 100%);
+  background: linear-gradient(180deg, #fffaf4 0%, #ffd9c8 28%, #ff8461 58%, #ec3b22 100%);
   -webkit-background-clip: text;
   background-clip: text;
 }
