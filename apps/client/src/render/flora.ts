@@ -16,8 +16,24 @@ import {
   type Node,
   type Side,
 } from 'three/webgpu';
-import { attribute, float, mix, positionLocal, positionWorld, sin, smoothstep, time, vec3 } from 'three/tsl';
-import { windVector } from './context';
+import {
+  attribute,
+  cameraPosition,
+  dot,
+  float,
+  length,
+  mix,
+  positionLocal,
+  positionWorld,
+  screenCoordinate,
+  sin,
+  smoothstep,
+  step,
+  time,
+  vec3,
+} from 'three/tsl';
+import { focusPoint, windVector } from './context';
+import { hash12 } from './tsl-utils';
 import {
   applySurface,
   bumpNormal,
@@ -425,7 +441,20 @@ function twoPartMaterial(
   const isCrown = smoothstep(0.04, 0.07, inkAttr().y);
   applySurface(m, mixSurfaces(wood, crown, isCrown), 0);
   m.normalNode = bumpNormal(mix(wood.height, crown.height, isCrown), mix(float(0.04), float(crownBump), isCrown));
+  m.maskNode = revealFocus();
   return m;
+}
+
+function revealFocus(): Node<'bool'> {
+  const target = focusPoint.add(vec3(0, 1, 0));
+  const ray = target.sub(cameraPosition);
+  const len = length(ray);
+  const along = dot(positionWorld.sub(cameraPosition), ray.div(len));
+  const closest = cameraPosition.add(ray.div(len).mul(along));
+  const off = length(positionWorld.sub(closest));
+  const inFront = step(along, len.sub(0.8));
+  const fade = smoothstep(3.2, 1.4, off).mul(inFront).mul(0.88);
+  return hash12(screenCoordinate.xy.floor()).greaterThan(fade);
 }
 
 export function buildProps(plan: PropPlan): Props {

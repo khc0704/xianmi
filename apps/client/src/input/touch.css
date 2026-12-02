@@ -74,7 +74,13 @@
   background:
     radial-gradient(38% 26% at 38% 28%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 100%),
     radial-gradient(circle at 60% 78%, rgba(160, 255, 220, 0.45), transparent 40%),
-    radial-gradient(circle at 42% 36%, #b6f3da 0%, var(--xm-jade) 26%, var(--xm-jade-700) 62%, #062c22 100%);
+    radial-gradient(
+      circle at 42% 36%,
+      #b6f3da 0%,
+      var(--xm-jade) 26%,
+      var(--xm-jade-700) 62%,
+      #062c22 100%
+    );
   box-shadow:
     0 0 0 1px rgba(28, 16, 3, 0.9),
     0 0 0 3px var(--xm-gold-300),
@@ -234,7 +240,11 @@
   color: var(--core);
   background:
     radial-gradient(110% 55% at 50% -6%, rgba(255, 255, 255, 0.24), transparent 60%),
-    radial-gradient(circle at 50% 56%, color-mix(in srgb, var(--glow) 28%, transparent), transparent 62%),
+    radial-gradient(
+      circle at 50% 56%,
+      color-mix(in srgb, var(--glow) 28%, transparent),
+      transparent 62%
+    ),
     radial-gradient(circle at 50% 36%, #1f575e, #0b2a30 62%, #03121a);
   box-shadow:
     0 0 0 1.5px rgba(28, 16, 3, 0.95),
@@ -246,7 +256,12 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 250, 230, 0.75) 50%, transparent 65%);
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 250, 230, 0.75) 50%,
+    transparent 65%
+  );
   transform: translateX(-120%);
 }
 .xm-act .xm-icon {
@@ -263,7 +278,11 @@
 }
 .xm-act.is-pressed .xm-face {
   background:
-    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--glow) 45%, transparent), transparent 70%),
+    radial-gradient(
+      circle at 50% 50%,
+      color-mix(in srgb, var(--glow) 45%, transparent),
+      transparent 70%
+    ),
     radial-gradient(circle at 50% 40%, #2b6f74, #0e353b 62%, #03121a);
 }
 

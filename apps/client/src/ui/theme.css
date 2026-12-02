@@ -109,7 +109,8 @@
   --xm-glow-gold: 0 0 12px rgba(255, 206, 110, 0.6);
   --xm-glow-thunder: 0 0 12px rgba(127, 155, 255, 0.75);
   --xm-glow-jade: 0 0 12px rgba(95, 208, 168, 0.6);
-  --xm-stroke-text: 0 1px 0 var(--xm-outline), 0 0 3px var(--xm-outline), 0 1px 6px rgba(3, 10, 14, 0.6);
+  --xm-stroke-text:
+    0 1px 0 var(--xm-outline), 0 0 3px var(--xm-outline), 0 1px 6px rgba(3, 10, 14, 0.6);
 
   --xm-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --xm-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
@@ -162,8 +163,9 @@
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(var(--edge-w) 0 0 var(--edge)) drop-shadow(calc(-1 * var(--edge-w)) 0 0 var(--edge))
-    drop-shadow(0 var(--edge-w) 0 var(--edge)) drop-shadow(0 calc(-1 * var(--edge-w)) 0 var(--edge))
+  filter: drop-shadow(var(--edge-w) 0 0 var(--edge))
+    drop-shadow(calc(-1 * var(--edge-w)) 0 0 var(--edge)) drop-shadow(0 var(--edge-w) 0 var(--edge))
+    drop-shadow(0 calc(-1 * var(--edge-w)) 0 var(--edge))
     drop-shadow(0 0.05em 0.04em rgba(3, 8, 10, 0.6));
 }
 

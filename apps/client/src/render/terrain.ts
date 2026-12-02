@@ -379,7 +379,7 @@ function buildPeaksGeometry(): BufferGeometry {
   const seg = 18;
   const peaks: { x: number; z: number; d: number }[] = [];
   const bands = [
-    { d0: 14, d1: 40, n: 8 },
+    { d0: 26, d1: 48, n: 8 },
     { d0: 40, d1: 90, n: 14 },
     { d0: 80, d1: 170, n: 20 },
     { d0: 170, d1: 320, n: 16 },
@@ -427,7 +427,7 @@ function buildPeaksGeometry(): BufferGeometry {
   };
   for (const pk of peaks) {
     const far = Math.min(1, (pk.d - 60) / 300);
-    const summit = CLOUD_SEA_LEVEL + 12 + r() * 30 + far * (20 + r() * 50);
+    const summit = CLOUD_SEA_LEVEL + 6 + r() * 16 + far * (30 + r() * 55);
     const radius = (5.5 + far * 16) * (0.7 + r() * 0.6);
     addPillar(pk.x, pk.z, summit, radius, r() * 100);
     const shoulders = Math.floor(r() * 3);

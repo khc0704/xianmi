@@ -333,7 +333,12 @@
       rgba(8, 3, 1, 0.8) calc(var(--seg) - 1.5px) calc(var(--seg) - 0.5px),
       rgba(255, 226, 196, 0.2) calc(var(--seg) - 0.5px) var(--seg)
     ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.1) 36%, transparent 38%);
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.1) 36%,
+      transparent 38%
+    );
 }
 
 .xm-poise {
@@ -402,8 +407,12 @@
   top: 25%;
   display: grid;
   place-items: center;
-  width: min(94vw, 780px);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(84vw, 600px);
+  max-width: 98vw;
   height: clamp(86px, 17vmin, 136px);
+  padding: 0 2.8em;
   font-size: clamp(34px, 7.4vmin, 62px);
   white-space: nowrap;
   opacity: 0;
@@ -417,19 +426,32 @@
   position: absolute;
   inset: 0;
   background: var(--xm-art-banner) center / 100% 100% no-repeat;
-  clip-path: inset(0 50% 0 50%);
-  transition: clip-path 0s 440ms;
+  opacity: 0;
+  transform: scaleX(0.3);
+  transition:
+    opacity 0s 440ms,
+    transform 0s 440ms;
+}
+.xm-banner::after {
+  content: '';
+  position: absolute;
+  inset: 18% 22%;
+  z-index: -1;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(255, 214, 140, 0.22), transparent 70%);
 }
 .xm-banner.is-visible {
   opacity: 1;
   transform: translate(-50%, -50%);
   transition:
-    opacity 180ms ease-out,
+    opacity 160ms ease-out,
     transform 600ms var(--xm-ease-out);
 }
 .xm-banner.is-visible::before {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 620ms var(--xm-ease-out);
+  opacity: 1;
+  transform: scaleX(1);
+  transition:
+    opacity 260ms ease-out,
+    transform 680ms var(--xm-ease-out);
 }
 .xm-banner-text {
   position: relative;
@@ -438,7 +460,7 @@
   padding-left: 0.62em;
   opacity: 0;
   transition:
-    opacity 260ms,
+    opacity 0s 440ms,
     letter-spacing 0s 440ms,
     padding 0s 440ms;
 }
@@ -447,9 +469,9 @@
   padding-left: 0.26em;
   opacity: 1;
   transition:
-    opacity 420ms ease-out 90ms,
-    letter-spacing 900ms var(--xm-ease-out) 60ms,
-    padding 900ms var(--xm-ease-out) 60ms;
+    opacity 420ms ease-out 110ms,
+    letter-spacing 900ms var(--xm-ease-out) 80ms,
+    padding 900ms var(--xm-ease-out) 80ms;
 }
 .xm-banner-text::before,
 .xm-banner-text::after {
@@ -461,7 +483,7 @@
   background: var(--xm-art-cloud) center / contain no-repeat;
   opacity: 0;
   transition:
-    opacity 300ms,
+    opacity 0s 440ms,
     transform 0s 440ms;
 }
 .xm-banner-text::before {

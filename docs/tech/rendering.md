@@ -87,10 +87,10 @@
 
 | 模組 | 內容 |
 |---|---|
-| `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖、喀斯特石柱（從雲海升起，頂上長綠） |
+| `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖、喀斯特石柱（從雲海升起，頂上長綠；最近一圈離崖緣 26–48 m 且較矮，避免像牆） |
 | `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央刻紋、北岸石徑、牌坊、石燈、亭、踏石 |
 | `grass.ts` | GPU 草叢：實例位置在 shader 內依焦點環繞平鋪（不用 CPU 更新），密度由溪、湖、崖、石板遮罩；風動＋角色推開；野花 |
-| `flora.ts` | 松、竹、桃（PBR 兩段材質：木 / 冠，依 `ink.y` 區分）、程序化岩石 |
+| `flora.ts` | 松、竹、桃（PBR 兩段材質：木 / 冠，依 `ink.y` 區分）、程序化岩石；擋在鏡頭與玩家之間的樹以螢幕空間抖動（dither）透出玩家 |
 | `rim-props.ts` | GLB 岩、灌木、蕨，以 instancing 放在崖緣（可行走區外）與仙台外圍 |
 | `atmosphere.ts` | 霧、雲海平面（受光的翻滾雲）、遠處雲帶、桃花瓣 |
 | `contact-shadows.ts` | 角色腳下的接觸陰影（所有畫質；low 是唯一的陰影）；並替場景中的不透明角色網格打開 `castShadow` |

@@ -31,11 +31,17 @@
 .xm-hud-debug.is-hidden {
   display: none;
 }
+@media (orientation: portrait) and (max-width: 600px) {
+  .xm-hud-debug {
+    top: calc(env(safe-area-inset-top, 0px) + 160px);
+    font-size: 9px;
+  }
+}
 
 .xm-hud-rotate {
   position: absolute;
   left: 50%;
-  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  top: calc(env(safe-area-inset-top, 0px) + 96px);
   transform: translate(-50%, -8px);
   display: none;
   align-items: center;

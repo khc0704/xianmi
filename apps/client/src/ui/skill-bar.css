@@ -75,7 +75,16 @@
 .xm-slot-cd {
   position: absolute;
   inset: 11.7%;
-  clip-path: polygon(30.2% 0, 69.8% 0, 100% 30.2%, 100% 69.8%, 69.8% 100%, 30.2% 100%, 0 69.8%, 0 30.2%);
+  clip-path: polygon(
+    30.2% 0,
+    69.8% 0,
+    100% 30.2%,
+    100% 69.8%,
+    69.8% 100%,
+    30.2% 100%,
+    0 69.8%,
+    0 30.2%
+  );
 }
 .xm-slot-face {
   display: grid;
@@ -83,7 +92,11 @@
   color: var(--core);
   background:
     radial-gradient(120% 55% at 50% -8%, rgba(255, 255, 255, 0.22), transparent 62%),
-    radial-gradient(circle at 50% 56%, color-mix(in srgb, var(--glow) 30%, transparent), transparent 62%),
+    radial-gradient(
+      circle at 50% 56%,
+      color-mix(in srgb, var(--glow) 30%, transparent),
+      transparent 62%
+    ),
     radial-gradient(circle at 50% 38%, #1d5259, #0b2a30 62%, #03121a);
 }
 .xm-slot-face::after {
@@ -188,7 +201,8 @@
     filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 0 rgba(255, 214, 120, 0));
   }
   30% {
-    filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 10px rgba(255, 214, 120, 0.95));
+    filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55))
+      drop-shadow(0 0 10px rgba(255, 214, 120, 0.95));
   }
   100% {
     filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 0 rgba(255, 214, 120, 0));

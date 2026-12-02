@@ -19,7 +19,8 @@ const touch = wantsTouch ? createTouchControls(app) : null;
 const skillBar = wantsTouch ? null : createSkillBar(app);
 const hp = Number(params.get('hp') ?? 640);
 const hpBefore = Number(params.get('hpFrom') ?? hp + 140);
-const hpDropAt = Number.isFinite(Number(params.get('freeze'))) ? Number(params.get('freeze')) - 0.45 : 0.55;
+const frozenAt = Number(params.get('freeze') ?? NaN);
+const hpDropAt = Number.isFinite(frozenAt) ? frozenAt - 0.45 : 0.55;
 
 const enemies: EnemyBarInfo[] = [
   { id: 'a', kind: 'inkling', hp: 96, maxHp: 160, marks: 1, dying: false },
@@ -68,14 +69,15 @@ const cooldowns: Partial<Record<CombatButton, number>> = {
   skill2: 0,
   dodge: 0,
 };
-const frozenAt = Number(params.get('freeze') ?? NaN);
 let last = performance.now();
 let elapsed = Number(params.get('t') ?? 0);
 let floatTimer = Number.isFinite(frozenAt) ? 1.4 - Math.max(0, frozenAt - 0.3) : 0;
 if (params.get('toast')) hud.toast(t(params.get('toast') === 'on' ? 'unmuted' : 'muted'));
-if (params.get('banner') !== '0')
-  hud.banner(t(params.get('banner') === 'defeat' ? 'defeated' : 'waveIncoming'), 1e9,
-    params.get('banner') === 'defeat' ? 'defeat' : 'wave');
+const bannerParam = params.get('banner');
+if (bannerParam !== '0') {
+  const defeat = bannerParam === 'defeat';
+  hud.banner(t(defeat ? 'defeated' : 'waveIncoming'), 1e9, defeat ? 'defeat' : 'wave');
+}
 if (params.get('flash'))
   flash.flash(HIT_FEEL.screenFlash[params.get('flash') as 'thunder' | 'burst' | 'hurt']);
 if (!Number.isFinite(frozenAt)) spawnFloats();
@@ -85,6 +87,8 @@ if (params.get('fly') === '1') {
   touch?.setFlightActive(true);
   skillBar?.setFlightActive(true);
 }
+
+Object.assign(window, { __lab: { hud, floats, skillBar, touch } });
 
 const frame = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000);

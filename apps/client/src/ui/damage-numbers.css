@@ -43,7 +43,7 @@
   letter-spacing: 0.01em;
 }
 .xm-float-caption {
-  font-family: var(--xm-font-kai);
+  font-family: var(--xm-font-ui);
   font-weight: 700;
 }
 
@@ -63,8 +63,9 @@
   background-clip: text;
   -webkit-text-stroke: 0;
   text-shadow: none;
-  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge)) drop-shadow(0 2px 0 var(--edge))
-    drop-shadow(0 -2px 0 var(--edge)) drop-shadow(0 2px 1px rgba(40, 18, 0, 0.6)) drop-shadow(0 0 8px var(--glow));
+  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge))
+    drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 -2px 0 var(--edge))
+    drop-shadow(0 2px 1px rgba(40, 18, 0, 0.6)) drop-shadow(0 0 8px var(--glow));
 }
 
 .xm-float-thunder,
@@ -85,9 +86,9 @@
   background-clip: text;
   -webkit-text-stroke: 0;
   text-shadow: none;
-  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge)) drop-shadow(0 2px 0 var(--edge))
-    drop-shadow(0 -2px 0 var(--edge)) drop-shadow(0 0 6px var(--glow))
-    drop-shadow(0 0 16px rgba(127, 155, 255, 0.75));
+  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge))
+    drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 -2px 0 var(--edge))
+    drop-shadow(0 0 6px var(--glow)) drop-shadow(0 0 16px rgba(127, 155, 255, 0.75));
 }
 .xm-float-burst .xm-float-caption {
   position: relative;
@@ -123,7 +124,7 @@
 .xm-float-break,
 .xm-float-evade,
 .xm-float-stun {
-  font-family: var(--xm-font-kai);
+  font-family: var(--xm-font-ui);
   font-weight: 700;
 }
 .xm-float-break {
@@ -139,8 +140,9 @@
   background-clip: text;
   -webkit-text-stroke: 0;
   text-shadow: none;
-  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge)) drop-shadow(0 2px 0 var(--edge))
-    drop-shadow(0 -2px 0 var(--edge)) drop-shadow(0 2px 1px rgba(50, 6, 2, 0.5)) drop-shadow(0 0 8px var(--glow));
+  filter: drop-shadow(2px 0 0 var(--edge)) drop-shadow(-2px 0 0 var(--edge))
+    drop-shadow(0 2px 0 var(--edge)) drop-shadow(0 -2px 0 var(--edge))
+    drop-shadow(0 2px 1px rgba(50, 6, 2, 0.5)) drop-shadow(0 0 8px var(--glow));
 }
 .xm-float-evade {
   --fill: #f2fffa;
