@@ -192,13 +192,13 @@ function head(): BufferGeometry[] {
   const parts: BufferGeometry[] = [];
   parts.push(paint(ellipsoid([0.083, 0.108, 0.098], [0, 1.66, 0.012], [0, 0, 0], 18, 14), S.skin));
   parts.push(paint(ellipsoid([0.058, 0.05, 0.068], [0, 1.592, 0.035], [0.2, 0, 0], 12, 8), S.skin));
-  parts.push(paint(ellipsoid([0.091, 0.1, 0.104], [0, 1.69, -0.012], [-0.25, 0, 0], 18, 12), S.hair));
+  parts.push(paint(ellipsoid([0.09, 0.098, 0.106], [0, 1.695, 0.0], [-0.42, 0, 0], 18, 12), S.hair));
   parts.push(paint(ellipsoid([0.04, 0.036, 0.042], [0, 1.795, -0.035], [0, 0, 0], 10, 8), S.hair));
   parts.push(paint(ellipsoid([0.05, 0.026, 0.052], [0, 1.8, -0.035], [0, 0, 0], 12, 6), S.gold));
   parts.push(paint(ellipsoid([0.026, 0.034, 0.01], [0, 1.82, 0.012], [-0.2, 0, 0], 8, 6), S.gold));
   parts.push(paint(limb([0.085, 1.802, -0.035], [-0.085, 1.802, -0.035], 0.007, 0.005, 6), S.jade));
   for (const side of [1, -1]) {
-    parts.push(paint(ellipsoid([0.022, 0.007, 0.006], [side * 0.033, 1.685, 0.103], [0, 0, side * -0.18], 8, 4), S.hair));
+    parts.push(paint(ellipsoid([0.02, 0.0045, 0.005], [side * 0.032, 1.69, 0.104], [0, 0, side * -0.15], 8, 4), S.hair));
   }
   return parts.map((g) => skinRigid(g, B.HEAD));
 }
@@ -253,19 +253,16 @@ function arm(side: 1 | -1): BufferGeometry[] {
   const hand = L ? B.HAND_L : B.HAND_R;
   const parts: BufferGeometry[] = [];
   parts.push(skinBy(paint(limb(sh, el, 0.058, 0.056, 12), S.robe), (p) => [[upper, 1 - smoothstepN(el[1] + 0.06, el[1] - 0.02, p.y)], [fore, smoothstepN(el[1] + 0.06, el[1] - 0.02, p.y)]]));
-  const cuffAt = (p: Vector3) => (wr[1] + 0.06 - p.y) / 0.2;
+  const cuffA: Vec3 = [wr[0] + side * 0.01, wr[1] + 0.01, wr[2] + 0.01];
+  const cuffB: Vec3 = [el[0] + (cuffA[0] - el[0]) * 0.93, el[1] + 0.02 + (cuffA[1] - el[1] - 0.02) * 0.93, el[2] + (cuffA[2] - el[2]) * 0.93];
+  parts.push(skinRigid(paint(limb(cuffB, cuffA, 0.104, 0.108, 16), S.gold), fore));
   const sleeve = joinPlain([
     limb([el[0], el[1] + 0.02, el[2]], [wr[0] + side * 0.01, wr[1] + 0.01, wr[2] + 0.01], 0.06, 0.105, 14),
     ellipsoid([0.075, 0.14, 0.095], [wr[0] + side * 0.012, wr[1] + 0.02, wr[2] - 0.035], [0.12, 0, 0], 14, 10),
   ]);
   parts.push(
     skinBy(
-      paintBy(sleeve, (p) => {
-        const c = cuffAt(p);
-        if (p.y < wr[1] + 0.03 && p.y > wr[1] - 0.005) return S.gold;
-        if (p.y < wr[1] + 0.075 && p.y > wr[1] + 0.03) return S.azure;
-        return c > 0.9 ? S.azure : S.robe;
-      }),
+      paintBy(sleeve, (p) => (p.y < wr[1] + 0.09 && p.y > wr[1] + 0.03 ? S.azure : S.robe)),
       (p) => [[fore, 1 - smoothstepN(wr[1] + 0.02, wr[1] - 0.1, p.y) * 0.5], [hand, smoothstepN(wr[1] + 0.02, wr[1] - 0.1, p.y) * 0.5]],
     ),
   );

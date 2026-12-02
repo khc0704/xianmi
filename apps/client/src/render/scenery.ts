@@ -8,6 +8,7 @@ import { focusPoint } from './context';
 import { createContactShadows } from './contact-shadows';
 import { buildCourtyard, planCourtyard } from './courtyard';
 import { buildProps, planProps } from './flora';
+import { createGrassField } from './grass';
 import { createLights } from './lighting';
 import { createSkyEnvironment } from './sky';
 import { CLOUD_SEA_LEVEL, buildTerrain } from './terrain';
