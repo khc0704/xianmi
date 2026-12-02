@@ -67,7 +67,6 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
 
   const scenePass = pass(scene, camera);
   const sceneMRT = mrt({ output, emissive: vec4(emissive, float(1)) });
-  // Transparent materials write alpha 0 to `emissive`; MaterialBlending makes that a no-op.
   sceneMRT.setBlendMode('emissive', new BlendMode(MaterialBlending));
   scenePass.setMRT(sceneMRT);
   const colorTex = scenePass.getTextureNode('output');
@@ -79,7 +78,8 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
   glow.threshold = knobs.bloomThreshold;
 
   let hdr: Vec3Node = colorTex.rgb;
-  const aoPass = quality.tier === 'high' ? ao(scenePass.getTextureNode('depth'), null, camera) : null;
+  // @types/three marks normalNode required; null makes GTAO reconstruct normals from depth.
+  const aoPass = quality.tier === 'high' ? ao(scenePass.getTextureNode('depth'), null as unknown as Node, camera) : null;
   if (aoPass) {
     aoPass.resolutionScale = 0.5;
     aoPass.radius.value = 0.6;
@@ -116,4 +116,3 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
     },
   };
 }
-

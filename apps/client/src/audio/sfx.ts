@@ -17,7 +17,7 @@ export interface Sfx {
   onEvents(events: readonly CombatEvent[], ctx: SfxContext): void;
   setMuted(muted: boolean): void;
   readonly muted: boolean;
-  /** Quiet wind bed with occasional guqin plucks; starts once audio is unlocked. */
+  /** Wind, birds and distant guqin; starts once audio is unlocked. */
   startAmbience?(): void;
   stopAmbience?(): void;
   debug?(): SfxDebug | undefined;
@@ -29,7 +29,7 @@ export interface SfxDebug {
   stats: Readonly<VoiceStats>;
 }
 
-const LOOKAHEAD = 0.008;
+export const SFX_LOOKAHEAD = 0.008;
 const AMBIENCE_HORIZON = 2;
 const AMBIENCE_POLL_MS = 500;
 const MUTE_FADE = 0.02;
@@ -112,7 +112,7 @@ export function createSfx(): Sfx {
     },
     onEvents(events, ctx) {
       if (!live || muted || !events.length || live.ac.state !== 'running') return;
-      live.engine.onEvents(events, ctx, live.ac.currentTime + LOOKAHEAD);
+      live.engine.onEvents(events, ctx, live.ac.currentTime + SFX_LOOKAHEAD);
     },
     setMuted(m) {
       muted = m;

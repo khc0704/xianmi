@@ -2,7 +2,7 @@ import { createAmbience } from '../ambience';
 import { mulberry32 } from '../dsp';
 import { createSfxEngine } from '../engine';
 import { createMixer, type Bus } from '../mixer';
-import { createSfx, type SfxContext } from '../sfx';
+import { SFX_LOOKAHEAD, createSfx, type SfxContext } from '../sfx';
 import { RULES, startVoice, type VoiceStats } from '../voices';
 import {
   CATALOG,
@@ -72,7 +72,13 @@ const api: AudioLabApi = {
     const ac = offline(last * TICK + 4);
     const engine = createSfxEngine(ac, bus(ac, mode !== 'mixed'), mulberry32(seed), mode !== 'raw');
     const ctx = contextFor(t);
-    for (const { tick, events } of t.ticks) engine.onEvents(events, ctx, LEAD_IN + tick * TICK);
+    for (const { tick, events } of t.ticks) {
+      const at = LEAD_IN + tick * TICK;
+      void ac.suspend(at).then(() => {
+        engine.onEvents(events, ctx, ac.currentTime + SFX_LOOKAHEAD);
+        void ac.resume();
+      });
+    }
     return { buffer: await ac.startRendering(), stats: { ...engine.pool.stats } };
   },
   async renderAmbience(seconds, seed = 1) {

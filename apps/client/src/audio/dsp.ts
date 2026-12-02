@@ -110,7 +110,6 @@ export function brownNoise(ac: BaseAudioContext): AudioBuffer {
   });
 }
 
-/** Sparse random clicks: electric crackle, gravel, embers. */
 export function crackleNoise(ac: BaseAudioContext): AudioBuffer {
   return cachedBuffer(ac, 'crackle', 2, 1, ([d], sr) => {
     const r = mulberry32(3);
@@ -164,7 +163,6 @@ function makeFilter(s: Synth, start: number, f: FilterSpec): BiquadFilterNode {
   return n;
 }
 
-/** Applies the envelope to a new gain node; returns it and the time the layer is silent. */
 function envelope(s: Synth, e: Envelope): { gain: GainNode; start: number; end: number } {
   const start = s.t + (e.at ?? 0);
   const peak = Math.max(e.peak, 1e-4);
@@ -229,7 +227,7 @@ export function noise(s: Synth, l: NoiseLayer): number {
   return env.end;
 }
 
-/** Oscillator (with pitch curve scaled by the voice rate) through an envelope. */
+/** Like `noise`, for an oscillator whose pitch curve is scaled by the voice rate. */
 export function tone(s: Synth, l: ToneLayer): number {
   const env = envelope(s, l);
   const o = s.ac.createOscillator();

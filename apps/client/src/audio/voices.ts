@@ -238,7 +238,6 @@ export interface VoiceOptions {
   reverb?: number;
 }
 
-/** Wires one voice (gain → air lowpass → pan → dry, plus a reverb send) and builds the sound. */
 export function startVoice(
   ac: BaseAudioContext,
   bus: Bus,
@@ -278,9 +277,7 @@ function silence(v: Voice, at: number): void {
   for (const src of v.sources) {
     try {
       src.stop(stopAt);
-    } catch {
-      /* already stopped */
-    }
+    } catch {}
   }
   v.end = Math.min(v.end, stopAt);
 }

@@ -1,28 +1,31 @@
-// 小墨妖 (inkling): a living ink blot (~0.9 m). Owner: technical artist #2. See docs/tech/enemies.md.
-import {
-  Group,
-  LatheGeometry,
-  Matrix4,
-  Mesh,
-  SphereGeometry,
-  Vector2,
-  Vector3,
-  Vector4,
-  type BufferGeometry,
-  type MeshBasicNodeMaterial,
-} from 'three/webgpu';
-import { sin, time, vec2 } from 'three/tsl';
+// 小墨妖 (inkling) — a shadow imp (~0.9 m): dark corrupted hide, crimson eyes / maw / chest core.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
+import { Group, Mesh, Vector3, Vector4, type BufferGeometry, type MeshBasicNodeMaterial, type MeshStandardNodeMaterial } from 'three/webgpu';
+import { float, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';
-import { blend, mergeSkinned, skinBy, skinRigid, weldNormals, type Influences } from './enemy-geometry';
+import {
+  blend,
+  ellipsoid,
+  limb,
+  mergeParts,
+  paint,
+  skinBy,
+  skinRigid,
+  tube,
+  type Surface,
+  type Vec3,
+} from './character-geometry';
 import {
   FX_KEY,
+  GLOW_KEY,
   RUNE_ANGLE_KEY,
   RUNE_SCALE_KEY,
-  createEnemyBodyMaterial,
-  createEnemyFxGeometry,
-  createEnemyFxMaterial,
-  type EnemyFxOptions,
-} from './enemy-material';
+  createCreatureMaterial,
+  createFxGeometry,
+  createFxMaterial,
+  triplanar,
+  type CreatureFxOptions,
+} from './character-material';
 import {
   Rig,
   RuneOrbit,
@@ -39,210 +42,176 @@ import {
   smooth,
   wiggle,
   type BoneDef,
-} from './enemy-rig';
-import { paint, tube } from './geometry';
-import { noiseAt, type InkMaterial } from './materials';
-import { valueNoise2, valueNoise3 } from './random';
+} from './character-rig';
 
 const ROOT = 0;
-const BASE = 1;
-const BELLY = 2;
+const HIPS = 1;
+const CHEST = 2;
 const HEAD = 3;
-const EYES = 4;
-const MOUTH = 5;
-const LEGS = [6, 7, 8, 9, 10, 11] as const;
-const CROWN = 12;
+const JAW = 4;
+const ARM_L = 5;
+const FORE_L = 6;
+const ARM_R = 7;
+const FORE_R = 8;
+const THIGH_L = 9;
+const SHIN_L = 10;
+const THIGH_R = 11;
+const SHIN_R = 12;
+const TAIL1 = 13;
+const TAIL2 = 14;
 
-const LEG_ANGLES = [0.62, -0.62, 1.62, -1.62, 2.55, -2.55];
-const LEG_LENGTH = [0.6, 0.58, 0.66, 0.62, 0.56, 0.6];
-const TRIPOD = [1, -1, -1, 1, 1, -1];
-const LEG_ATTACH_R = 0.24;
+const J = {
+  hips: [0, 0.36, -0.03],
+  chest: [0, 0.47, 0.0],
+  neck: [0, 0.6, 0.1],
+  jaw: [0, 0.665, 0.17],
+  shoulderL: [0.15, 0.585, 0.05],
+  elbowL: [0.25, 0.44, 0.1],
+  wristL: [0.27, 0.25, 0.2],
+  hipL: [0.085, 0.35, -0.04],
+  kneeL: [0.13, 0.22, 0.09],
+  ankleL: [0.13, 0.07, -0.03],
+  toeL: [0.14, 0.02, 0.09],
+  tail1: [0, 0.33, -0.12],
+  tail2: [0, 0.29, -0.3],
+} as const satisfies Record<string, Vec3>;
+
+const mirror = (p: Vec3): Vec3 => [-p[0], p[1], p[2]];
 
 const BONES: BoneDef[] = [
   { parent: -1, at: [0, 0, 0] },
-  { parent: ROOT, at: [0, 0, 0] },
-  { parent: BASE, at: [0, 0.3, 0] },
-  { parent: BELLY, at: [0, 0.56, 0.04] },
-  { parent: HEAD, at: [0, 0.6, 0.36] },
-  { parent: HEAD, at: [0, 0.43, 0.36] },
-  ...LEG_ANGLES.map((a) => ({ parent: BASE, at: [Math.sin(a) * LEG_ATTACH_R, 0.1, Math.cos(a) * LEG_ATTACH_R] as const })),
-  { parent: HEAD, at: [0, 0.74, -0.12] },
+  { parent: ROOT, at: J.hips },
+  { parent: HIPS, at: J.chest },
+  { parent: CHEST, at: J.neck },
+  { parent: HEAD, at: J.jaw },
+  { parent: CHEST, at: J.shoulderL },
+  { parent: ARM_L, at: J.elbowL },
+  { parent: CHEST, at: mirror(J.shoulderL) },
+  { parent: ARM_R, at: mirror(J.elbowL) },
+  { parent: HIPS, at: J.hipL },
+  { parent: THIGH_L, at: J.kneeL },
+  { parent: HIPS, at: mirror(J.hipL) },
+  { parent: THIGH_R, at: mirror(J.kneeL) },
+  { parent: HIPS, at: J.tail1 },
+  { parent: TAIL1, at: J.tail2 },
 ];
 
-const T = { body: 0.24, drip: 0.06, horn: 0.02, leg: 0.1, eye: 1, tooth: 1 } as const;
-
-const PROFILE: readonly (readonly [number, number])[] = [
-  [0.0, 0.0],
-  [0.36, 0.0],
-  [0.52, 0.012],
-  [0.5, 0.035],
-  [0.43, 0.08],
-  [0.395, 0.16],
-  [0.385, 0.28],
-  [0.372, 0.42],
-  [0.342, 0.54],
-  [0.29, 0.65],
-  [0.21, 0.74],
-  [0.11, 0.8],
-  [0.0, 0.822],
-];
-
-function profileR(y: number): number {
-  for (let i = 1; i < PROFILE.length; i++) {
-    const [r1, y1] = PROFILE[i]!;
-    const [r0, y0] = PROFILE[i - 1]!;
-    if (y <= y1) return r0 + ((r1 - r0) * (y - y0)) / Math.max(1e-6, y1 - y0);
-  }
-  return 0;
-}
-
-const hunch = (y: number) => 0.075 * Math.min(1, Math.max(0, (y - 0.3) / 0.5)) ** 1.5;
-const lump = (x: number, y: number, z: number) => (valueNoise3(x * 4.2 + 3.1, y * 4.2, z * 4.2 - 1.3) - 0.5) * 0.07;
-
-/** Point on the body surface at azimuth `a` (0 = front, +X = left) and height y, pushed out by `out`. */
-function surfaceAt(a: number, y: number, out = 0): Vector3 {
-  const r = profileR(y) + out;
-  const x = Math.sin(a) * r;
-  const z = Math.cos(a) * r;
-  const k = 1 + lump(x, y, z) / Math.max(0.05, profileR(y));
-  return new Vector3(x * k, y, z * k + hunch(y));
-}
-
-function bodyWeights(y: number): Influences {
-  return y < 0.34 ? blend(BASE, BELLY, y, 0.08, 0.34) : blend(BELLY, HEAD, y, 0.34, 0.62);
-}
+const S = {
+  hide: { color: '#1c1621', rough: 0.48, aux: 1 },
+  belly: { color: '#2a2030', rough: 0.55, aux: 1 },
+  horn: { color: '#2e2621', rough: 0.5 },
+  bone: { color: '#b9ab96', rough: 0.45 },
+  claw: { color: '#3a302a', rough: 0.4 },
+  eye: { color: '#ff3a24', rough: 0.3, glow: 1 },
+  maw: { color: '#ff3a24', rough: 0.6, glow: 0.7 },
+  core: { color: '#ff5a2a', rough: 0.3, glow: 1 },
+} satisfies Record<string, Surface>;
 
 function bodyGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
+  const torsoW = (p: Vector3) => blend(HIPS, CHEST, p.y, 0.4, 0.53);
 
-  const lathe = new LatheGeometry(
-    PROFILE.map(([r, y]) => new Vector2(r, y)),
-    26,
-  );
-  lathe.rotateY(Math.PI);
-  const pos = lathe.getAttribute('position');
-  const v = new Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const r = Math.hypot(v.x, v.z);
-    if (r < 1e-5) {
-      pos.setXYZ(i, 0, v.y, hunch(v.y));
-      continue;
-    }
-    const a = Math.atan2(v.x, v.z);
-    let k = 1 + lump(v.x, v.y, v.z) / Math.max(0.05, r);
-    if (v.y < 0.05) k *= 1 + (valueNoise2(a * 2.4 + 7, 1.3) - 0.5) * 0.45 * (1 - v.y / 0.05);
-    pos.setXYZ(i, v.x * k, v.y, v.z * k + hunch(v.y));
+  parts.push(skinBy(paint(ellipsoid([0.15, 0.17, 0.13], [0, 0.5, 0.02], [0.4, 0, 0]), S.hide), torsoW));
+  parts.push(skinBy(paint(ellipsoid([0.13, 0.11, 0.12], [0, 0.42, 0.06]), S.belly), torsoW));
+  parts.push(skinRigid(paint(ellipsoid([0.11, 0.08, 0.1], [0, 0.35, -0.04]), S.hide), HIPS));
+  parts.push(skinRigid(paint(ellipsoid([0.045, 0.055, 0.03], [0, 0.53, 0.145], [0.3, 0, 0], 10, 8), S.core), CHEST));
+  for (const [i, z] of [
+    [0, -0.1],
+    [1, -0.06],
+    [2, -0.0],
+  ] as const) {
+    const y = 0.62 - i * 0.07;
+    const spike = limb([0, y, z - 0.06], [0, y + 0.09 - i * 0.015, z - 0.16], 0.03, 0.004, 6);
+    parts.push(skinRigid(paint(spike, S.horn), i === 2 ? HIPS : CHEST));
   }
-  lathe.computeVertexNormals();
-  weldNormals(lathe);
-  lathe.deleteAttribute('uv');
-  parts.push(skinBy(paint(lathe, T.body), (p) => bodyWeights(p.y)));
 
-  const drips: [number, number, number][] = [
-    [0.75, 0.66, 0.05],
-    [1.75, 0.58, 0.045],
-    [2.7, 0.7, 0.05],
-    [3.6, 0.55, 0.04],
-    [4.5, 0.64, 0.05],
-    [5.45, 0.6, 0.042],
-  ];
-  for (const [a, top, r] of drips) {
-    const pts = [top, top * 0.72, top * 0.45, 0.2, 0.07].map((y, i) => surfaceAt(a + Math.sin(i * 1.7 + a) * 0.06, y, 0.002));
-    parts.push(skinBy(tube(pts, r * 0.3, r * 1.1, () => T.drip, () => 0, 7, 10), (p) => bodyWeights(p.y)));
+  const head: BufferGeometry[] = [];
+  head.push(paint(ellipsoid([0.14, 0.12, 0.14], [0, 0.72, 0.15]), S.hide));
+  head.push(paint(ellipsoid([0.12, 0.04, 0.06], [0, 0.765, 0.25], [-0.35, 0, 0]), S.horn));
+  head.push(paint(ellipsoid([0.075, 0.03, 0.04], [0, 0.66, 0.27], [0.1, 0, 0], 12, 6), S.maw));
+  for (const side of [1, -1]) {
+    head.push(paint(ellipsoid([0.04, 0.014, 0.02], [side * 0.06, 0.73, 0.28], [-0.4, side * 0.35, side * 0.45], 10, 6), S.eye));
+    head.push(
+      paint(
+        tube(
+          [
+            [side * 0.08, 0.79, 0.13],
+            [side * 0.15, 0.88, 0.08],
+            [side * 0.2, 0.95, -0.02],
+            [side * 0.21, 0.99, -0.12],
+          ],
+          0.04,
+          0.005,
+          7,
+          9,
+        ),
+        S.horn,
+      ),
+    );
+    head.push(paint(limb([side * 0.12, 0.72, 0.13], [side * 0.26, 0.79, 0.05], 0.035, 0.004, 6), S.hide));
+    head.push(paint(limb([side * 0.04, 0.675, 0.29], [side * 0.035, 0.625, 0.3], 0.012, 0.002, 5), S.bone));
   }
+  for (const g of head) parts.push(skinRigid(g, HEAD));
+  parts.push(skinRigid(paint(ellipsoid([0.1, 0.04, 0.1], [0, 0.625, 0.2], [0.15, 0, 0]), S.hide), JAW));
+  for (const side of [1, -1]) parts.push(skinRigid(paint(limb([side * 0.05, 0.64, 0.27], [side * 0.045, 0.69, 0.285], 0.011, 0.002, 5), S.bone), JAW));
 
   for (const side of [1, -1]) {
-    const base = surfaceAt(side * 0.62, 0.7, -0.04);
-    const horn = tube(
-      [base, new Vector3(side * 0.25, 0.84, 0.15), new Vector3(side * 0.31, 0.92, 0.06), new Vector3(side * 0.33, 0.96, -0.03)],
-      0.075,
-      0.01,
-      () => T.horn,
-      () => 0,
-      7,
-      9,
-    );
-    parts.push(skinRigid(horn, HEAD));
+    const L = side > 0;
+    const sh: Vec3 = L ? J.shoulderL : mirror(J.shoulderL);
+    const el: Vec3 = L ? J.elbowL : mirror(J.elbowL);
+    const wr: Vec3 = L ? J.wristL : mirror(J.wristL);
+    const arm = L ? ARM_L : ARM_R;
+    const fore = L ? FORE_L : FORE_R;
+    parts.push(skinBy(paint(ellipsoid([0.06, 0.06, 0.06], sh), S.hide), () => [[CHEST, 0.5], [arm, 0.5]]));
+    parts.push(skinRigid(paint(limb(sh, el, 0.045, 0.034), S.hide), arm));
+    parts.push(skinBy(paint(ellipsoid([0.036, 0.036, 0.036], el), S.hide), () => [[arm, 0.5], [fore, 0.5]]));
+    parts.push(skinRigid(paint(limb(el, wr, 0.034, 0.026), S.hide), fore));
+    parts.push(skinRigid(paint(ellipsoid([0.04, 0.03, 0.05], [wr[0], wr[1] - 0.01, wr[2] + 0.02]), S.hide), fore));
+    for (const k of [-1, 0, 1]) {
+      const base: Vec3 = [wr[0] + k * 0.022, wr[1] - 0.02, wr[2] + 0.05];
+      const tip: Vec3 = [wr[0] + k * 0.035, wr[1] - 0.09, wr[2] + 0.11];
+      parts.push(skinRigid(paint(tube([base, [base[0], base[1] - 0.025, base[2] + 0.05], tip], 0.011, 0.002, 5, 5), S.claw), fore));
+    }
 
-    const eye = new SphereGeometry(1, 12, 6);
-    eye.deleteAttribute('uv');
-    eye.scale(0.078, 0.028, 0.03);
-    const at = surfaceAt(side * 0.36, 0.6, 0.004);
-    const n = surfaceAt(side * 0.36, 0.6, 0.05).sub(at).normalize().add(new Vector3(0, 0.55, 0)).normalize();
-    const xAxis = new Vector3(0, 1, 0).cross(n).normalize();
-    const yAxis = n.clone().cross(xAxis);
-    const m = new Matrix4().makeBasis(xAxis, yAxis, n).multiply(new Matrix4().makeRotationZ(side * 0.42));
-    m.setPosition(at);
-    eye.applyMatrix4(m);
-    parts.push(skinRigid(paint(eye, T.eye, 0, 1), EYES));
+    const hip: Vec3 = L ? J.hipL : mirror(J.hipL);
+    const knee: Vec3 = L ? J.kneeL : mirror(J.kneeL);
+    const ankle: Vec3 = L ? J.ankleL : mirror(J.ankleL);
+    const toe: Vec3 = L ? J.toeL : mirror(J.toeL);
+    const thigh = L ? THIGH_L : THIGH_R;
+    const shin = L ? SHIN_L : SHIN_R;
+    parts.push(skinRigid(paint(limb(hip, knee, 0.065, 0.042), S.hide), thigh));
+    parts.push(skinBy(paint(ellipsoid([0.042, 0.042, 0.042], knee), S.hide), () => [[thigh, 0.5], [shin, 0.5]]));
+    parts.push(skinRigid(paint(limb(knee, ankle, 0.04, 0.028), S.hide), shin));
+    parts.push(skinRigid(paint(limb(ankle, toe, 0.032, 0.026), S.hide), shin));
+    for (const k of [-1, 1]) {
+      const tip: Vec3 = [toe[0] + k * 0.025, 0.006, toe[2] + 0.06];
+      parts.push(skinRigid(paint(limb([toe[0] + k * 0.015, 0.02, toe[2]], tip, 0.012, 0.002, 5), S.claw), shin));
+    }
   }
 
-  const teeth: BufferGeometry[] = [];
-  for (let i = 0; i < 9; i++) {
-    const upper = i % 2 === 0;
-    const x = -0.13 + (i / 8) * 0.26;
-    const tooth = new SphereGeometry(1, 5, 4);
-    tooth.deleteAttribute('uv');
-    tooth.scale(0.022, 0.05, 0.016);
-    tooth.rotateZ(x * 0.8 * (upper ? 1 : -1));
-    tooth.translate(x, upper ? -0.005 : 0.005, -x * x * 2.2);
-    teeth.push(skinRigid(paint(tooth, T.tooth, 0, 1), MOUTH));
-  }
-  const mouthAt = BONES[MOUTH]!.at;
-  const mouthLocal = mergeSkinned(teeth);
-  mouthLocal.translate(mouthAt[0], mouthAt[1], mouthAt[2] - 0.005);
-  parts.push(mouthLocal);
+  const tail = tube([J.tail1, [0, 0.29, -0.28], [0, 0.36, -0.44], [0, 0.5, -0.5], [0, 0.6, -0.47]], 0.035, 0.012, 7, 14);
+  parts.push(
+    skinBy(paint(tail, S.hide), (p) =>
+      -p.z < 0.2 ? blend(HIPS, TAIL1, -p.z, 0.1, 0.2) : blend(TAIL1, TAIL2, -p.z, 0.27, 0.38),
+    ),
+  );
+  parts.push(skinRigid(paint(limb([0, 0.58, -0.47], [0, 0.68, -0.44], 0.04, 0.004, 6), S.horn), TAIL2));
 
-  LEG_ANGLES.forEach((a, i) => {
-    const len = LEG_LENGTH[i]!;
-    const dir = new Vector3(Math.sin(a), 0, Math.cos(a));
-    const side = new Vector3(dir.z, 0, -dir.x).multiplyScalar(0.05 * (i % 2 ? -1 : 1));
-    const pts = [
-      dir.clone().multiplyScalar(0.22).setY(0.13),
-      dir.clone().multiplyScalar(0.4).add(side).setY(0.07),
-      dir.clone().multiplyScalar(len * 0.82).sub(side).setY(0.03),
-      dir.clone().multiplyScalar(len).setY(0.018),
-    ];
-    const leg = tube(pts, 0.1, 0.012, () => T.leg, () => 0, 8, 9);
-    const pos = leg.getAttribute('position');
-    for (let k = 0; k < pos.count; k++) pos.setY(k, 0.02 + (pos.getY(k) - 0.02) * 0.55);
-    leg.computeVertexNormals();
-    parts.push(skinBy(leg, (p) => blend(BASE, LEGS[i]!, Math.hypot(p.x, p.z), 0.28, 0.42)));
-  });
-
-  const crown: [number, number, number, number][] = [
-    [0, 0.13, -0.2, 0.05],
-    [0.12, 0.09, -0.14, 0.035],
-    [-0.13, 0.1, -0.15, 0.04],
-    [0.05, 0.06, -0.3, 0.03],
-  ];
-  for (const [x, h, back, r] of crown) {
-    const from = surfaceAt(Math.PI + x * 2.2, 0.72, -0.03);
-    const tip = new Vector3(from.x * 1.3, from.y + h, from.z + back * 0.6);
-    const mid = from.clone().lerp(tip, 0.5).add(new Vector3(0, 0.02, 0.02));
-    const spike = tube([from, mid, tip], r, r * 0.15, () => T.drip, () => 0, 6, 6);
-    const drop = new SphereGeometry(r * 0.7, 7, 5);
-    drop.deleteAttribute('uv');
-    drop.translate(tip.x * 1.08, tip.y + r * 1.3, tip.z + back * 0.2);
-    parts.push(skinRigid(spike, CROWN), skinRigid(paint(drop, T.drip), CROWN));
-  }
-
-  return mergeSkinned(parts);
+  return mergeParts(parts);
 }
 
-const FX: EnemyFxOptions = {
-  name: 'enemy-inkling-fx',
-  shadowRadius: 0.95,
-  pool: true,
-  runeOrbit: 0.44,
+const FX: CreatureFxOptions = {
+  name: 'creature-inkling-fx',
+  shadowRadius: 0.6,
+  shadowAlpha: 0.55,
+  runeOrbit: 0.42,
   runeHeight: 1.12,
-  runeSize: 0.16,
+  runeSize: 0.14,
 };
 
 interface Assets {
   body: BufferGeometry;
-  bodyMat: InkMaterial;
+  bodyMat: MeshStandardNodeMaterial;
   fx: BufferGeometry;
   fxMat: MeshBasicNodeMaterial;
 }
@@ -251,23 +220,31 @@ let assets: Assets | null = null;
 
 function getAssets(): Assets {
   if (assets) return assets;
-  const bodyMat = createEnemyBodyMaterial({
-    name: 'enemy-inkling',
-    shade: 0.24,
-    rim: 0.3,
-    outline: 1.5,
-    pigment: 'indigo',
-    softness: 0.12,
-    height: 0.85,
-    gloss: 0.5,
-    dissolveScale: 1.6,
-    surface: (p, seed) => {
-      const flow = noiseAt(vec2(p.x.add(p.z.mul(0.6)).add(seed.mul(5)), p.y.mul(0.7).add(time.mul(0.06))).mul(1.4), 'g');
-      const pulse = sin(time.mul(1.7).add(seed.mul(20)).add(p.y.mul(6))).mul(0.02);
-      return flow.sub(0.5).mul(0.16).add(pulse);
+  const bodyMat = createCreatureMaterial({
+    name: 'creature-inkling',
+    glowColor: '#ff2a14',
+    glowGain: 5,
+    rimColor: '#ff2d55',
+    rimGain: 0.35,
+    rimPower: 3,
+    emberColor: '#ff4a1a',
+    height: 0.95,
+    dissolveScale: 1.3,
+    surface: (i, b) => {
+      const t = triplanar(i.p, i.n, 2.2, i.seed.mul(3));
+      const skin = i.surf.w;
+      const veins = smoothstep(0.07, 0.0, t.a).mul(smoothstep(0.35, 0.7, t.r)).mul(skin);
+      const pulse = sin(time.mul(3.1).add(i.seed.mul(17)).add(i.p.y.mul(9))).mul(0.35).add(0.65);
+      const mottle = mix(float(0.75), float(1.25), t.g);
+      return {
+        ...b,
+        albedo: b.albedo.mul(mix(float(1), mottle, skin)),
+        roughness: b.roughness.add(t.b.sub(0.5).mul(0.2)),
+        emissive: b.emissive.add(vec3(1, 0.12, 0.06).mul(veins.mul(pulse).mul(0.9))),
+      };
     },
   });
-  assets = { body: bodyGeometry(), bodyMat, fx: createEnemyFxGeometry(FX), fxMat: createEnemyFxMaterial(FX) };
+  assets = { body: bodyGeometry(), bodyMat, fx: createFxGeometry(FX), fxMat: createFxMaterial(FX) };
   return assets;
 }
 
@@ -282,7 +259,7 @@ export function disposeInklingAssets(): void {
 
 const GROUND_SPEED = 6;
 const WALK_SPEED = 3.7;
-const STRIDE = 0.5;
+const STRIDE = 0.55;
 const FALLBACK = { windup: 0.4, active: 0.17, recovery: 0.6 };
 const DEATH_TIME = 1.0;
 
@@ -291,10 +268,12 @@ export function createInkling(): CharacterVisual {
   const seed = instanceSeed();
   const root = new Group();
   root.name = 'inkling';
-  const rig = new Rig(a.body, a.bodyMat, BONES, new Sphere(new Vector3(0, 0.45, 0.1), 1.25));
-  rig.mesh.scale.setScalar(0.92 + seed * 0.16);
+  const rig = new Rig(a.body, a.bodyMat, BONES, new Sphere(new Vector3(0, 0.45, 0.05), 1.1));
+  rig.mesh.scale.setScalar(0.94 + seed * 0.12);
   const fxData = new Vector4(0, 0, 0, seed);
+  const glowData = new Vector4(1, 1, 0, 0);
   rig.mesh.userData[FX_KEY] = fxData;
+  rig.mesh.userData[GLOW_KEY] = glowData;
   root.add(rig.mesh);
 
   const runes = new RuneOrbit(seed * Math.PI * 2, 2.4);
@@ -307,11 +286,23 @@ export function createInkling(): CharacterVisual {
   const anim = newAnim();
   const prog = newProgress();
   let clock = seed * 10;
-  let hop = seed * Math.PI;
+  let step = seed * Math.PI;
   let gait = 0;
-  let blinkAt = 1 + seed * 3;
   let jitterSlot = -1;
   const jit = [0, 0, 0, 0];
+
+  const arms = (lx: number, lz: number, fx_: number, rx = lx, rz = lz, frx = fx_) => {
+    rig.rot(ARM_L, lx, 0, lz);
+    rig.rot(ARM_R, rx, 0, -rz);
+    rig.rot(FORE_L, fx_);
+    rig.rot(FORE_R, frx);
+  };
+  const legs = (l: number, r: number, bend = 0) => {
+    rig.rot(THIGH_L, l - bend);
+    rig.rot(SHIN_L, -l * 0.6 + bend * 1.6);
+    rig.rot(THIGH_R, r - bend);
+    rig.rot(SHIN_R, -r * 0.6 + bend * 1.6);
+  };
 
   const update = (dt: number, state: CharacterAnimState) => {
     const s = readAnim(state, anim);
@@ -322,142 +313,138 @@ export function createInkling(): CharacterVisual {
     const free = s.action === 'idle' || s.action === 'move';
     const v = s.speed01 * GROUND_SPEED;
     gait = damp(gait, free ? Math.min(1.25, v / WALK_SPEED) : 0, 10, dt);
-    hop += dt * Math.PI * (1.2 + (v / STRIDE) * (free ? 1 : 0.2));
+    step += dt * Math.PI * (1.3 + (v / STRIDE) * (free ? 1 : 0.2));
 
-    const breathe = Math.sin(clock * 2.2 + seed * 6);
-    rig.scale(BASE, 1 - breathe * 0.02, 1 + breathe * 0.035, 1 - breathe * 0.02);
-    rig.rot(BELLY, 0, 0, Math.sin(clock * 1.3 + seed * 4) * 0.05);
-    rig.rot(HEAD, wiggle(clock * 0.6, seed) * 0.08, wiggle(clock * 0.45, seed + 1) * 0.3 * (1 - gait));
+    const breathe = Math.sin(clock * 2.6 + seed * 6);
+    rig.scale(CHEST, 1 + breathe * 0.025, 1 + breathe * 0.03, 1 + breathe * 0.025);
+    rig.rot(HEAD, wiggle(clock * 0.7, seed) * 0.12, wiggle(clock * 0.5, seed + 1) * 0.35 * (1 - gait), wiggle(clock * 0.4, seed + 2) * 0.12);
+    rig.rot(JAW, Math.max(0, wiggle(clock * 0.9, seed + 3)) * 0.18);
+    rig.rot(TAIL1, 0.1, Math.sin(clock * 2.1 + seed) * 0.35);
+    rig.rot(TAIL2, 0.15, Math.sin(clock * 2.1 + seed - 0.9) * 0.45);
+    arms(0.05 + breathe * 0.03, 0.12, -0.25);
+    legs(0, 0, 0.12);
 
     if (gait > 0.01) {
-      const h = Math.abs(Math.sin(hop));
-      const stretch = 1 + (h - 0.4) * 0.3 * gait;
-      rig.move(BASE, 0, h * 0.1 * gait, 0);
-      rig.scale(BASE, 1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
-      rig.rot(BASE, 0.2 * gait);
-      rig.rot(HEAD, -Math.cos(hop * 2) * 0.12 * gait);
-      rig.rot(BELLY, 0, Math.sin(hop) * 0.1 * gait);
-      LEGS.forEach((leg, i) => {
-        const swing = Math.sin(hop) * TRIPOD[i]!;
-        legPose(leg, i, swing * 0.5 * gait, Math.max(0, swing) * 0.45 * gait);
-      });
-      rig.rot(CROWN, -0.25 * gait + Math.cos(hop * 2) * 0.12 * gait);
+      const sw = Math.sin(step);
+      const bounce = Math.abs(Math.cos(step));
+      rig.move(HIPS, 0, bounce * 0.05 * gait - 0.03 * gait, 0);
+      rig.scale(CHEST, 1, 1 + (bounce - 0.5) * 0.12 * gait, 1);
+      rig.rot(HIPS, 0.25 * gait, sw * 0.12 * gait);
+      rig.rot(CHEST, 0.2 * gait, -sw * 0.18 * gait);
+      rig.rot(HEAD, -0.35 * gait);
+      legs(sw * 0.75 * gait, -sw * 0.75 * gait, 0.15 * gait);
+      arms(-sw * 0.8 * gait - 0.3 * gait, 0.15, -0.4 * gait, sw * 0.8 * gait - 0.3 * gait);
+      rig.rot(TAIL1, -0.4 * gait, 0);
+      rig.rot(TAIL2, -0.3 * gait + Math.sin(step * 2) * 0.15 * gait);
     }
 
-    blinkAt -= dt;
-    if (blinkAt < -0.13) blinkAt = 2 + ((seed * 7.31 + clock * 0.37) % 1) * 3;
-    const blink = blinkAt < 0 ? 0.12 : 1;
-
     let rate = 12;
-    let eyes = blink;
-    let mouth = 0.001;
+    let glow = 1 + Math.max(0, wiggle(clock * 0.8, seed + 5)) * 0.25;
     let dissolve = 0;
-    let shadow = 0.85;
+    let shadow = 1;
 
     if (s.action === 'cast') {
       skillProgress(s.skillId, s.skillPhase, t, FALLBACK, prog);
       if (prog.phase === 'windup') {
-        const k = easeOut(prog.t * 1.4);
-        rig.scale(BASE, 1 + 0.2 * k, 1 - 0.3 * k, 1 + 0.12 * k);
-        rig.move(BASE, 0, 0, -0.1 * k);
-        rig.rot(BELLY, -0.25 * k);
+        const k = easeOut(prog.t * 1.3);
+        rig.move(HIPS, 0, -0.08 * k, -0.06 * k);
+        rig.rot(CHEST, -0.35 * k);
         rig.rot(HEAD, -0.3 * k);
-        LEGS.forEach((leg, i) => legPose(leg, i, 0, 0.2 * k, 0.25 * k));
-        const tremble = prog.t * 0.022;
-        rig.shakeMove(BASE, Math.sin(clock * 71) * tremble, 0, Math.sin(clock * 53) * tremble);
-        eyes = 1.35;
-        mouth = 0.35 * k;
+        rig.rot(JAW, 0.65 * k);
+        arms(-1.5 * k, 0.6 * k, -0.9 * k);
+        legs(0.15 * k, 0.15 * k, 0.45 * k);
+        rig.rot(TAIL1, -0.5 * k);
+        const tremble = prog.t * 0.012;
+        rig.shakeMove(HIPS, Math.sin(clock * 71) * tremble, 0, Math.sin(clock * 53) * tremble);
+        glow = 1 + 2.2 * prog.t;
         rate = 16;
       } else if (prog.phase === 'active') {
-        const k = smooth(prog.t * 2);
-        rig.scale(BASE, 0.84, 0.86 + 0.06 * k, 1.5);
-        rig.move(BASE, 0, 0.1, 0.18 + 0.12 * k);
-        rig.rot(BASE, 0.22);
-        rig.rot(BELLY, 0.42);
-        rig.rot(HEAD, 0.25);
-        LEGS.forEach((leg, i) => legPose(leg, i, i < 2 ? -0.45 : i < 4 ? 0 : 0.5, i < 2 ? 0.35 : 0.1));
-        rig.rot(CROWN, -0.45);
-        eyes = 1.4;
-        mouth = 1.2;
+        const k = smooth(prog.t * 1.5);
+        rig.move(HIPS, 0, 0.08, 0.18 + 0.12 * k);
+        rig.rot(HIPS, 0.35);
+        rig.rot(CHEST, 0.45);
+        rig.rot(HEAD, 0.15);
+        rig.rot(JAW, 0.7 * (1 - k));
+        arms(-1.55, 0.25, -0.15);
+        legs(-0.75, -0.6, 0);
+        rig.rot(TAIL1, -0.6);
+        glow = 3.2;
         rate = 40;
       } else {
         const k = 1 - easeOut(prog.t);
-        const wob = Math.sin(prog.elapsed * 20) * Math.exp(-prog.elapsed * 6);
-        rig.scale(BASE, 1 - 0.08 * wob, 1 + 0.12 * wob, 1 + 0.2 * k);
-        rig.move(BASE, 0, 0, 0.12 * k);
-        rig.rot(BELLY, 0.25 * k);
-        eyes = 1.1;
-        mouth = 0.6 * k;
+        const wob = Math.sin(prog.elapsed * 18) * Math.exp(-prog.elapsed * 6);
+        rig.move(HIPS, 0, -0.04 * k - 0.02 * wob, 0.1 * k);
+        rig.rot(CHEST, 0.3 * k + 0.08 * wob);
+        arms(-0.6 * k, 0.2, -0.3 * k);
+        legs(0.2 * k, 0.1 * k, 0.35 * k);
+        glow = 1 + 1.2 * k;
         rate = 9;
       }
     } else if (s.action === 'hitstun') {
       const r = t < 0.035 ? t / 0.035 : Math.exp(-(t - 0.035) * 7);
-      const wob = Math.sin(t * 34) * Math.exp(-t * 9);
-      rig.move(BASE, 0, 0, -0.14 * r);
-      rig.rot(BASE, -0.38 * r);
-      rig.scale(BASE, 1 + 0.18 * r + 0.06 * wob, 1 - 0.24 * r - 0.08 * wob, 1 + 0.1 * r);
-      rig.rot(HEAD, -0.35 * r);
-      LEGS.forEach((leg, i) => legPose(leg, i, 0, 0.5 * r, 0.3 * r));
-      eyes = 1 - 0.75 * r;
+      rig.move(HIPS, 0, -0.03 * r, -0.1 * r);
+      rig.rot(HIPS, -0.25 * r);
+      rig.rot(CHEST, -0.45 * r);
+      rig.rot(HEAD, -0.5 * r, 0, 0.2 * r);
+      rig.rot(JAW, 0.5 * r);
+      arms(-0.9 * r, 0.9 * r, -0.5 * r, -0.5 * r, 1.1 * r, -0.8 * r);
+      legs(-0.2 * r, 0.25 * r, 0.2 * r);
+      glow = 1 + 0.8 * r;
       rate = 45;
     } else if (s.action === 'stunned') {
-      const slot = Math.floor(clock * 24);
+      const slot = Math.floor(clock * 26);
       if (slot !== jitterSlot) {
         jitterSlot = slot;
-        for (let i = 0; i < 4; i++) jit[i] = Math.sin(slot * (12.9898 + i * 7.1) + seed * 78.2) * 43758.5453 % 1;
+        for (let i = 0; i < 4; i++) jit[i] = (Math.sin(slot * (12.9898 + i * 7.1) + seed * 78.2) * 43758.5453) % 1;
       }
-      rig.scale(BASE, 1.08, 0.86, 1.08);
-      rig.rot(HEAD, 0.32);
-      rig.rot(BELLY, 0.1, 0, Math.sin(clock * 1.9) * 0.08);
-      rig.shakeMove(BASE, jit[0]! * 0.035, Math.abs(jit[1]!) * 0.02, jit[2]! * 0.035);
-      rig.shakeRot(HEAD, jit[3]! * 0.12, jit[1]! * 0.2, jit[2]! * 0.12);
-      LEGS.forEach((leg, i) => rig.shakeRot(leg, jit[(i + 1) % 4]! * 0.25, 0, jit[i]! * 0.25));
-      eyes = 0.35;
-      mouth = 0.25;
+      rig.move(HIPS, 0, -0.04, 0);
+      rig.rot(CHEST, 0.25);
+      rig.rot(HEAD, 0.45, 0, Math.sin(clock * 2) * 0.2);
+      rig.rot(JAW, 0.35);
+      arms(-0.35, 0.75, -0.2);
+      legs(0, 0, 0.3);
+      rig.shakeMove(HIPS, jit[0]! * 0.02, Math.abs(jit[1]!) * 0.012, jit[2]! * 0.02);
+      rig.shakeRot(CHEST, jit[3]! * 0.12, jit[1]! * 0.15, jit[2]! * 0.1);
+      rig.shakeRot(ARM_L, jit[1]! * 0.3, 0, jit[0]! * 0.3);
+      rig.shakeRot(ARM_R, jit[2]! * 0.3, 0, jit[3]! * 0.3);
+      rig.shakeRot(HEAD, jit[0]! * 0.15, jit[3]! * 0.2, 0);
+      glow = 0.4 + Math.abs(jit[0]!) * 1.6;
       rate = 14;
     } else if (s.action === 'knockdown') {
-      const k = easeOut(t / 0.25);
-      rig.scale(BASE, 1 + 0.38 * k, 1 - 0.58 * k, 1 + 0.38 * k);
-      rig.rot(BASE, -0.25 * k);
-      LEGS.forEach((leg, i) => legPose(leg, i, 0, -0.2 * k, 0.4 * k));
-      eyes = 0.25;
+      const k = easeOut(t / 0.3);
+      rig.move(HIPS, 0, -0.24 * k, -0.1 * k);
+      rig.rot(HIPS, -1.35 * k);
+      rig.rot(HEAD, 0.4 * k);
+      arms(-1.6 * k, 0.9 * k, -0.3);
+      legs(-0.6 * k, -1.0 * k, 0.3 * k);
+      glow = 0.6;
       rate = 20;
     } else if (s.action === 'dodge') {
-      rig.scale(BASE, 1.1, 0.8, 1.1);
-      rig.rot(BASE, -0.2);
+      rig.move(HIPS, 0, -0.05, 0);
+      rig.rot(CHEST, -0.2);
       rate = 25;
     } else if (s.action === 'dead') {
-      const r = t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) * 10);
-      const m = easeOut(t / (DEATH_TIME * 0.9));
-      rig.rot(BASE, -0.3 * r);
-      rig.move(BASE, 0, -0.14 * easeIn(t / DEATH_TIME), 0);
-      rig.scale(BASE, 1 + 0.32 * m, Math.max(0.3, 1 - 0.62 * m), 1 + 0.32 * m);
-      rig.rot(HEAD, 0.4 * m);
-      rig.rot(CROWN, 0.5 * m);
-      LEGS.forEach((leg, i) => legPose(leg, i, 0, -0.15 * m, 0.4 * m));
-      eyes = Math.max(0.02, 1 - t * 5);
-      dissolve = clamp01((t - 0.12) / (DEATH_TIME * 0.85));
-      shadow = 0.88 * (1 - smooth((t - 0.2) / DEATH_TIME));
+      const r = t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) * 9);
+      const fall = easeIn(t / 0.45);
+      rig.move(HIPS, 0, -0.26 * fall - 0.05 * easeIn(t / DEATH_TIME), 0.06 * fall);
+      rig.rot(HIPS, 0.5 * fall - 0.3 * r);
+      rig.rot(CHEST, 0.6 * fall - 0.4 * r);
+      rig.rot(HEAD, 0.5 * fall - 0.4 * r);
+      rig.rot(JAW, 0.6 * r + 0.3 * fall);
+      arms(-0.4 * fall, 0.9 * r + 0.3, -0.2);
+      legs(0.9 * fall, 0.7 * fall, 0.5 * fall);
+      glow = Math.max(0, 2.5 * r + (1 - t * 2));
+      dissolve = clamp01((t - 0.15) / (DEATH_TIME * 0.85));
+      shadow = 1 - smooth((t - 0.2) / DEATH_TIME);
       rate = 30;
     }
 
-    rig.scale(EYES, 1, eyes, 1);
-    rig.scale(MOUTH, mouth > 0.01 ? 1 : 0.001, mouth, mouth > 0.01 ? 1 : 0.001);
-    rig.move(MOUTH, 0, 0, 0.03 * Math.min(1, mouth));
     rig.apply(dt, rate);
-    fx.scale.setScalar(1 + (s.action === 'dead' ? 0.35 * smooth(t / DEATH_TIME) : 0));
-
     fxData.set(s.hitFlash, dissolve, 0, seed);
+    glowData.set(glow, 1, 0, 0);
     runes.scales.w = shadow;
     runes.update(dt, s.action === 'dead' ? 0 : s.thunderMarks);
   };
-
-  function legPose(leg: number, i: number, sweep: number, lift: number, splay = 0): void {
-    const ang = LEG_ANGLES[i]!;
-    const sx = Math.sin(ang);
-    const sz = Math.cos(ang);
-    rig.rot(leg, -lift * sz + splay * sz * 0.3, sweep, lift * sx - splay * sx * 0.3);
-  }
 
   update(0, { speed01: 0, flying: false });
 

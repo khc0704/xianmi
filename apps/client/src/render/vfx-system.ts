@@ -4,6 +4,7 @@ import {
   MOVEMENT,
   getSkill,
   type CombatEvent,
+  type ElementKind,
   type EntityId,
   type EntityKind,
   type SkillDef,
@@ -12,9 +13,10 @@ import type { QualitySettings } from '../platform/quality';
 import { rng } from './random';
 import { createCameraBasis, createClock, type InstancePool, type VfxClock } from './vfx-pool';
 import { DecalKind, DecalLayer, createDecalMaterial } from './vfx-ground';
-import { Recipes, WEIGHT_INDEX, elementPigment, pigment } from './vfx-recipes';
-import { SpriteLayer, createInkSpriteMaterial, createLightSpriteMaterial } from './vfx-sprites';
-import { StrokeLayer, StrokeStyle, createStrokeMaterial } from './vfx-strokes';
+import { Recipes, WEIGHT_INDEX } from './vfx-recipes';
+import { SpriteLayer, createGlowSpriteMaterial, createMatterSpriteMaterial } from './vfx-sprites';
+import { StrokeLayer, createStrokeMaterial } from './vfx-strokes';
+import { ELEMENT_LIGHT, GHOST_LIGHT, MIASMA_LIGHT, type ElementLight } from './vfx-style';
 import { TelegraphLayer, createTelegraphMaterial } from './vfx-telegraph';
 
 export interface VfxContextLike {
@@ -79,8 +81,8 @@ const ATTACH_SLOTS = 96;
 
 export class VfxSystem {
   readonly clock: VfxClock = createClock();
-  private readonly ink: SpriteLayer;
-  private readonly light: SpriteLayer;
+  private readonly matter: SpriteLayer;
+  private readonly glow: SpriteLayer;
   private readonly strokes: StrokeLayer;
   private readonly decals: DecalLayer;
   private readonly telegraphs: TelegraphLayer;
@@ -100,24 +102,24 @@ export class VfxSystem {
   ) {
     const budget = Math.max(120, Math.round(quality.particleBudget * VFX_BUDGET_SHARE));
     const density = Math.min(1.6, Math.max(0.3, budget / MEDIUM_VFX_BUDGET));
-    this.ink = new SpriteLayer(Math.max(48, Math.round(budget * 0.45)));
-    this.light = new SpriteLayer(Math.max(32, Math.round(budget * 0.2)));
-    this.strokes = new StrokeLayer(Math.max(48, Math.round(budget * 0.35)));
+    this.matter = new SpriteLayer(Math.max(32, Math.round(budget * 0.25)));
+    this.glow = new SpriteLayer(Math.max(48, Math.round(budget * 0.45)));
+    this.strokes = new StrokeLayer(Math.max(48, Math.round(budget * 0.3)));
     this.decals = new DecalLayer(quality.tier === 'high' ? 96 : quality.tier === 'medium' ? 48 : 24);
     this.telegraphs = new TelegraphLayer(32);
-    this.capacity = this.ink.pool.capacity + this.light.pool.capacity + this.strokes.pool.capacity;
+    this.capacity = this.matter.pool.capacity + this.glow.pool.capacity + this.strokes.pool.capacity;
 
     const cam = createCameraBasis();
     scene.add(this.decals.pool.attach(createDecalMaterial(this.decals, this.clock), 'vfx-ground', 20));
     scene.add(this.telegraphs.pool.attach(createTelegraphMaterial(this.telegraphs, this.clock), 'vfx-telegraph', 21));
-    scene.add(this.ink.pool.attach(createInkSpriteMaterial(this.ink, this.clock, cam), 'vfx-ink', 30));
+    scene.add(this.matter.pool.attach(createMatterSpriteMaterial(this.matter, this.clock, cam), 'vfx-matter', 30));
     scene.add(this.strokes.pool.attach(createStrokeMaterial(this.strokes, this.clock), 'vfx-strokes', 31));
-    scene.add(this.light.pool.attach(createLightSpriteMaterial(this.light, this.clock, cam), 'vfx-light', 32));
-    this.pools = [this.decals.pool, this.telegraphs.pool, this.ink.pool, this.strokes.pool, this.light.pool];
+    scene.add(this.glow.pool.attach(createGlowSpriteMaterial(this.glow, this.clock, cam), 'vfx-glow', 32));
+    this.pools = [this.decals.pool, this.telegraphs.pool, this.matter.pool, this.strokes.pool, this.glow.pool];
 
     this.rand = rng(0x51a4e7);
     this.fx = new Recipes(
-      { ink: this.ink, light: this.light, strokes: this.strokes, decals: this.decals },
+      { matter: this.matter, glow: this.glow, strokes: this.strokes, decals: this.decals },
       this.clock,
       this.rand,
       density,
@@ -151,7 +153,7 @@ export class VfxSystem {
       });
     }
     for (let i = 0; i < ATTACH_SLOTS; i++) {
-      this.attachments.push({ active: false, layer: this.ink, slot: 0, birth: 0, entity: '', dy: 0 });
+      this.attachments.push({ active: false, layer: this.glow, slot: 0, birth: 0, entity: '', dy: 0 });
     }
   }
 
@@ -230,7 +232,7 @@ export class VfxSystem {
   stats(): VfxStats {
     const now = this.clock.now;
     return {
-      sprites: this.ink.pool.live + this.light.pool.live,
+      sprites: this.matter.pool.live + this.glow.pool.live,
       strokes: this.strokes.pool.live,
       decals: this.decals.pool.live,
       telegraphs: this.telegraphs.activeCount(now),
@@ -311,11 +313,17 @@ export class VfxSystem {
     a.dy = dy;
   }
 
+  private attackLight(attacker: EntityId, element: ElementKind): ElementLight {
+    if (element === 'none' && this.kindOf(attacker) !== 'cultivator') return MIASMA_LIGHT;
+    return ELEMENT_LIGHT[element];
+  }
+
   private onSpawn(x: number, z: number, kind: EntityKind): void {
     const r = this.radius(kind);
-    this.fx.decal(DecalKind.Pool, x, z, r * 2 + 0.5, this.rand() * 6.28, 0, 1.7, 0.04, 0.92, null, 0.35);
-    this.fx.wisps(x, z, r * 2, kind === 'stoneGolem' ? 8 : 5);
-    this.fx.droplets(x, 0.1, z, kind === 'stoneGolem' ? 9 : 6, 1, 0, 6.28, 1.2, 4.2, 0.04, 0.05);
+    const big = kind === 'stoneGolem';
+    this.fx.decal(DecalKind.Portal, x, z, r * 2.2 + 0.6, this.rand() * 6.28, 0, 1.9, MIASMA_LIGHT, 1.1, 0.95, 0.4);
+    this.fx.miasmaWisps(x, z, r * 2, big ? 9 : 6);
+    this.fx.converge(x, 0.4, z, r * 2.5 + 1, big ? 10 : 6, 0.45, MIASMA_LIGHT);
   }
 
   private onSkillStart(
@@ -336,14 +344,16 @@ export class VfxSystem {
     }
     if (skillId === 'thunder.heavenCall') {
       const windup = (skill?.activeFromTick ?? 9) * TICK;
+      const hb = skill?.hitboxes[0];
+      const radius = hb && hb.shape.kind === 'circle' ? hb.shape.radius : 5;
       const p = ctx.positionOf(caster);
-      this.fx.heavenCharge(x, (p?.y ?? 0) + this.height(caster) * 0.6, z, windup);
+      this.fx.heavenCharge(x, (p?.y ?? 0) + this.height(caster) * 0.6, z, windup, radius);
       this.schedule(Strike.Heaven, windup, caster, skill, x, z, facing);
       return;
     }
     if (skill?.actionState === 'dodge') {
       const p = ctx.positionOf(caster);
-      this.fx.afterimage(x, p?.y ?? 0, z, this.height(caster), 0.72, 0.32, 0.32);
+      this.fx.ghost(x, p?.y ?? 0, z, this.height(caster), GHOST_LIGHT, 0.45, 0.32);
       return;
     }
     const hb = skill?.hitboxes[0];
@@ -379,10 +389,11 @@ export class VfxSystem {
     t.dirX = dirX;
     t.dirZ = dirZ;
     const y = ctx.positionOf(caster)?.y ?? 0;
-    const gold = pigment('gamboge');
-    this.fx.decal(DecalKind.Burst, x - dirX * 0.3, z - dirZ * 0.3, 1.0, Math.atan2(dirX, dirZ), 0, 0.8, 0.12, 0.7, gold, 0.7, from);
-    this.fx.droplets(x, y + 0.2, z, 5, -dirX, -dirZ, 1.2, 4, 2.2, 0.05, from);
-    this.fx.sparks(x, y + 0.5, z, Math.atan2(-dirZ, -dirX), 1.6, 5, 0.8, from);
+    const thunder = ELEMENT_LIGHT.thunder;
+    const back = Math.atan2(-dirZ, -dirX);
+    this.fx.decal(DecalKind.Burst, x - dirX * 0.3, z - dirZ * 0.3, 1.1, this.rand() * 6.28, 0, 0.9, thunder, 1.1, 0.8, 0, from);
+    this.fx.flash(x, y + 0.9, z, 0.8, 1.8, 0.12, thunder, 1.6, from);
+    this.fx.sparks(x, y + 0.4, z, back, 1.6, 7, 0.8, from, thunder);
   }
 
   private stepTrail(t: Trail, now: number, ctx: VfxContextLike): void {
@@ -402,11 +413,12 @@ export class VfxSystem {
     const dx = p.x - t.lastX;
     const dz = p.z - t.lastZ;
     const dist = Math.hypot(dx, dz);
+    const thunder = ELEMENT_LIGHT.thunder;
     if (dist >= 0.3) {
       this.fx.dashStroke(t.lastX, t.lastZ, p.x, p.z, p.y + 0.95, t.sinceFigure === 0);
       t.sinceFigure += dist;
       if (t.sinceFigure >= 1.25) {
-        this.fx.afterimage(t.lastX, t.lastY, t.lastZ, this.height(t.caster), 0.32, 0.55, 0.45);
+        this.fx.ghost(t.lastX, t.lastY, t.lastZ, this.height(t.caster), thunder, 0.7, 0.42);
         t.sinceFigure = 0.001;
       }
       t.dirX = dx / dist;
@@ -418,8 +430,9 @@ export class VfxSystem {
     if (now >= t.end) {
       t.active = false;
       const h = Math.atan2(t.dirZ, t.dirX);
-      this.fx.sparks(p.x, p.y + 0.9, p.z, h, 1.8, 7, 1, 0);
-      this.fx.droplets(p.x, p.y + 0.8, p.z, 5, t.dirX, t.dirZ, 1.4, 4.5, 2, 0.05, 0);
+      this.fx.sparks(p.x, p.y + 0.9, p.z, h, 1.8, 9, 1, 0, thunder);
+      this.fx.flash(p.x, p.y + 0.9, p.z, 0.7, 1.6, 0.1, thunder, 1.5);
+      this.fx.motes(p.x, p.y + 0.6, p.z, 0.6, 4, thunder, 0, 1);
     }
   }
 
@@ -439,31 +452,33 @@ export class VfxSystem {
     const z = live?.z ?? p.z;
     const dirX = Math.sin(p.facing);
     const dirZ = Math.cos(p.facing);
-    const subtle = p.casterKind === 'cultivator';
-    const pig = elementPigment(hb.element);
+    const player = p.casterKind === 'cultivator';
+    const light = this.attackLight(p.caster, hb.element);
     const weight = WEIGHT_INDEX[hb.weight];
     const shape = hb.shape;
     if (shape.kind === 'arc') {
       const off = shape.offset ?? 0;
       const sign = this.sweepSign.get(p.caster) ?? 1;
       this.sweepSign.set(p.caster, -sign);
+      const cx = x + dirX * off;
+      const cz = z + dirZ * off;
       this.fx.decal(
         DecalKind.Sweep,
-        x + dirX * off,
-        z + dirZ * off,
+        cx,
+        cz,
         shape.radius,
         p.facing,
         shape.angle,
-        subtle ? 0.55 : 1.0,
-        subtle ? 0.5 : 0.12,
-        subtle ? 0.45 : 0.85,
-        subtle ? null : pig,
+        player ? 0.45 : 0.8,
+        light,
+        player ? 0.5 : 1.3,
+        0,
         sign,
       );
-      if (!subtle) {
+      if (!player) {
         for (let i = 0; i < 5; i++) {
           const a = p.facing + (i / 4 - 0.5) * shape.angle;
-          this.fx.dust(x + Math.sin(a) * shape.radius * 0.8, 0, z + Math.cos(a) * shape.radius * 0.8, 1, 0.2, 0.9, pig);
+          this.fx.dust(cx + Math.sin(a) * shape.radius * 0.8, 0, cz + Math.cos(a) * shape.radius * 0.8, 1, 0.2, 0.9);
         }
       }
     } else if (shape.kind === 'rect') {
@@ -471,53 +486,23 @@ export class VfxSystem {
       const len = shape.front - back;
       const cx = x + dirX * (back + len / 2);
       const cz = z + dirZ * (back + len / 2);
-      this.fx.decal(
-        DecalKind.Line,
-        cx,
-        cz,
-        len / 2,
-        p.facing,
-        shape.width * (subtle ? 0.5 : 0.85),
-        subtle ? 0.5 : 0.9,
-        subtle ? 0.42 : 0.12,
-        subtle ? 0.45 : 0.75,
-        subtle ? null : pig,
-        0,
-      );
-      if (hb.element === 'thunder') this.goldThrust(x, z, dirX, dirZ, back, shape.front);
+      const width = shape.width * (player ? 0.45 : 0.8);
+      this.fx.decal(DecalKind.Line, cx, cz, len / 2, p.facing, width, player ? 0.4 : 0.6, light, player ? 0.55 : 1, 0, 0);
+      if (player && hb.element !== 'none') this.fx.thrustLine(x, z, dirX, dirZ, back + 0.4, shape.front, light);
     } else {
       const off = shape.offset ?? 0;
       const cx = x + dirX * off;
       const cz = z + dirZ * off;
-      this.fx.decal(DecalKind.Burst, cx, cz, shape.radius * 1.05, this.rand() * 6.28, 0, 1.3, 0.08, 0.85, pig, 0.6);
+      const r = shape.radius;
+      this.fx.decal(DecalKind.Burst, cx, cz, r * 1.05, this.rand() * 6.28, 0, 1.4, light, 1.2, 1, 0);
+      this.fx.decal(DecalKind.Ring, cx, cz, r * 1.5, 0, 0, 0.4, light, 1.2, 1, 0);
       if (hb.element === 'earth' || weight >= 2) {
-        this.fx.chips(cx, 0.3, cz, Math.round(6 + 4 * weight), shape.radius * 0.5, 0.9);
-        this.fx.dust(cx, 0, cz, 6, shape.radius * 0.85, 1.2, pig);
-        this.fx.fissures(cx, cz, shape.radius, 5, 0);
-        this.fx.whiteFlash(cx, 0.8, cz, shape.radius * 1.2);
+        this.fx.chips(cx, 0.3, cz, Math.round(6 + 4 * weight), r * 0.5, 0.9, light);
+        this.fx.dust(cx, 0, cz, 6, r * 0.85, 1.2);
+        this.fx.crackWeb(cx, cz, r, 0, light, 5);
+        this.fx.flash(cx, 0.8, cz, r * 0.8, r * 1.6, 0.14, light, 1.4);
       }
     }
-  }
-
-  private goldThrust(x: number, z: number, dirX: number, dirZ: number, back: number, front: number): void {
-    const st = this.strokes.spec;
-    st.ax = x + dirX * (back + 0.4);
-    st.ay = 0.045;
-    st.az = z + dirZ * (back + 0.4);
-    st.bx = x + dirX * front;
-    st.by = 0.045;
-    st.bz = z + dirZ * front;
-    st.delay = 0;
-    st.life = 0.5;
-    st.widthA = 0.1;
-    st.widthB = 0.03;
-    st.seed = this.rand();
-    st.style = StrokeStyle.Crack;
-    st.flat = 1;
-    st.reveal = 0.06;
-    st.tone = 0.3;
-    st.opacity = 0.85;
-    this.strokes.emit(this.clock.now);
   }
 
   private onHit(e: Extract<CombatEvent, { type: 'hit' }>, ctx: VfxContextLike): void {
@@ -525,7 +510,9 @@ export class VfxSystem {
     const tp = ctx.positionOf(e.target);
     const h = this.height(e.target);
     const y = (tp?.y ?? 0) + h * 0.55;
-    this.fx.hit(e.x, y, e.z, e.dirX, e.dirZ, WEIGHT_INDEX[e.weight], e.element, e.crit);
+    const light = this.attackLight(e.attacker, e.element);
+    const w = WEIGHT_INDEX[e.weight];
+    this.fx.hit(e.x, y, e.z, e.dirX, e.dirZ, w, light, e.crit, e.element === 'thunder', e.element === 'earth');
     if (e.skillId === 'thunder.heavenCall') this.fx.bolt(tp?.x ?? e.x, tp?.z ?? e.z, 0.85, 0, false);
   }
 
@@ -539,34 +526,34 @@ export class VfxSystem {
     dx /= l;
     dz /= l;
     const h = this.height(target);
-    this.fx.afterimage(p.x, p.y, p.z, h, 0.74, 0.62, 0.5);
-    this.fx.brushFlick(p.x, p.y + h * 0.55, p.z, dx, dz, h / 1.7);
-    this.fx.droplets(p.x, p.y + h * 0.5, p.z, 4, dx, dz, 0.8, 4, 1.5, 0.05, 0.02);
-    this.fx.whiteFlash(p.x, p.y + h * 0.55, p.z, 1.3);
+    this.fx.ghost(p.x, p.y, p.z, h, GHOST_LIGHT, 0.85, 0.5);
+    this.fx.flick(p.x, p.y + h * 0.55, p.z, dx, dz, h / 1.7);
+    this.fx.motes(p.x, p.y + h * 0.5, p.z, 0.5, 5, GHOST_LIGHT, 0, 1.2);
+    this.fx.flash(p.x, p.y + h * 0.55, p.z, 0.8, 1.6, 0.1, GHOST_LIGHT, 1.2);
   }
 
   private onThunderMark(target: EntityId, stacks: number, ctx: VfxContextLike): void {
     const p = ctx.positionOf(target);
     if (!p) return;
-    const dy = this.height(target) + 0.45;
+    const dy = this.height(target) + 0.5;
     const slot = this.fx.rune(p.x, p.y + dy, p.z, stacks);
-    this.attach(this.light, slot, target, dy);
-    this.fx.sparks(p.x, p.y + dy, p.z, 0, 6.28, 3, 0.45, 0);
+    this.attach(this.glow, slot, target, dy);
+    this.fx.sparks(p.x, p.y + dy, p.z, 0, 6.28, 3 + stacks, 0.45, 0, ELEMENT_LIGHT.thunder);
   }
 
   private onStun(target: EntityId, duration: number, ctx: VfxContextLike): void {
     const p = ctx.positionOf(target);
     if (!p) return;
     const kind = this.kindOf(target);
-    const dy = BODY_HEIGHT[kind] + 0.18;
-    const r = Math.max(0.32, this.radius(kind) * 0.6);
+    const dy = BODY_HEIGHT[kind] + 0.2;
+    const r = Math.max(0.34, this.radius(kind) * 0.6);
     for (let i = 0; i < 3; i++) {
-      const slot = this.fx.orbitSpark(p.x, p.y + dy, p.z, r, 7, (i / 3) * 6.28, duration, true);
-      this.attach(this.light, slot, target, dy);
+      const slot = this.fx.orbit(p.x, p.y + dy, p.z, r, 7, (i / 3) * 6.28, duration, true);
+      this.attach(this.glow, slot, target, dy);
     }
     for (let i = 0; i < 2; i++) {
-      const slot = this.fx.orbitSpark(p.x, p.y + dy, p.z, r * 0.8, -5, i * 3.14 + 1, duration, false);
-      this.attach(this.ink, slot, target, dy);
+      const slot = this.fx.orbit(p.x, p.y + dy, p.z, r * 0.75, -5, i * 3.14 + 1, duration, false);
+      this.attach(this.glow, slot, target, dy);
     }
   }
 
@@ -576,19 +563,23 @@ export class VfxSystem {
     const kind = this.kindOf(target);
     const h = BODY_HEIGHT[kind];
     const r = this.radius(kind);
-    const ochre = pigment('ochre');
-    this.fx.chips(p.x, p.y + h * 0.5, p.z, Math.round(16), r, 1);
-    this.fx.dust(p.x, p.y, p.z, 5, r, 1.3, ochre);
-    this.fx.decal(DecalKind.Burst, p.x, p.z, r * 2.2, this.rand() * 6.28, 0, 1.3, 0.15, 0.8, ochre, 0.5);
-    this.fx.whiteFlash(p.x, p.y + h * 0.55, p.z, r * 2.4);
+    const earth = ELEMENT_LIGHT.earth;
+    this.fx.chips(p.x, p.y + h * 0.5, p.z, 16, r, 1, earth);
+    this.fx.dust(p.x, p.y, p.z, 5, r, 1.3);
+    this.fx.decal(DecalKind.Ring, p.x, p.z, r * 3, 0, 0, 0.45, earth, 1.3, 1, 0);
+    this.fx.decal(DecalKind.Mark, p.x, p.z, r * 1.6, this.rand() * 6.28, 0, 1.6, earth, 1, 0.7, 0);
+    this.fx.flash(p.x, p.y + h * 0.55, p.z, r * 1.4, r * 2.8, 0.16, earth, 1.8);
+    this.fx.ring(p.x, p.y + h * 0.55, p.z, r, r * 3.2, 0.28, earth, 1.3);
+    this.fx.motes(p.x, p.y + h * 0.5, p.z, r, 8, earth, 0, 1.2);
   }
 
   private onDeath(x: number, z: number, kind: EntityKind, y: number): void {
     const h = BODY_HEIGHT[kind];
     const r = this.radius(kind);
     const big = kind === 'stoneGolem';
-    this.fx.inkPlume(x, z, h, r, big ? 14 : 8, big ? 1.8 : 0.9);
-    this.fx.droplets(x, y + h * 0.5, z, big ? 14 : 9, 1, 0, 6.28, 4.5, 3.5, 0.03, 0);
-    this.fx.decal(DecalKind.Stain, x, z, r * 1.7 + 0.4, this.rand() * 6.28, 0, 2.4, 0.1, 0.8, null, 0);
+    this.fx.miasmaPlume(x, z, h, r, big ? 14 : 8, big ? 1.8 : 0.95);
+    this.fx.embers(x, y + h * 0.4, z, r, big ? 14 : 8, 0.05);
+    this.fx.purify(x, z, r, h, big ? 12 : 7, 0.55);
+    this.fx.decal(DecalKind.Mark, x, z, r * 1.6 + 0.4, this.rand() * 6.28, 0, 2.2, MIASMA_LIGHT, 1, 0.75, 0);
   }
 }

@@ -62,6 +62,9 @@
 }
 .xm-player-label {
   grid-row: span 3;
+  background: none;
+  -webkit-text-fill-color: var(--xm-gold);
+  text-shadow: 0 0 6px rgba(255, 210, 122, 0.35);
   font-size: 19px;
   line-height: 1;
   writing-mode: vertical-rl;

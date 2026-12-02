@@ -1,6 +1,28 @@
-// Enemy lab (dev only, not in the game build): /lab/enemies.html?backend=webgl2
-// Parameters are documented in docs/tech/enemies.md §Lab.
-import { PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
+// Creature lab (dev only, not in the game build): /lab/enemies.html?backend=webgl2
+// Parameters are documented in docs/tech/creatures.md §Lab. Lighting here is a temporary stand-in
+// until the world renderer (technical artist #1) provides sun, sky and post.
+import {
+  ACESFilmicToneMapping,
+  Color,
+  DataTexture,
+  DirectionalLight,
+  EquirectangularReflectionMapping,
+  Fog,
+  HemisphereLight,
+  Mesh,
+  MeshStandardNodeMaterial,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  RenderPipeline,
+  RGBAFormat,
+  Scene,
+  SRGBColorSpace,
+  Vector3,
+  WebGPURenderer,
+} from 'three/webgpu';
+import { emissive, mix, mrt, output, pass, positionWorld, vec3 } from 'three/tsl';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import {
   getSkill,
   skillPhaseAt,
@@ -9,10 +31,7 @@ import {
   type SkillId,
 } from '@xianmi/shared';
 import { detectQuality } from '../../platform/quality';
-import { createRenderer } from '../renderer';
-import { buildScenery } from '../scenery';
-import { paperColor } from '../palette';
-import { rng } from '../random';
+import { noiseAt } from '../character-material';
 import type { CharacterVisual } from '../characters';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';

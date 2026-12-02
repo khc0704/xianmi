@@ -8,7 +8,7 @@ import {
   type Node,
 } from 'three/webgpu';
 import type { ElementKind } from '@xianmi/shared';
-import { applyTransparentMRT } from './materials';
+import { applyGlowMRT } from './materials';
 
 export interface ElementLight {
   readonly glow: Color;
@@ -53,6 +53,7 @@ export const MATTER = {
 /**
  * Transparent material blended as premultiplied "over + add": the shader writes
  * rgb = matter * alpha + emission and a = alpha, so dark smoke and HDR glow share one draw call.
+ * The emission also goes to the post chain's `emissive` attachment (selective bloom).
  */
 export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
   const m = new MeshBasicNodeMaterial();
@@ -67,7 +68,6 @@ export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
   m.blendEquationAlpha = AddEquation;
   m.blendSrcAlpha = OneFactor;
   m.blendDstAlpha = OneMinusSrcAlphaFactor;
-  applyTransparentMRT(m);
   return m;
 }
 
@@ -79,4 +79,5 @@ export function setOverAdd(
 ): void {
   m.colorNode = matter.mul(alpha).add(emission);
   m.opacityNode = alpha;
+  applyGlowMRT(m, emission, alpha);
 }

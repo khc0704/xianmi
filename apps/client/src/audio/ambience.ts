@@ -26,7 +26,6 @@ export interface Ambience {
   stop(at: number): void;
 }
 
-/** Karplus–Strong pluck with a pluck-position comb on the excitation. */
 export function guqinPluck(ac: BaseAudioContext, freq: number, harmonic: boolean): AudioBuffer {
   const seconds = harmonic ? 2.5 : 4.5;
   return cachedBuffer(ac, `guqin:${freq}:${harmonic}`, seconds, 1, ([y], sr) => {
@@ -205,9 +204,7 @@ export function createAmbience(
       for (const s of [...beds, ...plucks.map((p) => p.src)]) {
         try {
           s.stop(when + AMBIENCE.fadeOut + 0.05);
-        } catch {
-          /* never started */
-        }
+        } catch {}
       }
     },
   };

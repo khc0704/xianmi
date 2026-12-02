@@ -21,7 +21,7 @@
 ## 已完成
 
 - 輸入：`input/mouse.ts`（滑鼠瞄準 + 左鍵攻擊）、鍵盤 Q/E/Space、手把 X/A/B/RB/Y + 右搖桿瞄準、
-  觸控四顆水墨按鈕（冷卻掃描）、`input/hold-repeat.ts`（按住連擊）。
+  觸控四顆金屬框發光圖示按鈕（冷卻掃描）、`input/hold-repeat.ts`（按住連擊）。
 - 純邏輯：`game/hitfeel.ts`、`game/entity-history.ts`、`game/arena.ts`（只生在 `isLand`）、`game/combat-input.ts`、`game/combat-text.ts`。
 - 表現：`game/entities.ts`、`ui/damage-numbers.ts`、`ui/combat-hud.ts`、`ui/screen-flash.ts`、`ui/strings.ts`。
 - `game/game.ts` 重寫完成：戰鬥世界（`walkable: PLATEAU_WALKABLE`）、波次、事件分派（卡肉/特效/音效/傷害數字）、

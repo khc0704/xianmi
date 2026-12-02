@@ -39,17 +39,8 @@ import {
 } from 'three/tsl';
 import { LAKE, STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance, rimRadius, waterDistance } from '@xianmi/shared';
 import { GROUND_EXTENT } from './layout';
-import {
-  applyOutlineMRT,
-  colorUniform,
-  createInkMaterial,
-  inkRamp,
-  noiseAt,
-  paperAt,
-  quantizeInk,
-} from './materials';
-import { PIGMENT_HEX } from './palette';
-import { renderState } from './context';
+import { noiseAt } from './materials';
+import { applySurface, bumpNormal, createSurfaceMaterial, mixSurfaces, surfaceColor, surfaceNodes, waterNodes } from './surfaces';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 import { hash12 } from './tsl-utils';
 

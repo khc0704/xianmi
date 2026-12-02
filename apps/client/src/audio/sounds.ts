@@ -97,8 +97,7 @@ interface ImpactTuning {
   bodyDecay: number;
   click: number;
   clickDecay: number;
-  /** Flesh texture band centre (Hz). */
-  tex: number;
+  texFreq: number;
   texPeak: number;
   texDecay: number;
   sub: number;
@@ -116,7 +115,7 @@ export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
     bodyDecay: 0.16,
     click: 0.6,
     clickDecay: 0.018,
-    tex: 1500,
+    texFreq: 1500,
     texPeak: 0.45,
     texDecay: 0.08,
     sub: 0,
@@ -132,7 +131,7 @@ export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
     bodyDecay: 0.22,
     click: 0.65,
     clickDecay: 0.022,
-    tex: 1200,
+    texFreq: 1200,
     texPeak: 0.5,
     texDecay: 0.1,
     sub: 0.18,
@@ -148,7 +147,7 @@ export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
     bodyDecay: 0.3,
     click: 0.7,
     clickDecay: 0.026,
-    tex: 950,
+    texFreq: 950,
     texPeak: 0.52,
     texDecay: 0.14,
     sub: 0.42,
@@ -164,7 +163,7 @@ export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
     bodyDecay: 0.36,
     click: 0.75,
     clickDecay: 0.03,
-    tex: 850,
+    texFreq: 850,
     texPeak: 0.55,
     texDecay: 0.16,
     sub: 0.5,
@@ -214,7 +213,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
         })
       : noise(s, {
           type: 'bandpass',
-          freq: pts(0, w.tex * 1.6, 0.06, w.tex * 0.55),
+          freq: pts(0, w.texFreq * 1.6, 0.06, w.texFreq * 0.55),
           q: 1.3,
           at: 0.002,
           attack: 0.002,
