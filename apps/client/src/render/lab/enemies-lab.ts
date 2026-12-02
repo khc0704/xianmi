@@ -2,27 +2,23 @@
 // Parameters are documented in docs/tech/creatures.md §Lab. Lighting here is a temporary stand-in
 // until the world renderer (technical artist #1) provides sun, sky and post.
 import {
-  ACESFilmicToneMapping,
   Color,
   DataTexture,
   DirectionalLight,
   EquirectangularReflectionMapping,
   Fog,
   HemisphereLight,
+  LinearFilter,
   Mesh,
   MeshStandardNodeMaterial,
-  PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
-  RenderPipeline,
   RGBAFormat,
   Scene,
   SRGBColorSpace,
   Vector3,
-  WebGPURenderer,
 } from 'three/webgpu';
-import { emissive, mix, mrt, output, pass, positionWorld, vec3 } from 'three/tsl';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import {
   getSkill,
   skillPhaseAt,
@@ -35,6 +31,7 @@ import { noiseAt } from '../character-material';
 import type { CharacterVisual } from '../characters';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
+import { createRenderer } from '../renderer';
 
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -172,8 +169,85 @@ function singleStation(): Omit<Station, 'visual' | 'tag'> {
   };
 }
 
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function skyTexture(): DataTexture {
+  const w = 256;
+  const h = 128;
+  const data = new Uint8Array(w * h * 4);
+  const zenith = new Color('#4f86d9');
+  const horizon = new Color('#dcebf7');
+  const ground = new Color('#8f9a78');
+  const c = new Color();
+  for (let y = 0; y < h; y++) {
+    const v = 1 - (y + 0.5) / h;
+    const elev = (v - 0.5) * 2;
+    if (elev >= 0) c.copy(horizon).lerp(zenith, Math.pow(elev, 0.55));
+    else c.copy(horizon).lerp(ground, Math.min(1, -elev * 4));
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const sunGlow = Math.max(0, Math.cos((u - 0.62) * Math.PI * 2)) ** 24 * Math.max(0, 1 - Math.abs(elev - 0.45) * 2.5);
+      const o = (y * w + x) * 4;
+      data[o] = Math.min(255, (c.r + sunGlow * 0.6) * 255);
+      data[o + 1] = Math.min(255, (c.g + sunGlow * 0.5) * 255);
+      data[o + 2] = Math.min(255, (c.b + sunGlow * 0.3) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new DataTexture(data, w, h, RGBAFormat);
+  tex.mapping = EquirectangularReflectionMapping;
+  tex.colorSpace = SRGBColorSpace;
+  tex.magFilter = LinearFilter;
+  tex.minFilter = LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildLabStage(scene: Scene, focus: Vector3, shadows: boolean): void {
+  const sky = skyTexture();
+  scene.background = sky;
+  scene.environment = sky;
+  scene.environmentIntensity = 0.8;
+  scene.fog = new Fog('#d4e3f1', 45, 140);
+
+  const sun = new DirectionalLight('#fff0d8', 3.2);
+  sun.position.set(focus.x - 14, 22, focus.z + 12);
+  sun.target.position.copy(focus);
+  sun.castShadow = shadows;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  const cam = sun.shadow.camera;
+  cam.left = cam.bottom = -17;
+  cam.right = cam.top = 17;
+  cam.near = 1;
+  cam.far = 70;
+  scene.add(sun, sun.target, new HemisphereLight('#cfe2ff', '#6f6a4c', 1.1));
+
+  const n = noiseAt(positionWorld.xz.mul(0.045));
+  const fine = noiseAt(positionWorld.xz.mul(0.31));
+  const grass = mix(vec3(0.16, 0.27, 0.07), vec3(0.3, 0.38, 0.12), n.x);
+  const stone = mix(vec3(0.42, 0.41, 0.37), vec3(0.56, 0.54, 0.49), fine.y);
+  const flag = smoothstep(0.5, 0.56, fine.w.oneMinus()).mul(smoothstep(14, 11, positionWorld.xz.length()));
+  const ground = new MeshStandardNodeMaterial({ name: 'lab-ground' });
+  ground.colorNode = mix(grass.mul(fine.z.mul(0.35).add(0.8)), stone, flag.mul(0.85));
+  ground.roughnessNode = mix(vec3(0.92).x, vec3(0.7).x, flag);
+  const plane = new Mesh(new PlaneGeometry(220, 220), ground);
+  plane.rotation.x = -Math.PI / 2;
+  plane.receiveShadow = true;
+  scene.add(plane);
+}
+
 function swarmScript(i: number, visual: () => CharacterVisual): Script {
-  const rand = rng(1000 + i);
+  const rand = seeded(1000 + i);
   const radius = 3 + rand() * 8;
   const dir = rand() < 0.5 ? 1 : -1;
   const offset = rand() * 7;
@@ -201,11 +275,12 @@ async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const hud = document.getElementById('hud')!;
   const quality = detectQuality();
+  if (q.get('bloom') === '0') quality.postProcessing = false;
   const scene = new Scene();
   const camera = new PerspectiveCamera(num('fov', 40), container.clientWidth / container.clientHeight, 0.3, 600);
   const gfx = await createRenderer({ container, quality, scene, camera });
-  const scenery = q.get('scenery') === '0' ? null : buildScenery(scene, quality);
-  scene.background ??= paperColor;
+  gfx.renderer.shadowMap.enabled = q.get('shadows') !== '0';
+  gfx.renderer.toneMappingExposure = num('exposure', 1);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
   const showTags = q.get('labels') !== '0' && mode === 'grid';
@@ -243,6 +318,7 @@ async function main(): Promise<void> {
   const dist = num('dist', mode === 'single' ? (q.get('kind') === 'stoneGolem' ? 9 : 4) : mode === 'swarm' ? 26 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
+  buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);
 
   const anim = blank();
   let clock = 0;
@@ -279,7 +355,6 @@ async function main(): Promise<void> {
       fpsTime = 0;
     }
     if (!freeze) step(dt);
-    scenery?.update(dt, new Vector3(target.x, 0, target.z));
     const measuring = frame === 8;
     if (measuring) for (const s of stations) s.visual.root.visible = false;
     gfx.render();
