@@ -1,6 +1,6 @@
 # 交接：水墨渲染、場景、佔位角色（技術美術 #1，M0）
 
-> 最後更新：M0 收尾階段。接手者請先讀本檔，再讀 `docs/tech/ink-rendering.md`（技術與調參說明）。
+> 最後更新：M0 交付（待審查）。接手者請先讀本檔，再讀 `docs/tech/ink-rendering.md`（技術與調參說明）。
 
 ## 目標
 
@@ -30,6 +30,8 @@
 | `characters.ts` | `createCultivator`（契約）＋御劍動畫 |
 | `debug/lookdev.html`、`debug/lookdev.ts` | 調光台（不進正式建置） |
 
+另有文件：`docs/tech/ink-rendering.md`（技術、共用 API、調參）、本交接檔。
+
 **不可編輯**：`render/enemies.ts`、`render/enemy-*.ts`（技術美術 #2）、`render/vfx.ts`、`render/vfx-*.ts`（技術美術 #3）、`render/combat-anim.ts`（總監的契約）。
 
 ## 已完成
@@ -42,14 +44,22 @@
 
 ## 進行中
 
-- 飛行姿勢微調（左袖收到背後、右手劍指在胸前）。
-- 移除程式碼中的說明性註解（新團隊規則），內容移到 `docs/tech/ink-rendering.md`。
+- 無。M0 交付完成，等總監審查。
+
+## 本輪檢查點（M0 收尾）
+
+- 飛行姿勢：左袖收到腰後、右手劍指在胸前（`characters.ts` 的 `sleeveL` / `sleeveR` 飛行角度）。
+- 依新團隊規則移除說明性註解；技術與調參移到 `docs/tech/ink-rendering.md`（取代原計畫的 `render/README.md`）。
+- 為了讓命名自我說明，改名：`renderState.mrt` → `renderState.writeOutlineBuffer`，`sunDirection` → `towardSun`（皆只在 render/ 內部使用）。
+- 調光台：`scenery=0` 改為紙色背景；第 10 幀印出 `drawCalls` / `triangles`。
+- 實測 draw calls 19（各畫質），三角形 202k / 167k / 142k（high / medium / low）。
+- `pnpm typecheck`、`pnpm build` 通過。正式遊戲網址（預設、`&quality=low`、`--mobile`、飛行）已重拍，主控台無錯誤；HUD 顯示 25 draws（本模組 19 ＋ 怪物佔位 6）。
 
 ## 下一步
 
-1. 完成上述兩項，`pnpm typecheck`、`pnpm build`。
-2. 用正式遊戲網址重拍截圖（預設、`&quality=low`、`--mobile`、`--keys=KeyF:100` 飛行），檢查主控台警告。
-3. M0 之後：修士戰鬥姿勢（`CombatAnimState`，見 `render/combat-anim.ts`）與劍光拖尾，皆在 `characters.ts`。
+1. 等總監審查意見。
+2. M1：修士戰鬥姿勢（`CombatAnimState`，`render/combat-anim.ts`）與劍光拖尾，皆在 `characters.ts`。
+3. 可選：起飛中段劍的辨識度（目前飛越頭頂時偏小）、落花再明顯一點。
 
 ## 注意事項（坑）
 
@@ -61,3 +71,4 @@
 - 開發伺服器：另一位工程師也在跑 Vite，需 `npx vite --port 5201 --strictPort --bypass-lock`。
 - SwiftShader 很慢，無法在截圖中走遠；用 `debug/lookdev.html?backend=webgl2&cam=game&at=x,z` 取景。
 - 截圖一律 `?backend=webgl2`（無頭 Chromium 無 WebGPU）。
+- 場景沒有任何燈光：`MeshStandardMaterial` 等受光材質會全黑（目前怪物佔位即是）。其他模組請用 `createInkMaterial` 或自訂 NodeMaterial（見 `docs/tech/ink-rendering.md` §3）。

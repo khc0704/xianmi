@@ -51,6 +51,12 @@
   writing-mode: vertical-rl;
   letter-spacing: 0.1em;
 }
+.xm-player-label:lang(en) {
+  grid-row: auto;
+  writing-mode: horizontal-tb;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
 .xm-bar-player {
   width: clamp(140px, 26vw, 230px);
   height: 17px;
@@ -68,6 +74,7 @@
   color: #c0392b;
 }
 .xm-player-nums {
+  grid-column: 2;
   font:
     600 11px/1.2 ui-serif,
     Georgia,

@@ -1,12 +1,6 @@
 // Character visuals (placeholder procedural models until real assets exist).
 // Owner: technical artist (render team).
 // CONTRACT: `createCultivator` + `CharacterVisual` are consumed by main.ts and game/.
-//
-// The cultivator (修士): long robe, wide sleeves, hair bun with pin, long hair, 朱砂 sash, sword in a
-// scabbard on the back. Readable as a silhouette at ~60 px tall. Six draw calls:
-// robe (vertex-shader sway), upper body, two sleeves, sword, contact shadow.
-// Flying (御劍): the sword leaps from the scabbard over the head and settles flat under the feet,
-// growing as it goes; the pose changes to one hand in 劍指 at the chest, the other behind the back.
 import {
   BufferGeometry,
   CircleGeometry,
@@ -56,7 +50,6 @@ export interface CharacterVisual {
   dispose(): void;
 }
 
-// Ink tones used on the figure (0 焦 … 1 paper).
 const T = {
   robe: 0.76,
   hem: 0.26,
@@ -75,11 +68,6 @@ const strip = (geo: BufferGeometry) => {
   return geo;
 };
 
-// ---------------------------------------------------------------------------------------------
-// Geometry
-// ---------------------------------------------------------------------------------------------
-
-/** Robe skirt from waist to hem (+ sash tails). Local origin = feet. */
 function robeGeometry(): BufferGeometry {
   const profile = [
     [0.305, 0.0],
@@ -93,7 +81,6 @@ function robeGeometry(): BufferGeometry {
   const skirt = strip(new LatheGeometry(profile, 18));
   skirt.scale(1.05, 1, 0.88);
   paintBy(skirt, (p) => [p.y < 0.09 ? T.hem : T.robe, 0, 0]);
-  // Sash tails hanging at the front-left.
   const tailA = strip(new BoxGeometry(0.05, 0.5, 0.012));
   place(tailA, [-0.06, 0.73, 0.175], [0.08, 0, 0.06]);
   paint(tailA, T.sash, 1);
@@ -103,7 +90,6 @@ function robeGeometry(): BufferGeometry {
   return mergeGeometries([skirt, tailA, tailB]);
 }
 
-/** Torso, collar, sash, head, hair, scabbard. Local origin = waist pivot (y = 1.0 in body space). */
 function upperGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const torsoProfile = [
@@ -118,32 +104,27 @@ function upperGeometry(): BufferGeometry {
   const torso = strip(new LatheGeometry(torsoProfile, 16));
   torso.scale(1.18, 1, 0.78);
   parts.push(paint(torso, T.robe));
-  // Cross collar (交領): paper-white inner robe showing as a V.
   const colL = strip(new BoxGeometry(0.045, 0.34, 0.02));
   place(colL, [0.05, 0.33, 0.15], [-0.12, 0, -0.42]);
   parts.push(paint(colL, T.inner));
   const colR = strip(new BoxGeometry(0.045, 0.3, 0.02));
   place(colR, [-0.045, 0.35, 0.152], [-0.12, 0, 0.5]);
   parts.push(paint(colR, T.inner));
-  // Sash (朱砂) with a knot.
   const sash = strip(new CylinderGeometry(0.172, 0.168, 0.1, 18, 1));
   sash.scale(1.08, 1, 0.9);
   parts.push(paint(place(sash, [0, 0.0, 0]), T.sash, 1));
   const knot = strip(new SphereGeometry(0.04, 8, 6));
   parts.push(paint(place(knot, [-0.07, 0.0, 0.16]), T.sash, 1));
-  // Neck + head.
   const neck = strip(new CylinderGeometry(0.045, 0.05, 0.12, 8));
   parts.push(paint(place(neck, [0, 0.54, 0]), T.skin));
   const head = strip(new SphereGeometry(0.105, 14, 10));
   parts.push(paint(place(head, [0, 0.64, 0.01], [0, 0, 0], [0.92, 1.06, 0.98]), T.skin));
-  // Hair: cap set back so the face shows, a high bun (髮髻), a white jade pin (簪).
   const cap = strip(new SphereGeometry(0.115, 14, 10));
   parts.push(paint(place(cap, [0, 0.682, -0.016], [-0.35, 0, 0], [0.98, 1.0, 1.02]), T.hair));
   const bun = strip(new SphereGeometry(0.058, 10, 8));
   parts.push(paint(place(bun, [0, 0.8, -0.03], [0, 0, 0], [1, 0.9, 1]), T.hair));
   const pin = strip(new CylinderGeometry(0.008, 0.008, 0.2, 5));
   parts.push(paint(place(pin, [0, 0.81, -0.03], [0, 0, Math.PI / 2 - 0.25]), T.inner));
-  // Long hair falling down the back.
   const hair = tube(
     [new Vector3(0, 0.66, -0.075), new Vector3(0, 0.5, -0.135), new Vector3(0, 0.3, -0.16), new Vector3(0, 0.08, -0.17)],
     0.075,
@@ -156,7 +137,6 @@ function upperGeometry(): BufferGeometry {
   hair.scale(1.15, 1, 0.55);
   hair.translate(0, 0, -0.065);
   parts.push(hair);
-  // Scabbard across the back: mouth above the right shoulder, tip at the left hip.
   const scab = strip(new BoxGeometry(0.062, 0.86, 0.034));
   const mouth = new Vector3(0.17, 0.6, -0.205);
   const tip = new Vector3(-0.2, -0.17, -0.2);
@@ -166,7 +146,6 @@ function upperGeometry(): BufferGeometry {
   return mergeGeometries(parts);
 }
 
-/** Wide sleeve (大袖) hanging from the shoulder pivot (origin), with the hand inside the cuff. */
 function sleeveGeometry(): BufferGeometry {
   const profile = [
     [0.06, 0.02],
@@ -185,7 +164,6 @@ function sleeveGeometry(): BufferGeometry {
   return mergeGeometries([sleeve, hand]);
 }
 
-/** Sword along +Y from the guard (origin): blade up, grip / pommel / tassel down. */
 function swordGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const blade = strip(new BoxGeometry(0.05, 0.72, 0.012));
@@ -203,21 +181,17 @@ function swordGeometry(): BufferGeometry {
   return mergeGeometries(parts);
 }
 
-// ---------------------------------------------------------------------------------------------
-
 const ease = (t: number) => t * t * (3 - 2 * t);
 const damp = (current: number, target: number, rate: number, dt: number) =>
   current + (target - current) * (1 - Math.exp(-rate * dt));
 
-/** Procedural placeholder cultivator. Feet at the origin, facing +Z. */
 export function createCultivator(): CharacterVisual {
   const root = new Group();
   root.name = 'cultivator';
 
-  // Robe sway uniforms (local space: +Z forward).
-  const swayBack = uniform(0); // trailing (metres at the hem)
-  const swaySide = uniform(0); // step sway
-  const flutter = uniform(0); // high-frequency hem flutter (flight)
+  const swayBack = uniform(0);
+  const swaySide = uniform(0);
+  const flutter = uniform(0);
   const w = pow(clamp(float(1.02).sub(positionLocal.y), 0, 1), float(1.4));
   const angle = atan(positionLocal.x, positionLocal.z);
   const flutterWave = sin(time.mul(13).add(angle.mul(3))).mul(flutter).mul(w).mul(w).mul(0.05);
@@ -243,7 +217,6 @@ export function createCultivator(): CharacterVisual {
   const swordMat = createInkMaterial({ ...common, name: 'ink-sword', shade: 0.3, rim: 0.5 });
   const materials: InkMaterial[] = [robeMat, bodyMat, sleeveMat, swordMat];
 
-  // Hierarchy: root > body (lean pivot at feet) > robe, torso (waist pivot) > sleeves.
   const body = new Group();
   root.add(body);
   const robe = new Mesh(robeGeometry(), robeMat);
@@ -262,12 +235,10 @@ export function createCultivator(): CharacterVisual {
   sleeveR.position.set(-0.215, 0.42, 0);
   torso.add(sleeveR);
   sleeveR.add(new Mesh(sleeveGeo, sleeveMat));
-  // (+X is the character's left when facing +Z.)
 
   const sword = new Mesh(swordGeometry(), swordMat);
   root.add(sword);
 
-  // Contact shadow: a soft ink blot on the ground (stays at y = 0 while flying, fades with height).
   const shadowAlpha = uniform(0.55);
   const shadowMat = new MeshBasicNodeMaterial();
   shadowMat.transparent = true;
@@ -283,20 +254,16 @@ export function createCultivator(): CharacterVisual {
   shadow.renderOrder = 5;
   root.add(shadow);
 
-  // --- Sword sockets ------------------------------------------------------------------------
-  // Back socket in torso space: guard at the scabbard mouth, blade pointing down the scabbard.
   const backPos = new Vector3(0.17, 0.6, -0.205);
   const backDir = new Vector3(-0.37, -0.77, 0.005).normalize();
   const backQuat = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), backDir);
-  // Under-foot socket in root space: flat, pointing forward (+Z).
   const footQuat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
   const footScale = 2.3;
 
-  // --- Animation state ----------------------------------------------------------------------
   let t = 0;
   let stepPhase = 0;
   let speed = 0;
-  let flight = 0; // 0 = sheathed / on foot … 1 = riding the sword
+  let flight = 0;
   let flightTarget = 0;
   let lean = 0;
   const tmpM = new Matrix4();
@@ -313,13 +280,11 @@ export function createCultivator(): CharacterVisual {
     t += dt;
     speed = damp(speed, Math.min(1, Math.max(0, anim.speed01)), 10, dt);
     flightTarget = anim.flying ? 1 : 0;
-    // Take-off is snappy (the sword is summoned), landing a little softer.
     const rate = anim.flying ? 1 / 0.42 : 1 / 0.55;
     flight = flightTarget > flight ? Math.min(1, flight + dt * rate) : Math.max(0, flight - dt * rate);
     const f = ease(flight);
     const riding = ease(Math.min(1, Math.max(0, (flight - 0.55) / 0.45)));
 
-    // Body: breathing bob, walk bob, forward lean.
     const groundSpeed = speed * (1 - riding);
     stepPhase += dt * (2.2 + 4.2 * groundSpeed) * Math.PI;
     const breathe = Math.sin(t * 2.1);
@@ -332,17 +297,13 @@ export function createCultivator(): CharacterVisual {
     torso.rotation.y = Math.sin(stepPhase) * 0.06 * groundSpeed;
     torso.rotation.z = riding * -0.04;
 
-    // Robe: trails behind with speed, sways with steps, flutters in flight.
     swayBack.value = damp(swayBack.value, groundSpeed * 0.12 + riding * (0.1 + speed * 0.22), 6, dt);
     swaySide.value = Math.sin(stepPhase) * 0.035 * groundSpeed + Math.sin(t * 1.3) * 0.006;
     flutter.value = damp(flutter.value, riding * (0.35 + speed * 0.9), 5, dt);
 
-    // Sleeves: walk swing → flight pose (right hand 劍指 at the chest, left hand behind the back).
     const swing = Math.sin(stepPhase) * 0.38 * groundSpeed;
     const idleSway = Math.sin(t * 1.4) * 0.03;
     const flap = Math.sin(t * 11) * 0.05 * riding * (0.4 + speed);
-    // (+Z rotation swings a hanging sleeve toward +X: outward for the left, inward for the right.)
-    // Left: swung back and in so the hand rests at the small of the back (cuff trails in the wind).
     sleeveL.rotation.set(
       (-swing + idleSway) * (1 - f) + f * (0.42 + speed * 0.15) + flap,
       f * 0.2,
@@ -354,7 +315,6 @@ export function createCultivator(): CharacterVisual {
       -0.1 * (1 - f) + f * 0.62,
     );
 
-    // Sword: back socket (follows the torso) → arc over the head → flat under the feet.
     body.updateMatrix();
     torso.updateMatrix();
     tmpM.multiplyMatrices(body.matrix, torso.matrix);
@@ -371,7 +331,6 @@ export function createCultivator(): CharacterVisual {
       sword.quaternion.copy(footQuat);
       sword.scale.setScalar(footScale);
     } else {
-      // Quadratic Bézier through a point above the head; whirl once around Y on the way.
       mid.set(0, 2.5, -0.2);
       const u = f;
       tmpV.copy(backWorldPos).multiplyScalar((1 - u) * (1 - u));
@@ -384,7 +343,6 @@ export function createCultivator(): CharacterVisual {
       sword.scale.setScalar(1 + (footScale - 1) * u);
     }
 
-    // Contact shadow stays on the ground, shrinking and fading with altitude.
     const altitude = Math.max(0, root.position.y);
     shadow.position.y = -altitude + 0.03;
     const s = 1 / (1 + altitude * 0.08);

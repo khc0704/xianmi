@@ -12,10 +12,7 @@ export interface Gfx {
   /** Render one frame of the scene through the full (post-)processing chain. */
   render(): void;
   resize(width: number, height: number): void;
-  /**
-   * Optional: live tuning knobs of the ink post chain (null when post-processing is off).
-   * Each knob is a TSL uniform — set `.value` at runtime, e.g. `gfx.ink.outlineWidth.value = 2`.
-   */
+  /** Ink post tuning uniforms; null when post-processing is off. */
   readonly ink?: InkPostKnobs | null;
 }
 
@@ -26,24 +23,19 @@ export interface CreateRendererOptions {
   camera: Camera;
 }
 
-/**
- * WebGPU renderer (automatic WebGL2 fallback) + ink-wash post chain when `quality.postProcessing`.
- * Must be called before buildScenery / createCultivator: it records whether materials need to write
- * the outline buffer (render/context.ts).
- */
+/** Call before buildScenery / createCultivator: ink materials read renderState when built. */
 export async function createRenderer(opts: CreateRendererOptions): Promise<Gfx> {
   const { container, quality, scene, camera } = opts;
-  renderState.mrt = quality.postProcessing;
+  renderState.writeOutlineBuffer = quality.postProcessing;
 
   // `?backend=webgl2` forces the WebGL2 fallback (debugging, headless screenshots, old devices).
   const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl2';
   const renderer = new WebGPURenderer({
-    // With the post chain, MSAA happens on the scene render target; the canvas itself needs none.
     antialias: quality.antialias,
     forceWebGL,
     powerPreference: 'high-performance',
   });
-  renderer.toneMapping = NoToneMapping; // palette colours are final, never tone-mapped
+  renderer.toneMapping = NoToneMapping;
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   container.appendChild(renderer.domElement);

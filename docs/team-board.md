@@ -4,7 +4,8 @@
 
 | 任務 | 區塊 | 里程碑 | 負責範圍 | 狀態 | 交接檔 |
 |---|---|---|---|---|---|
-| 水墨渲染、場景、佔位角色 | 技術美術 #1 | M0 | `render/` 中的 renderer、scenery、characters 及其輔助檔 | 進行中 | `handoff/ta-ink-rendering.md` |
+| 水墨渲染、場景、佔位角色 | 技術美術 #1 | M0 | `render/` 中的 renderer、scenery 及其輔助檔 | 完成 | `handoff/ta-ink-rendering.md` |
+| 地圖資料移至共用、角色戰鬥姿勢、劍光拖尾 | 技術美術 #1 | M1 | `packages/shared/src/zones/`、`render/layout.ts`、`render/characters.ts`、`render/character-*.ts` | 進行中 | `handoff/ta-character-combat.md` |
 | 怪物外觀與動畫 | 技術美術 #2 | M1 | `render/enemies.ts` 與新增的 `render/enemy-*.ts` | 進行中 | `handoff/ta-enemies.md` |
 | 戰鬥特效 | 技術美術 #3 | M1 | `render/vfx.ts` 與新增的 `render/vfx-*.ts` | 進行中 | `handoff/ta-vfx.md` |
 | 移動模擬、遊戲迴圈、鏡頭、輸入 | 客戶端 #1 | M0 | — | 完成 | — |

@@ -1,22 +1,41 @@
-// Game loop: fixed-tick simulation (shared/movement) + interpolated rendering.
-// Owner: gameplay engineer.
 import { Vector3, type Scene } from 'three/webgpu';
 import {
   MOVEMENT,
   MOVEMENT_DT,
-  createMovementState,
+  createCombatWorld,
+  getEntities,
+  getEntity,
   isAirborne,
-  maxPlanarSpeed,
-  stepMovement,
-  type MovementState,
+  spawnEnemy,
+  spawnPlayer,
+  stepCombat,
+  type CombatButton,
+  type CombatEntityView,
+  type CombatEvent,
+  type CombatInput,
+  type CombatWorld,
+  type EntityId,
 } from '@xianmi/shared';
+import { createSfx, type Sfx, type SfxContext } from '../audio/sfx';
+import type { InputFrame, InputSource } from '../input/input';
+import type { QualitySettings } from '../platform/quality';
+import type { CharacterVisual } from '../render/characters';
 import type { Gfx } from '../render/renderer';
 import type { Scenery } from '../render/scenery';
-import type { CharacterVisual } from '../render/characters';
-import type { CameraHint, FollowCamera } from './camera';
-import type { InputFrame, InputSource } from '../input/input';
+import { createVfx, type Vfx, type VfxContext } from '../render/vfx';
+import { createCombatHud, type CombatHud, type EnemyBarInfo } from '../ui/combat-hud';
+import { createDamageNumbers, type DamageNumbers, type Projector } from '../ui/damage-numbers';
 import type { Hud } from '../ui/hud';
-import { EdgeLatch, FixedStepClock, interpolate } from './sim-clock';
+import { createScreenFlash, type ScreenFlash } from '../ui/screen-flash';
+import { t } from '../ui/strings';
+import { WaveSpawner } from './arena';
+import type { CameraHint, FollowCamera } from './camera';
+import { COMBAT_SLOTS, CombatButtonLatch, aimToward, screenToWorld } from './combat-input';
+import { combatTexts } from './combat-text';
+import { installDevHook, type GameStats } from './dev-hook';
+import { BODY_HEIGHT, EntityPresenter } from './entities';
+import { HitFeel } from './hitfeel';
+import { EdgeLatch, FixedStepClock } from './sim-clock';
 
 export interface GameDeps {
   container: HTMLElement;
@@ -27,41 +46,115 @@ export interface GameDeps {
   player: CharacterVisual;
   input: InputSource;
   hud: Hud;
+  quality: QualitySettings;
 }
 
-/** Dev-only debug hook (`window.__xianmi`), used by automated browser checks. */
-export interface XianmiDebugHook {
-  readonly state: MovementState;
-  readonly ticks: number;
-  readonly frames: number;
-  readonly lastInput: InputFrame | null;
-  /** Camera world position (includes shake), for automated checks. */
-  readonly cameraPosition: { x: number; y: number; z: number };
-  shake(intensity: number, durationSec: number): void;
+const DEFAULT_SEED = 20261202;
+const RESPAWN_DELAY = 3;
+const WAVE_BANNER_SECONDS = 1.6;
+const BAR_LIFT = 0.35;
+const TEXT_LIFT = 0.15;
+const MUTE_STORAGE_KEY = 'xianmi.muted';
+
+type Aim =
+  | { kind: 'none' }
+  | { kind: 'point'; x: number; z: number }
+  | { kind: 'direction'; x: number; z: number };
+
+function seedFromUrl(): number {
+  const raw = Number(new URLSearchParams(location.search).get('seed'));
+  return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_SEED;
+}
+
+function readStoredMute(): boolean {
+  try {
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function storeMute(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 export class Game {
-  private prev: MovementState = createMovementState();
-  private curr: MovementState = createMovementState();
+  private readonly world: CombatWorld;
+  private readonly playerId: EntityId;
   private readonly clock = new FixedStepClock(MOVEMENT_DT);
-  /** Flight toggles latched until a sim tick consumes them. */
-  private readonly flightToggle = new EdgeLatch();
-  private last = 0;
-  /** Next frame re-anchors the clock instead of measuring a (possibly huge) gap. */
-  private resync = true;
-  private paused = false;
-  /** Latest world-space movement intent; held between polls and reused by every tick. */
-  private moveX = 0;
-  private moveZ = 0;
-  private lastInput: InputFrame | null = null;
-  private tickCount = 0;
-  private frameCount = 0;
-  private wasAirborne = false;
-  private readonly target = new Vector3();
-  private readonly hint: CameraHint = { velocityX: 0, velocityZ: 0, flight01: 0 };
+  private readonly flightLatch = new EdgeLatch();
+  private readonly buttons = new CombatButtonLatch();
+  private readonly inputs = new Map<EntityId, CombatInput>();
+  private readonly presenter: EntityPresenter;
+  private readonly hitfeel: HitFeel;
+  private readonly spawner: WaveSpawner;
+  private readonly vfx: Vfx;
+  private readonly sfx: Sfx;
+  private readonly floats: DamageNumbers;
+  private readonly combatHud: CombatHud;
+  private readonly screenFlash: ScreenFlash;
+  private readonly injected: CombatEvent[] = [];
   private readonly cleanup: Array<() => void> = [];
 
-  constructor(private readonly deps: GameDeps) {}
+  private readonly stats: GameStats = {
+    ticks: 0,
+    frames: 0,
+    wave: 0,
+    aliveEnemies: 0,
+    pressed: { attack: 0, skill1: 0, skill2: 0, dodge: 0 },
+    eventCounts: {},
+    lastInput: null,
+  };
+
+  private moveX = 0;
+  private moveZ = 0;
+  private aim: Aim = { kind: 'none' };
+  private respawnIn: number | null = null;
+  private lastFrameMs = 0;
+  private resync = true;
+  private paused = false;
+  private renderTime = 0;
+  private viewWidth = 1;
+  private viewHeight = 1;
+  private wasAirborne = false;
+  private couldFight = true;
+
+  private readonly cameraTarget = new Vector3();
+  private readonly cameraHint: CameraHint = { velocityX: 0, velocityZ: 0, flight01: 0 };
+  private readonly projected = new Vector3();
+  private readonly rayPoint = new Vector3();
+  private readonly listener = { x: 0, z: 0 };
+  private readonly vfxContext: VfxContext;
+  private readonly sfxContext: SfxContext;
+
+  constructor(private readonly deps: GameDeps) {
+    const { container, scene, quality, player, camera } = deps;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.world = createCombatWorld({ seed: seedFromUrl(), idPrefix: 'local' });
+    this.playerId = spawnPlayer(this.world, { x: 0, z: 0 });
+    this.spawner = new WaveSpawner(this.world.options.seed);
+    this.presenter = new EntityPresenter(scene, player, () => this.playerId);
+    this.screenFlash = createScreenFlash(container);
+    this.hitfeel = new HitFeel(
+      {
+        shake: (intensity, duration) => camera.shake(intensity, duration),
+        screenFlash: (spec) => this.screenFlash.flash(spec),
+      },
+      { reducedMotion },
+    );
+    this.vfx = createVfx(scene, quality);
+    this.sfx = createSfx();
+    this.sfx.setMuted(readStoredMute());
+    this.floats = createDamageNumbers(container, { reducedMotion });
+    this.combatHud = createCombatHud(container);
+    this.vfxContext = { positionOf: this.presenter.positionOf };
+    this.sfxContext = { listener: this.listener, positionOf: this.presenter.positionOf };
+  }
 
   start(): void {
     const { container, gfx, camera } = this.deps;
@@ -69,144 +162,315 @@ export class Game {
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (w <= 0 || h <= 0) return;
+      this.viewWidth = w;
+      this.viewHeight = h;
       gfx.resize(w, h);
       camera.setAspect(w / h);
     };
     const onVisibility = () => {
-      if (document.hidden) {
-        this.paused = true;
-      } else {
-        this.paused = false;
-        this.resumeClock();
-      }
+      this.paused = document.hidden;
+      if (!this.paused) this.resumeClock();
     };
-    window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
+    const onGesture = () => this.sfx.unlock();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      this.toggleMute();
+    };
+    const listen = <K extends keyof WindowEventMap>(
+      type: K,
+      fn: (e: WindowEventMap[K]) => void,
+      options?: AddEventListenerOptions,
+    ) => {
+      window.addEventListener(type, fn, options);
+      this.cleanup.push(() => window.removeEventListener(type, fn, options));
+    };
+    listen('resize', onResize);
+    listen('orientationchange', onResize);
+    listen('pointerdown', onGesture, { capture: true });
+    listen('touchend', onGesture, { capture: true });
+    listen('keydown', onGesture, { capture: true });
+    listen('keydown', onKey);
     document.addEventListener('visibilitychange', onVisibility);
-    this.cleanup.push(
-      () => window.removeEventListener('resize', onResize),
-      () => window.removeEventListener('orientationchange', onResize),
-      () => document.removeEventListener('visibilitychange', onVisibility),
-    );
+    this.cleanup.push(() => document.removeEventListener('visibilitychange', onVisibility));
+
+    onResize();
     this.paused = document.hidden;
-    this.installDebugHook();
+    this.installDevHook();
     void gfx.renderer.setAnimationLoop((now: number) => this.frame(now));
   }
 
   dispose(): void {
     void this.deps.gfx.renderer.setAnimationLoop(null);
     for (const fn of this.cleanup.splice(0)) fn();
+    this.presenter.dispose();
+    this.vfx.dispose();
+    this.floats.dispose();
+    this.combatHud.dispose();
+    this.screenFlash.dispose();
   }
 
-  /** Drop accumulated time and interpolation history (tab hidden, long stall). */
+  toggleMute(): void {
+    const muted = !this.sfx.muted;
+    this.sfx.setMuted(muted);
+    storeMute(muted);
+    this.combatHud.toast(t(muted ? 'muted' : 'unmuted'));
+  }
+
   private resumeClock(): void {
     this.resync = true;
     this.clock.reset();
-    this.prev = this.curr;
-    // Pending flight presses are kept: a latched edge is never dropped.
   }
 
   private frame(time: number | undefined): void {
     if (this.paused) return;
-    const now = typeof time === 'number' && Number.isFinite(time) ? time : performance.now();
-    let rawDt = 0;
-    if (this.resync) {
-      this.resync = false;
-    } else {
-      rawDt = Math.max(0, (now - this.last) / 1000);
-    }
-    this.last = now;
-    const frameDt = Math.min(rawDt, this.clock.maxFrameDt);
-    this.frameCount++;
+    const nowMs = typeof time === 'number' && Number.isFinite(time) ? time : performance.now();
+    const realDt = this.resync ? 0 : Math.max(0, (nowMs - this.lastFrameMs) / 1000);
+    this.resync = false;
+    this.lastFrameMs = nowMs;
+    const frameDt = Math.min(realDt, this.clock.maxFrameDt);
+    this.stats.frames++;
 
-    const { input, player, camera, scenery, gfx, hud } = this.deps;
+    const frame = this.deps.input.poll();
+    this.stats.lastInput = frame;
+    this.readInput(frame);
 
-    // --- Input: sample once per frame; latch edges until a tick consumes them ---------------
-    const f = input.poll();
-    this.lastInput = f;
-    if (f.toggleFlight) this.flightToggle.press();
-    // Camera-relative → world XZ (fixed yaw). Screen up = (-sin, -cos), right = (cos, -sin).
-    const sy = Math.sin(camera.yaw);
-    const cy = Math.cos(camera.yaw);
-    this.moveX = f.moveX * cy - f.moveY * sy;
-    this.moveZ = -f.moveX * sy - f.moveY * cy;
-
-    // --- Fixed-step simulation ----------------------------------------------------------------
     const ticks = this.clock.advance(frameDt);
-    for (let i = 0; i < ticks; i++) {
-      this.prev = this.curr;
-      this.curr = stepMovement(
-        this.curr,
-        { moveX: this.moveX, moveZ: this.moveZ, toggleFlight: this.flightToggle.consume() },
-        MOVEMENT_DT,
-      );
-      this.tickCount++;
+    let events = 0;
+    for (let i = 0; i < ticks; i++) events += this.tick();
+
+    this.present(frameDt, realDt, nowMs / 1000, ticks, events, frame);
+  }
+
+  private readInput(f: InputFrame): void {
+    const yaw = this.deps.camera.yaw;
+    if (f.toggleFlight) this.flightLatch.press();
+    this.buttons.press(f.combat);
+    const move = screenToWorld(f.moveX, f.moveY, yaw);
+    this.moveX = move.x;
+    this.moveZ = move.z;
+
+    const aim = f.aim;
+    if (!aim) this.aim = { kind: 'none' };
+    else if (aim.kind === 'stick') {
+      const d = screenToWorld(aim.x, aim.y, yaw);
+      this.aim = { kind: 'direction', x: d.x, z: d.z };
+    } else {
+      this.aim = this.pointerGroundPoint(aim.ndcX, aim.ndcY) ?? { kind: 'none' };
+    }
+  }
+
+  private pointerGroundPoint(ndcX: number, ndcY: number): Aim | undefined {
+    const cam = this.deps.camera.camera;
+    const dir = this.rayPoint.set(ndcX, ndcY, 0.5).unproject(cam).sub(cam.position);
+    if (dir.y >= -1e-6) return undefined;
+    const k = -cam.position.y / dir.y;
+    return { kind: 'point', x: cam.position.x + dir.x * k, z: cam.position.z + dir.z * k };
+  }
+
+  private aimFor(player: CombatEntityView | undefined): { x: number; z: number } {
+    const aim = this.aim;
+    if (aim.kind === 'direction') return aim;
+    if (aim.kind === 'point' && player) {
+      return aimToward(player.movement.x, player.movement.z, aim.x, aim.z);
+    }
+    return { x: 0, z: 0 };
+  }
+
+  private tick(): number {
+    const world = this.world;
+    this.updateRespawn();
+
+    const player = getEntity(world, this.playerId);
+    const aim = this.aimFor(player);
+    const pressed = this.buttons.consume();
+    for (const slot of COMBAT_SLOTS) if (pressed[slot]) this.stats.pressed[slot]++;
+    this.inputs.set(this.playerId, {
+      move: { moveX: this.moveX, moveZ: this.moveZ, toggleFlight: this.flightLatch.consume() },
+      aimX: aim.x,
+      aimZ: aim.z,
+      pressed,
+    });
+
+    const events = stepCombat(world, this.inputs);
+    if (this.injected.length) events.push(...this.injected.splice(0));
+
+    this.presenter.afterTick(getEntities(world), world.tick, events);
+    this.hitfeel.onTick(events, world.tick * MOVEMENT_DT, this.playerId);
+    this.vfx.onEvents(events, this.vfxContext);
+    this.sfx.onEvents(events, this.sfxContext);
+    this.spawnCombatText(events);
+    this.updateArena(events);
+
+    for (const e of events) this.stats.eventCounts[e.type] = (this.stats.eventCounts[e.type] ?? 0) + 1;
+    this.stats.ticks++;
+    return events.length;
+  }
+
+  private spawnCombatText(events: readonly CombatEvent[]): void {
+    for (const text of combatTexts(events, this.playerId)) {
+      const entity = this.presenter.get(text.target);
+      const pos = entity?.position;
+      const x = pos?.x ?? text.x;
+      const z = pos?.z ?? text.z;
+      if (x === undefined || z === undefined) continue;
+      const height = entity ? BODY_HEIGHT[entity.kind] : BODY_HEIGHT.inkling;
+      this.floats.spawn({
+        x,
+        y: (pos?.y ?? 0) + height + TEXT_LIFT,
+        z,
+        text: text.text,
+        style: text.style,
+        caption: text.caption,
+      });
+    }
+  }
+
+  private updateArena(events: readonly CombatEvent[]): void {
+    const world = this.world;
+    let alive = 0;
+    for (const v of getEntities(world)) if (v.team === 'enemy' && v.action !== 'dead') alive++;
+    this.stats.aliveEnemies = alive;
+
+    const player = getEntity(world, this.playerId);
+    const plan = this.spawner.update(MOVEMENT_DT, alive, player?.movement.x ?? 0, player?.movement.z ?? 0);
+    if (plan) {
+      for (const s of plan) spawnEnemy(world, s.kind, s.x, s.z);
+      this.stats.wave = this.spawner.wave;
+      this.combatHud.banner(t('waveIncoming'), WAVE_BANNER_SECONDS, 'seal');
     }
 
-    // --- Interpolated presentation ------------------------------------------------------------
-    const r = interpolate(this.prev, this.curr, this.clock.alpha);
-    const airborne = isAirborne(this.curr.mode);
+    const playerDied = events.some((e) => e.type === 'death' && e.target === this.playerId);
+    if (this.respawnIn === null && (playerDied || player?.action === 'dead')) {
+      this.respawnIn = RESPAWN_DELAY;
+      this.combatHud.banner(t('defeated'), RESPAWN_DELAY - 0.4);
+    }
+  }
+
+  private updateRespawn(): void {
+    if (this.respawnIn === null) return;
+    this.respawnIn -= MOVEMENT_DT;
+    if (this.respawnIn > 0) return;
+    this.respawnIn = null;
+    spawnPlayer(this.world, { id: this.playerId, x: 0, z: 0 });
+    this.presenter.resetHistory(this.playerId);
+    this.hitfeel.forget(this.playerId);
+  }
+
+  private present(
+    frameDt: number,
+    realDt: number,
+    realNow: number,
+    ticks: number,
+    events: number,
+    input: InputFrame,
+  ): void {
+    const { camera, scenery, gfx, hud } = this.deps;
+    const renderTime = (this.world.tick - 1 + this.clock.alpha) * MOVEMENT_DT;
+    const dt = Math.max(0, renderTime - this.renderTime);
+    this.renderTime = renderTime;
+
+    this.hitfeel.advance(renderTime, dt, realNow);
+    this.presenter.render(renderTime, dt, realNow, realDt, this.hitfeel);
+
+    const local = this.presenter.get(this.playerId);
+    const s = local?.sample;
+    if (s) {
+      this.cameraTarget.set(s.x, s.altitude, s.z);
+      this.cameraHint.velocityX = s.vx;
+      this.cameraHint.velocityZ = s.vz;
+      this.cameraHint.flight01 = s.altitude / MOVEMENT.flightAltitude;
+      this.listener.x = s.x;
+      this.listener.z = s.z;
+    }
+    camera.update(frameDt, this.cameraTarget, this.cameraHint);
+    scenery.update(frameDt, camera.focus);
+    this.vfx.update(dt * this.hitfeel.timeScale, this.vfxContext);
+    gfx.render();
+
+    this.floats.update(realDt, this.project);
+    this.combatHud.update(realDt, s, this.enemyBars());
+    this.screenFlash.update(realDt);
+
+    const view = getEntity(this.world, this.playerId);
+    this.syncControls(view);
+
+    const info = gfx.renderer.info?.render;
+    hud.update(realDt, {
+      mode: view?.movement.mode ?? '-',
+      x: s?.x,
+      z: s?.z,
+      altitude: s?.altitude,
+      speed: s ? Math.hypot(s.vx, s.vz) : 0,
+      drawCalls: info?.drawCalls,
+      triangles: info?.triangles,
+      ticks,
+      device: input.device,
+      entities: this.presenter.size,
+      enemies: this.stats.aliveEnemies,
+      wave: this.stats.wave,
+      events,
+      action: view ? (view.skillId ?? view.action) : undefined,
+    });
+  }
+
+  private readonly project: Projector = (x, y, z, out) => {
+    const v = this.projected.set(x, y, z).project(this.deps.camera.camera);
+    if (v.z < -1 || v.z > 1) return false;
+    out.x = (v.x + 1) * 0.5 * this.viewWidth;
+    out.y = (1 - v.y) * 0.5 * this.viewHeight;
+    return true;
+  };
+
+  private enemyBars(): EnemyBarInfo[] {
+    const bars: EnemyBarInfo[] = [];
+    const screen = { x: 0, y: 0 };
+    for (const e of this.presenter.all()) {
+      const s = e.sample;
+      if (e.team !== 'enemy' || !s) continue;
+      const onScreen = this.project(e.position.x, e.position.y + BODY_HEIGHT[e.kind] + BAR_LIFT, e.position.z, screen);
+      bars.push({
+        id: e.id,
+        kind: e.kind,
+        hp: s.hp,
+        maxHp: s.maxHp,
+        poise: s.poise,
+        maxPoise: s.maxPoise,
+        marks: s.thunderMarks,
+        sx: onScreen ? screen.x : undefined,
+        sy: onScreen ? screen.y : undefined,
+        dying: e.dying,
+      });
+    }
+    return bars;
+  }
+
+  private syncControls(view: CombatEntityView | undefined): void {
+    const input = this.deps.input;
+    const airborne = view ? isAirborne(view.movement.mode) : false;
+    const canFight = !!view && !airborne && view.action !== 'dead';
     if (airborne !== this.wasAirborne) {
       this.wasAirborne = airborne;
       input.setFlightActive?.(airborne);
     }
-    const speed = Math.hypot(r.vx, r.vz);
-
-    player.root.position.set(r.x, r.altitude, r.z);
-    player.root.rotation.y = r.facing;
-    player.update(frameDt, {
-      speed01: Math.min(1, speed / maxPlanarSpeed(r.altitude)),
-      flying: airborne,
-    });
-
-    this.target.set(r.x, r.altitude, r.z);
-    this.hint.velocityX = r.vx;
-    this.hint.velocityZ = r.vz;
-    this.hint.flight01 = r.altitude / MOVEMENT.flightAltitude;
-    camera.update(frameDt, this.target, this.hint);
-    scenery.update(frameDt, camera.focus);
-    gfx.render();
-
-    // Read after render: renderer.info resets at the start of each animation frame.
-    const info = gfx.renderer.info?.render;
-    hud.update(rawDt, {
-      mode: this.curr.mode,
-      x: r.x,
-      z: r.z,
-      altitude: r.altitude,
-      speed,
-      drawCalls: info?.drawCalls,
-      triangles: info?.triangles,
-      ticks,
-      device: f.device,
-    });
+    if (canFight !== this.couldFight) {
+      this.couldFight = canFight;
+      input.setCombatEnabled?.(canFight);
+    }
+    input.setCooldowns?.(view?.cooldowns);
   }
 
-  private installDebugHook(): void {
+  private installDevHook(): void {
     if (!import.meta.env.DEV) return;
-    const game = this;
-    const hook: XianmiDebugHook = {
-      get state() {
-        return { ...game.curr };
-      },
-      get ticks() {
-        return game.tickCount;
-      },
-      get frames() {
-        return game.frameCount;
-      },
-      get lastInput() {
-        return game.lastInput;
-      },
-      get cameraPosition() {
-        const p = game.deps.camera.camera.position;
-        return { x: p.x, y: p.y, z: p.z };
-      },
-      shake: (i, d) => game.deps.camera.shake(i, d),
-    };
-    (window as unknown as { __xianmi?: XianmiDebugHook }).__xianmi = hook;
-    this.cleanup.push(() => {
-      delete (window as unknown as { __xianmi?: XianmiDebugHook }).__xianmi;
-    });
+    this.cleanup.push(
+      installDevHook({
+        world: this.world,
+        camera: this.deps.camera,
+        stats: this.stats,
+        playerId: () => this.playerId,
+        press: (slot: CombatButton, count: number) => this.buttons.press({ [slot]: count }),
+        inject: (events) => this.injected.push(...events),
+        muted: () => this.sfx.muted,
+      }),
+    );
   }
 }

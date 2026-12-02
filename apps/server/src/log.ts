@@ -1,4 +1,3 @@
-// Minimal structured logger: one JSON object per line on stdout/stderr. No dependencies.
 import type { LogLevel } from './config';
 
 export type LogFields = Record<string, unknown>;
@@ -8,7 +7,6 @@ export interface Logger {
   info(event: string, fields?: LogFields): void;
   warn(event: string, fields?: LogFields): void;
   error(event: string, fields?: LogFields): void;
-  /** A logger that adds `fields` to every line. */
   child(fields: LogFields): Logger;
 }
 
@@ -17,7 +15,6 @@ const RANK: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 4
 export interface LoggerOptions {
   level: LogLevel;
   base?: LogFields;
-  /** Line sink; defaults to stdout (debug/info) and stderr (warn/error). */
   write?: (line: string, level: Exclude<LogLevel, 'silent'>) => void;
 }
 

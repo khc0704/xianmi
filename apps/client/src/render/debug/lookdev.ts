@@ -1,12 +1,4 @@
-// Look-dev harness for the render team (not part of the game build).
-// Open /src/render/debug/lookdev.html?backend=webgl2 on the dev server. URL params:
-//   fly=1          character in flight pose (御劍)      speed=0..1   movement speed
-//   yaw=deg        character facing                    dist=m       camera distance (default 4.5)
-//   pitch=deg      camera pitch (default 20)           at=x,z       character position
-//   t=s            seconds of animation to simulate before the first frame (e.g. mid take-off)
-//   scenery=0      character only on paper
-//   cam=game       emulate the gameplay follow camera (pitch 50°, 20 m, FOV 40°) at `at`
-//   cam=flight     emulate the flight camera (pitch 55°, 27 m)
+// Look-dev harness (not in the game build). URL params: docs/tech/ink-rendering.md.
 import { PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
 import { detectQuality } from '../../platform/quality';
 import { createRenderer } from '../renderer';
@@ -46,17 +38,21 @@ async function main(): Promise<void> {
   camera.lookAt(target);
   scene.background ??= paperColor;
 
-  // Pre-roll animation so poses/transitions can be captured deterministically.
   const preroll = num('t', 1.5);
   for (let t = 0; t < preroll; t += 1 / 60) ch.update(1 / 60, { speed01: speed, flying: fly });
 
   let last = performance.now();
+  let frame = 0;
   gfx.renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (q.get('freeze') !== '1') ch.update(dt, { speed01: speed, flying: fly });
     scenery?.update(dt, new Vector3(target.x, 0, target.z));
     gfx.render();
+    if (++frame === 10) {
+      const { drawCalls, triangles } = gfx.renderer.info.render;
+      console.info(`[lookdev] tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
+    }
   });
 }
 

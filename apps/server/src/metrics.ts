@@ -1,5 +1,3 @@
-// In-process metrics: counters and a bounded sample window for percentiles. No dependencies.
-
 export class SampleWindow {
   private readonly buf: Float64Array;
   private n = 0;
@@ -34,7 +32,6 @@ export class SampleWindow {
   }
 }
 
-/** Named monotonic counters. */
 export class Counters {
   private readonly values = new Map<string, number>();
 
@@ -53,11 +50,8 @@ export class Counters {
 
 export class Metrics {
   readonly counters = new Counters();
-  /** Wall time of one world tick (all lines), ms. */
   readonly tickMs = new SampleWindow();
-  /** How late a tick started relative to its schedule, ms (event-loop pressure). */
   readonly tickLateMs = new SampleWindow();
-  /** Start of the current measurement window (performance.now ms) and counter values at that point. */
   private windowStart: number;
   private windowBase: Record<string, number> = {};
 
@@ -65,7 +59,6 @@ export class Metrics {
     this.windowStart = now();
   }
 
-  /** Start a fresh measurement window (e.g. after load-test warm-up). */
   resetWindow(): void {
     this.tickMs.reset();
     this.tickLateMs.reset();
@@ -73,7 +66,6 @@ export class Metrics {
     this.windowBase = this.counters.snapshot();
   }
 
-  /** Counters accumulated since the last `resetWindow`, plus the window length. */
   window(): { seconds: number; counters: Record<string, number> } {
     const all = this.counters.snapshot();
     const out: Record<string, number> = {};

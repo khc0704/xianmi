@@ -1,6 +1,4 @@
-// Geometry helpers: per-vertex ink attributes and merging (keeps draw calls low).
-// (three/addons' BufferGeometryUtils imports bare `three`, which the project forbids — hence our own.)
-// Owner: technical artist (render team).
+// three/addons' BufferGeometryUtils imports bare `three` (forbidden here), hence mergeGeometries.
 import {
   BufferAttribute,
   BufferGeometry,
@@ -11,10 +9,6 @@ import {
   Vector3,
 } from 'three/webgpu';
 
-/**
- * Tag a geometry with a constant `ink` attribute: x = ink tone of the lit side (0 焦 … 1 paper),
- * y = pigment amount (0..1), z = free per-use channel (mist fade, sway weight …).
- */
 export function paint(geo: BufferGeometry, tone: number, pigment = 0, extra = 0): BufferGeometry {
   const n = geo.getAttribute('position').count;
   const arr = new Float32Array(n * 3);
@@ -27,7 +21,6 @@ export function paint(geo: BufferGeometry, tone: number, pigment = 0, extra = 0)
   return geo;
 }
 
-/** Set the `ink` attribute per vertex from a callback receiving the vertex position. */
 export function paintBy(
   geo: BufferGeometry,
   fn: (p: Vector3, i: number) => readonly [number, number, number],
@@ -51,7 +44,6 @@ const _q = new Quaternion();
 const _e = new Euler();
 const _s = new Vector3();
 
-/** Apply a TRS transform in place and return the geometry (chainable). */
 export function place(
   geo: BufferGeometry,
   pos: readonly [number, number, number] = [0, 0, 0],
@@ -67,10 +59,6 @@ export function place(
   return geo;
 }
 
-/**
- * Merge geometries sharing the attributes `position`, `normal` and `ink` (others are dropped).
- * Indexed and non-indexed inputs are both fine; the result is indexed.
- */
 export function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
   const names = ['position', 'normal', 'ink'] as const;
   let vCount = 0;
@@ -117,7 +105,6 @@ export function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
   return out;
 }
 
-/** Displace vertices along their normals by `fn(p)` metres (call computeVertexNormals after). */
 export function displace(geo: BufferGeometry, fn: (p: Vector3) => number): BufferGeometry {
   const pos = geo.getAttribute('position');
   const nrm = geo.getAttribute('normal');
@@ -133,7 +120,6 @@ export function displace(geo: BufferGeometry, fn: (p: Vector3) => number): Buffe
   return geo;
 }
 
-/** Tapered tube along a Catmull-Rom curve; `ink` filled by `tone(t)` (t = 0 base … 1 tip). */
 export function tube(
   points: Vector3[],
   r0: number,

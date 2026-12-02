@@ -25,7 +25,7 @@ async function boot(): Promise<void> {
   const input = createInput(container, quality);
   const hud = createHud(container, { backend: gfx.backend, quality });
 
-  const game = new Game({ container, gfx, scene, scenery, camera, player, input, hud });
+  const game = new Game({ container, gfx, scene, scenery, camera, player, input, hud, quality });
   game.start();
 }
 

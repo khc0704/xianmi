@@ -1,6 +1,3 @@
-// Props: pines (松), bamboo (竹), plum blossom (梅), rocks (石), grass tufts and stepping stones.
-// All procedural, merged per variant and drawn with InstancedMesh (one draw call per variant).
-// Owner: technical artist (render team).
 import {
   BufferAttribute,
   BufferGeometry,
@@ -24,11 +21,6 @@ import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DI
 import { fbm2, rng, valueNoise3 } from './random';
 import type { Footprint } from './terrain';
 
-// ---------------------------------------------------------------------------------------------
-// Geometry builders
-// ---------------------------------------------------------------------------------------------
-
-/** Lumpy blob (foliage pad, blossom, rock): radially displaced sphere. */
 function blob(
   radius: number,
   scale: readonly [number, number, number],
@@ -55,10 +47,6 @@ function blob(
 const swayBy = (height: number, power = 2) => (p: Vector3) =>
   Math.pow(Math.max(0, p.y) / height, power);
 
-/**
- * Pine needle pad: a fan of 3-4 overlapping flattened clumps (the layered "cloud" foliage of
- * painted pines). Dark ink on top, 焦墨 underneath.
- */
 function needlePad(
   at: Vector3,
   ang: number,
@@ -102,7 +90,6 @@ function pineGeometry(seed: number): BufferGeometry {
   const sway = swayBy(H, 2);
   parts.push(tube(trunkPts, 0.38, 0.1, (t) => 0.42 - 0.12 * t, sway, 7, 12));
   const trunk = new CatmullRomCurve3(trunkPts);
-  // Tiers of near-horizontal branches ending in flat needle pads (Huangshan pine silhouette).
   const tiers = 4 + Math.floor(r() * 2);
   for (let i = 0; i < tiers; i++) {
     const t = 0.42 + (i / tiers) * 0.55;
@@ -149,7 +136,6 @@ function bambooGeometry(seed: number): BufferGeometry {
         nodes * 2,
       ),
     );
-    // Leaves: dark slender blades (個 / 介 strokes) clustered on the upper culm.
     const curve = new CatmullRomCurve3(pts);
     const leaves = 26 + Math.floor(r() * 14);
     for (let l = 0; l < leaves; l++) {
@@ -169,7 +155,6 @@ function bambooGeometry(seed: number): BufferGeometry {
   return mergeGeometries(parts);
 }
 
-/** Thin diamond blade lying along +X from the origin (used for bamboo leaves). */
 function leafBlade(len: number, w: number): BufferGeometry {
   const pos = new Float32Array([0, 0, 0, len * 0.35, 0.01, w, len * 0.35, 0.01, -w, len, -0.02, 0]);
   const g = new BufferGeometry();
@@ -184,7 +169,6 @@ function plumGeometry(seed: number): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const H = 4.2;
   const sway = swayBy(H + 1, 2);
-  // Angular, zig-zag trunk — plum branches are painted with abrupt turns.
   const trunkPts = [
     new Vector3(0, 0, 0),
     new Vector3(0.5, 1.2, 0.1),
@@ -228,7 +212,6 @@ function plumGeometry(seed: number): BufferGeometry {
 
 function rockGeometry(seed: number, flat: boolean): BufferGeometry {
   const g = flat ? blob(1, [1.3, 0.5, 1.0], 0.6, seed, 1) : blob(1, [0.95, 1.1, 0.8], 0.9, seed, 1);
-  // Push the bottom slightly below ground so rocks sit in the earth.
   g.translate(0, flat ? 0.22 : 0.45, 0);
   return paintBy(g, (p) => [0.66 + p.y * 0.05, 0.12, 0]);
 }
@@ -271,17 +254,11 @@ function grassTuftGeometry(seed: number): BufferGeometry {
   return g;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Placement
-// ---------------------------------------------------------------------------------------------
-
 interface Placement {
   x: number;
   z: number;
-  /** Rotation about Y. */
   yaw: number;
   scale: number | readonly [number, number, number];
-  /** Tilt (radians) about the horizontal axis perpendicular to `tiltDir`. */
   tilt?: number;
   tiltDir?: number;
 }
@@ -297,7 +274,6 @@ export interface PropPlan {
   footprints: Footprint[];
 }
 
-/** Deterministic layout of all props. Nothing taller than a grass tuft inside CLEAR_RADIUS. */
 export function planProps(grassCount: number): PropPlan {
   const r = rng(0x7a11);
   const plan: PropPlan = {
@@ -314,7 +290,6 @@ export function planProps(grassCount: number): PropPlan {
   const fp = (x: number, z: number, radius: number, ao: number, moss: number) =>
     plan.footprints.push({ x, z, radius, ao, moss });
 
-  // Cliff-edge pines along the north rim, leaning out over the abyss (迎客松).
   const rimPines = [-2.45, -2.05, -1.78, -1.32, -1.02, -0.62];
   rimPines.forEach((th, i) => {
     const d = rimRadius(th) - 2.2 - r() * 1.5;
@@ -324,7 +299,6 @@ export function planProps(grassCount: number): PropPlan {
     (i % 2 ? plan.pinesA : plan.pinesB).push(p);
     fp(x, z, 2.6, 0.5, 0.7);
   });
-  // Scattered pines elsewhere on the plateau.
   const pineSpots: [number, number][] = [
     [-31, -8],
     [-54, 6],
@@ -341,7 +315,6 @@ export function planProps(grassCount: number): PropPlan {
     fp(x, z, 2.8, 0.45, 0.5);
   });
 
-  // Bamboo grove to the east.
   for (let i = 0; i < 9; i++) {
     const a = r() * Math.PI * 2;
     const d = Math.sqrt(r()) * 10;
@@ -352,7 +325,6 @@ export function planProps(grassCount: number): PropPlan {
     fp(x, z, 2.4, 0.45, 0.4);
   }
 
-  // Plum trees by the water (朱砂 accent, source of the falling petals).
   const plumSpots: [number, number][] = [
     [-26, -12],
     [27, -15],
@@ -370,7 +342,6 @@ export function planProps(grassCount: number): PropPlan {
     fp(px, pz, 2.2, 0.45, 0.6);
   });
 
-  // Rocks: rim outcrops, lake shore, grove and pine bases.
   for (let i = 0; i < 26; i++) {
     const th = -Math.PI + r() * Math.PI * 2;
     const d = rimRadius(th) - 1.5 - r() * 4;
@@ -401,7 +372,6 @@ export function planProps(grassCount: number): PropPlan {
     fp(x, z, s * 1.2, 0.5, 0.8);
   }
 
-  // Stepping stones across the stream just north of the origin (flat, walkable).
   for (let i = -2; i <= 2; i++) {
     const u = -6;
     const ax = STREAM_ORIGIN.x + STREAM_DIR.x * u;
@@ -413,7 +383,6 @@ export function planProps(grassCount: number): PropPlan {
     plan.rocksFlat.push({ x, z, yaw: r() * 6.28, scale: [0.42 + r() * 0.1, 0.14, 0.36 + r() * 0.1] });
   }
 
-  // Grass tufts: denser on banks and meadow patches, none in water.
   let tries = 0;
   while (plan.grass.length < grassCount && tries < grassCount * 12) {
     tries++;
@@ -427,7 +396,6 @@ export function planProps(grassCount: number): PropPlan {
     const meadow = fbm2(x * 0.06 + 2, z * 0.06 - 3, 3);
     const p = Math.max(bank * 0.9, (meadow - 0.45) * 2.2);
     if (r() > p) continue;
-    // Banks grow tall reeds (蘆葦): the same strokes, scaled up.
     const reed = bank > 0.45 && r() < 0.55;
     const s = reed ? 1.7 + r() * 1.3 : 0.7 + r() * 0.7;
     plan.grass.push({ x, z, yaw: r() * 6.28, scale: reed ? [s * 0.8, s, s * 0.8] : s });
@@ -435,11 +403,6 @@ export function planProps(grassCount: number): PropPlan {
   return plan;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Meshes
-// ---------------------------------------------------------------------------------------------
-
-/** Wind sway: displaces vertices along the wind by `ink.z` (0 at the root … 1 at the tip). */
 function windSway(amplitude: number, freq = 1.3): Node<'vec3'> {
   const w = attribute<'vec3'>('ink', 'vec3').z;
   const p = positionLocal;
@@ -461,7 +424,6 @@ function instanced(geo: BufferGeometry, material: Material, list: Placement[], n
   list.forEach((pl, i) => {
     q.setFromEuler(new Euler(0, pl.yaw, 0));
     if (pl.tilt && pl.tiltDir !== undefined) {
-      // Tilt outward along tiltDir (polar angle in XZ).
       const axis = new Vector3(-Math.sin(pl.tiltDir), 0, Math.cos(pl.tiltDir)).normalize();
       qt.setFromAxisAngle(axis, -pl.tilt);
       q.premultiply(qt);

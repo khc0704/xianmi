@@ -1,5 +1,3 @@
-// Realtime game server entry point. `pnpm --filter @xianmi/server dev` (or `pnpm dev:server`).
-// Configuration: environment variables, see config.ts (PORT=7300 by default).
 import { loadConfig } from './config';
 import { createLogger } from './log';
 import { startServer } from './server';

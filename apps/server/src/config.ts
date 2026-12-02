@@ -1,64 +1,41 @@
-// Server configuration from environment variables, with sane defaults. Owner: backend engineer.
 import { MOVEMENT } from '@xianmi/shared';
 
 export interface ServerConfig {
-  /** Logical 區服 id (D-006: ids stay globally unique regardless; this is for logs / routing). */
   serverId: string;
   host: string;
-  /** 0 = pick a free port (tests). */
   port: number;
-  /** Comma-separated Origin allowlist; empty = allow any (dev). */
   allowedOrigins: string[];
-  /** Trust X-Forwarded-For for the client IP (only behind our own proxy / load balancer). */
   trustProxy: boolean;
-  /** Serve /metrics to non-loopback addresses. */
   metricsPublic: boolean;
   logLevel: LogLevel;
-  /** Periodic stats log interval; 0 disables. */
   statsIntervalMs: number;
 
-  // --- Gateway -----------------------------------------------------------------------------
   maxConnections: number;
-  /** 0 = unlimited. */
   maxConnectionsPerIp: number;
-  /** Largest accepted frame (bytes). Bigger frames close the socket (ws code 1009). */
   maxMessageBytes: number;
-  /** Token bucket: sustained messages/s and burst size per connection. */
   msgRate: number;
   msgBurst: number;
-  /** Messages dropped by the bucket before the connection is closed (score decays at msgRate/s). */
   rateKickThreshold: number;
-  /** Strikes (malformed / illegal messages) before a PolicyViolation close; decays 1 per strikeDecayMs. */
   strikeLimit: number;
   strikeDecayMs: number;
   helloTimeoutMs: number;
   idleTimeoutMs: number;
-  /** Transport-level ping interval for dead-socket detection. */
   heartbeatMs: number;
-  /** Send buffer above which snapshots are skipped for that client. */
   sendHighWaterBytes: number;
-  /** Congested longer than this -> SlowConsumer close. */
   slowConsumerMs: number;
-  /** A dropped character can be resumed with its token for this long. */
   resumeGraceMs: number;
 
-  // --- Zone / simulation ---------------------------------------------------------------------
   zoneId: string;
-  /** Players per line (分線) before a new line opens. */
   lineCapacity: number;
   maxLines: number;
-  /** Simulation rate is fixed by the shared sim. */
   tickRate: number;
-  /** Snapshot rate per client; must divide tickRate. */
   snapshotRate: number;
   aoiEnterRadius: number;
   aoiLeaveRadius: number;
   aoiMaxEntities: number;
   inputQueueMax: number;
-  /** Missing input: repeat the last move scaled by decay^k for up to this many ticks, then stop. */
   starveDecay: number;
   starveMaxRepeatTicks: number;
-  /** Playable square is [-extent, extent] on X and Z. */
   worldHalfExtent: number;
   spawnX: number;
   spawnZ: number;
@@ -111,7 +88,6 @@ export const DEFAULT_CONFIG: ServerConfig = {
 
 type Env = Record<string, string | undefined>;
 
-/** Build a config from env vars (names in UPPER_SNAKE of the field), validating every value. */
 export function loadConfig(env: Env = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {
   const d = DEFAULT_CONFIG;
   const cfg: ServerConfig = {

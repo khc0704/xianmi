@@ -1,7 +1,3 @@
-// Deterministic pseudo-random helpers for procedural content (same world on every boot).
-// Owner: technical artist (render team).
-
-/** mulberry32 — small, fast, good enough for scattering props. Returns floats in [0, 1). */
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -20,14 +16,12 @@ export const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Cheap 2D hash -> [0, 1). */
 export function hash2(x: number, y: number): number {
   let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Smooth 2D value noise in [0, 1] (non-tiling, for CPU-side placement and displacement). */
 export function valueNoise2(x: number, y: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -42,7 +36,6 @@ export function valueNoise2(x: number, y: number): number {
   return lerp(lerp(a, b, u), lerp(c, d, u), v);
 }
 
-/** Fractal value noise in roughly [0, 1]. */
 export function fbm2(x: number, y: number, octaves = 4): number {
   let sum = 0;
   let amp = 0.5;
@@ -57,7 +50,6 @@ export function fbm2(x: number, y: number, octaves = 4): number {
   return sum / norm;
 }
 
-/** 3D value noise in [0, 1] (CPU mesh displacement). */
 export function valueNoise3(x: number, y: number, z: number): number {
   const zi = Math.floor(z);
   const zf = z - zi;

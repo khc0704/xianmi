@@ -1,18 +1,3 @@
-// Gateway: WebSocket connections, handshake, per-connection limits, routing to zone lines.
-// Owner: backend engineer.
-//
-// Trust boundary. Every frame is: rate-limited -> decoded by the codec -> validated by
-// `validateC2S` -> dispatched. Nothing a client sends is used before validation, and clients can
-// only send intents (hello / input / ping); positions only ever come from the simulation.
-//
-// Abuse handling:
-// - Upgrade refused (HTTP 403/503) on bad Origin, global or per-IP connection caps.
-// - Oversized frame: closed by `ws` itself (1009).
-// - Token bucket per connection: excess messages are dropped (throttled); a decaying score of
-//   dropped messages above `rateKickThreshold` closes with RateLimited.
-// - Malformed / invalid / out-of-order messages: dropped + one strike; strikes decay over time;
-//   above `strikeLimit` closes with PolicyViolation. The first message must be `hello`.
-// - No hello in time, idle, dead TCP (no transport pong) or a send buffer that never drains: closed.
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
@@ -40,26 +25,29 @@ export interface GatewayDeps {
   log: Logger;
   metrics: Metrics;
   codec: Codec;
-  /** Server clock on the tick timeline (ms), for welcome / pong. */
   serverTimeMs: () => number;
-  /** Monotonic wall clock (ms) for timeouts and rate limits. */
   now?: () => number;
 }
 
-/** A resumable character session (in memory until accounts exist). */
 interface Session {
   token: string;
   playerId: string;
   name: string;
-  /** Last line and state, kept while offline so a reconnect resumes in place. */
   room?: ZoneRoom;
   state?: MovementState;
   conn?: Connection;
-  /** While offline: when the session is forgotten. */
   expiresAt: number;
 }
 
 const WS_PATHS = new Set(['/', '/ws']);
+
+function serverFrameBytes(payload: number): number {
+  return payload + (payload < 126 ? 2 : payload < 65536 ? 4 : 10);
+}
+
+function clientFrameBytes(maskedPayload: number): number {
+  return serverFrameBytes(maskedPayload) + 4;
+}
 
 export class Gateway {
   readonly connections = new Set<Connection>();
@@ -86,7 +74,6 @@ export class Gateway {
     for (const t of this.timers) t.unref();
   }
 
-  /** Close every connection (server shutdown). */
   close(code: number = CloseCode.Shutdown, reason = 'server shutting down'): void {
     for (const t of this.timers.splice(0)) clearInterval(t);
     for (const c of [...this.connections]) c.kick(code, reason);
@@ -96,8 +83,6 @@ export class Gateway {
   get sessionCount(): number {
     return this.sessions.size;
   }
-
-  // --- Upgrade / connection -------------------------------------------------------------------
 
   private clientIp(req: IncomingMessage): string {
     if (this.deps.cfg.trustProxy) {
@@ -137,7 +122,6 @@ export class Gateway {
     this.deps.log.debug('conn.open', { conn: conn.id, ip });
   }
 
-  /** Called exactly once per connection, from Connection.cleanup. */
   onConnectionClosed(conn: Connection): void {
     this.connections.delete(conn);
     const n = (this.perIp.get(conn.ip) ?? 1) - 1;
@@ -145,9 +129,6 @@ export class Gateway {
     else this.perIp.set(conn.ip, n);
   }
 
-  // --- Sessions -------------------------------------------------------------------------------
-
-  /** Resolve a hello into (session, line); kicks a still-connected previous owner of the session. */
   enter(
     conn: Connection,
     hello: HelloMsg,
@@ -168,11 +149,9 @@ export class Gateway {
     session ??= { token: '', playerId: newId('pl'), name: hello.name, expiresAt: 0 };
     const player = room?.join(session.playerId, session.name, conn, session.state);
     if (!room || !player) {
-      // Zone full: keep a resumed character resumable with the same token.
       if (resumed) this.sessions.set(session.token, session);
       return undefined;
     }
-    // Rotate the token on every (re)entry so a leaked token is single-use.
     session.token = newSecret();
     session.conn = conn;
     session.room = room;
@@ -181,15 +160,12 @@ export class Gateway {
     return { session, room, player, resumed };
   }
 
-  /** Keep the character resumable for a grace period after its connection dropped. */
   leaveSession(session: Session, lastState: MovementState): void {
     session.conn = undefined;
     session.state = lastState;
     session.expiresAt = this.now() + this.deps.cfg.resumeGraceMs;
     if (this.deps.cfg.resumeGraceMs <= 0) this.sessions.delete(session.token);
   }
-
-  // --- Periodic -------------------------------------------------------------------------------
 
   private sweep(): void {
     const now = this.now();
@@ -259,16 +235,13 @@ export class Connection implements ClientSink {
     ws.on('close', (code, reason) => this.cleanup(code, reason.toString('utf8')));
   }
 
-  // --- ClientSink -----------------------------------------------------------------------------
-
   send(msg: S2CMessage): void {
     if (this.phase === 'closed' || this.ws.readyState !== WebSocket.OPEN) return;
     const data = this.gw.deps.codec.encode(msg);
     const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
     this.ws.send(buf, { binary: this.gw.deps.codec.frame === 'binary' });
     const c = this.gw.deps.metrics.counters;
-    // Payload + server frame header (unmasked: 2, 4 or 10 bytes).
-    const bytes = buf.length + (buf.length < 126 ? 2 : buf.length < 65536 ? 4 : 10);
+    const bytes = serverFrameBytes(buf.length);
     c.inc('net.out.msgs');
     c.inc('net.out.bytes', bytes);
     c.inc(`net.out.bytes.${msg.t}`, bytes);
@@ -278,8 +251,6 @@ export class Connection implements ClientSink {
     return this.ws.bufferedAmount > this.gw.deps.cfg.sendHighWaterBytes;
   }
 
-  // --- Inbound --------------------------------------------------------------------------------
-
   private onMessage(data: RawData, isBinary: boolean): void {
     if (this.phase === 'closed') return;
     const { metrics, codec } = this.gw.deps;
@@ -287,8 +258,7 @@ export class Connection implements ClientSink {
     this.lastRecv = now;
     const buf = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
     metrics.counters.inc('net.in.msgs');
-    // Client frames are masked: header 6, 8 or 14 bytes.
-    metrics.counters.inc('net.in.bytes', buf.length + (buf.length < 126 ? 6 : buf.length < 65536 ? 8 : 14));
+    metrics.counters.inc('net.in.bytes', clientFrameBytes(buf.length));
 
     if (!this.bucket.take(now)) {
       metrics.counters.inc('net.in.throttled');
@@ -312,7 +282,6 @@ export class Connection implements ClientSink {
       case 'input': {
         if (!this.player || !this.room) return;
         const r = this.room.queueInput(this.player, msg);
-        // Seq must strictly increase; on an ordered stream only a broken or forged client repeats.
         if (r === 'stale') this.strike('stale input seq');
         return;
       }
@@ -370,8 +339,6 @@ export class Connection implements ClientSink {
     if (this.strikes.add(this.gw.now())) this.kick(CloseCode.PolicyViolation, 'too many invalid messages');
   }
 
-  // --- Lifecycle ------------------------------------------------------------------------------
-
   heartbeat(): void {
     if (this.phase === 'closed') return;
     if (!this.alive) {
@@ -381,14 +348,9 @@ export class Connection implements ClientSink {
       return;
     }
     this.alive = false;
-    try {
-      this.ws.ping();
-    } catch {
-      // Socket already closing; the close event cleans up.
-    }
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.ping();
   }
 
-  /** Tell the client why (when the socket is still open), close, and clean up right away. */
   kick(code: number, reason: string): void {
     if (this.phase === 'closed') return;
     const { metrics, log } = this.gw.deps;
@@ -402,7 +364,6 @@ export class Connection implements ClientSink {
     } catch {
       this.ws.terminate();
     }
-    // Clean up synchronously: a resume must be able to re-join the same id immediately.
     this.cleanup(code, reason);
   }
 

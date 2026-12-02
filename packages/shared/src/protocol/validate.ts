@@ -1,8 +1,3 @@
-// Runtime validation of decoded messages. Owner: backend engineer.
-//
-// The server runs `validateC2S` on *every* client message and never looks at a field it did not
-// validate: exact key set (no extras), exact types, finite numbers, integer and range checks.
-// The client runs `validateS2C` defensively (extra keys are tolerated there for forward compat).
 import type { MovementState } from '../movement';
 import {
   LIMITS,
@@ -17,7 +12,6 @@ import {
 
 export type ValidationResult<T> = { ok: true; msg: T } | { ok: false; reason: string };
 
-/** Thrown internally; turned into `{ ok: false }` at the API boundary. */
 class Invalid extends Error {}
 
 function fail(reason: string): never {
@@ -37,7 +31,6 @@ function obj(v: unknown, what: string): Obj {
   return v;
 }
 
-/** Every key of `o` must be in `required` or `optional`, and every `required` key must be present. */
 function exactKeys(o: Obj, required: readonly string[], optional: readonly string[], what: string) {
   for (const k of required) if (!Object.hasOwn(o, k)) fail(`${what}: missing ${k}`);
   for (const k of Object.keys(o)) {
@@ -78,11 +71,9 @@ function arr(v: unknown, maxLen: number, what: string): unknown[] {
   return v;
 }
 
-// Control, format (bidi overrides, zero-width), surrogate, private-use and unassigned code points.
 const FORBIDDEN_NAME_CHARS = /\p{C}/u;
 const HEX_TOKEN = new RegExp(`^[0-9a-f]{${LIMITS.resumeTokenLength}}$`);
 
-/** Display-name rule shared by both ends (the server is the one that enforces it). */
 export function isValidName(v: unknown): v is string {
   if (typeof v !== 'string' || v.length > LIMITS.nameMaxLength * 2) return false;
   if (v !== v.trim()) return false;
@@ -97,10 +88,6 @@ function mode(v: unknown, what: string): MovementMode {
   }
   return v as MovementMode;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Client -> server (strict)
-// ---------------------------------------------------------------------------------------------
 
 function checkC2S(raw: unknown): C2SMessage {
   const o = obj(raw, 'message');
@@ -123,8 +110,6 @@ function checkC2S(raw: unknown): C2SMessage {
       };
     case 'hello': {
       exactKeys(o, ['t', 'v', 'name'], ['resume'], 'hello');
-      // Any integer version is *well-formed*; a mismatch is answered with a clean VersionMismatch
-      // close by the gateway rather than counted as malicious.
       const v = int(o.v, 0, 0xffff, 'hello.v');
       if (!isValidName(o.name)) fail('hello.name: invalid');
       const msg: C2SMessage = { t: 'hello', v, name: o.name };
@@ -140,10 +125,6 @@ function checkC2S(raw: unknown): C2SMessage {
   }
 }
 
-/**
- * Validate an untrusted, already-decoded client message. Returns a fresh object containing only
- * validated fields (never the caller's object), so nothing unchecked can leak further in.
- */
 export function validateC2S(raw: unknown): ValidationResult<C2SMessage> {
   try {
     return { ok: true, msg: checkC2S(raw) };
@@ -152,10 +133,6 @@ export function validateC2S(raw: unknown): ValidationResult<C2SMessage> {
     throw e;
   }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Server -> client (defensive; tolerates extra keys)
-// ---------------------------------------------------------------------------------------------
 
 export function checkMovementState(raw: unknown, what = 'state'): MovementState {
   const o = obj(raw, what);
@@ -257,7 +234,6 @@ function checkS2C(raw: unknown): S2CMessage {
   }
 }
 
-/** Validate a decoded server message (client side). Returns a fresh, validated object. */
 export function validateS2C(raw: unknown): ValidationResult<S2CMessage> {
   try {
     return { ok: true, msg: checkS2C(raw) };

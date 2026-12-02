@@ -1,5 +1,3 @@
-// Per-connection rate limiting: a token bucket plus a decaying violation score.
-
 export class TokenBucket {
   private tokens: number;
   private last: number;
@@ -13,7 +11,6 @@ export class TokenBucket {
     this.last = nowMs;
   }
 
-  /** Take one token; false when the bucket is empty (the message should be dropped). */
   take(nowMs: number, cost = 1): boolean {
     this.refill(nowMs);
     if (this.tokens < cost) return false;
@@ -28,7 +25,6 @@ export class TokenBucket {
   }
 }
 
-/** A score that grows on each violation and decays linearly; `add` reports when it crosses `limit`. */
 export class DecayingScore {
   private value = 0;
   private last: number;
@@ -41,7 +37,6 @@ export class DecayingScore {
     this.last = nowMs;
   }
 
-  /** Add `amount`; returns true once the score exceeds the limit. */
   add(nowMs: number, amount = 1): boolean {
     this.decay(nowMs);
     this.value += amount;

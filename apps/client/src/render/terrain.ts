@@ -1,5 +1,3 @@
-// Terrain: the plateau ground (ink-wash shader with stream, lake, moss dots), its cliffs, and the
-// sea of distant peaks (遠山) below. Owner: technical artist (render team).
 import {
   BufferAttribute,
   BufferGeometry,
@@ -66,20 +64,13 @@ import { hash12 } from './tsl-utils';
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
 
-/** Soft ink stamped onto the ground under props (contact wash) and moss density around them. */
 export interface Footprint {
   x: number;
   z: number;
   radius: number;
-  /** Darkening 0..1 at the centre. */
   ao: number;
-  /** Moss-dot density 0..1 within ~1.6 × radius. */
   moss: number;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Ground data texture (R = contact wash, G = moss density, B = meadow darkness)
-// ---------------------------------------------------------------------------------------------
 
 function buildGroundData(footprints: Footprint[]): DataTexture {
   const size = 256;
@@ -136,10 +127,6 @@ function buildGroundData(footprints: Footprint[]): DataTexture {
   return t;
 }
 
-// ---------------------------------------------------------------------------------------------
-// TSL mirrors of layout.ts
-// ---------------------------------------------------------------------------------------------
-
 function streamTSL(p: Vec2Node) {
   const d = p.sub(vec2(STREAM_ORIGIN.x, STREAM_ORIGIN.z));
   const dir = vec2(STREAM_DIR.x, STREAM_DIR.z);
@@ -176,10 +163,6 @@ function rimTSL(p: Vec2Node): FloatNode {
     .add(sin(th.mul(9).add(0.3)).mul(0.9));
   return base.add(wobble.mul(float(1).sub(north.mul(0.35)))).sub(length(p));
 }
-
-// ---------------------------------------------------------------------------------------------
-// Ground
-// ---------------------------------------------------------------------------------------------
 
 function buildGroundGeometry(): BufferGeometry {
   const seg = 160;
@@ -235,7 +218,6 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
   const n3 = noiseAt(p.mul(0.23), 'b');
   const n4 = noiseAt(p.mul(0.07).add(vec2(0.31, 0.77)), 'r');
 
-  // Mostly bare paper (留白) with a few soft watercolour-like washes whose edges bloom darker.
   const washN = n1.mul(0.7).add(n2.mul(0.3));
   const wash = smoothstep(0.54, 0.74, washN);
   const bloom = smoothstep(0.035, 0.0, abs(washN.sub(0.56))).mul(smoothstep(0.3, 0.6, n3));
@@ -244,16 +226,12 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
     .sub(bloom.mul(0.07))
     .sub(meadow.mul(smoothstep(0.4, 0.8, n4)).mul(0.06))
     .add(n3.sub(0.5).mul(0.04));
-  // Contact wash under props.
   v = v.sub(ao.mul(n3.mul(0.5).add(0.65)).mul(0.42));
-  // Banks: graded wet wash, darkest at the water's edge, broken up like a dry brush.
   const bank = pow(smoothstep(3.8, 0.0, wd), float(1.6)).mul(step(0, wd));
   const bankBreak = smoothstep(0.25, 0.65, n3.mul(0.6).add(n2.mul(0.4)));
   v = v.sub(bank.mul(bankBreak.mul(0.3).add(0.12)));
-  // Rim: ink gathers toward the cliff edge.
   v = v.sub(pow(smoothstep(7, 0, rd), float(1.5)).mul(n2.mul(0.3).add(0.25)));
 
-  // Moss dots (點苔): two jittered dot layers; presence follows moss density × clumping noise.
   const clump = smoothstep(0.3, 0.7, noiseAt(p.mul(0.16), 'g'));
   const dotLayer = (scale: number, seed: number, size: number) => {
     const cp = p.mul(scale).add(seed);
@@ -269,7 +247,6 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
   const dotMask = max(dotLayer(1.3, 0, 0.16), dotLayer(2.9, 7.3, 0.13));
   v = mix(v, n3.mul(0.18).add(0.02), dotMask);
 
-  // Water: left as paper (留白) with drawn ripple lines; slight 石青 wash.
   const water = smoothstep(0.05, -0.2, wd);
   const lane = st.s.div(st.hw);
   const ripS = fract(lane.mul(1.4).add(sin(st.u.mul(0.55).sub(t.mul(1.3))).mul(0.18)).add(n2.mul(0.5)));
@@ -283,21 +260,17 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
   const waterV = float(0.97).sub(deep.mul(0.08)).sub(lines.mul(0.38));
   v = mix(v, waterV, water);
 
-  // Drawn bank contour: dark line of varying width hugging the water.
   const cw = n3.mul(0.2).add(0.06).mul(smoothstep(0.25, 0.6, n4).mul(0.8).add(0.4));
   const contour = smoothstep(cw, cw.mul(0.25), abs(wd.sub(0.04)));
   v = mix(v, n2.mul(0.15).add(0.12), contour.mul(0.9));
-  // Rim contour.
   const rimLine = smoothstep(0.55, 0.12, rd);
   v = mix(v, float(0.06), rimLine);
 
-  // Low tier: world-space paper grain so the ground still reads as painted paper without post.
-  if (!renderState.mrt) {
+  if (!renderState.writeOutlineBuffer) {
     const pp = paperAt(p.mul(0.35));
     v = v.add(pp.r.sub(0.5).mul(0.06)).add(pp.g.sub(0.5).mul(0.08));
   }
 
-  // Washes keep soft gradations (only gently stepped); forms get the hard 墨分五色 steps.
   const { q } = quantizeInk(v, 0.3);
   let col = inkRamp(q);
   const shadeK = mix(float(0.5), float(1.05), q);
@@ -313,10 +286,6 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
   return m;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Cliffs
-// ---------------------------------------------------------------------------------------------
-
 function buildCliffGeometry(): BufferGeometry {
   const seg = 200;
   const ys = [0, -0.8, -2.5, -5, -9, -15, -23, -33, -46, -62, -82, -108, -140];
@@ -330,7 +299,6 @@ function buildCliffGeometry(): BufferGeometry {
       const rim = rimRadius(th);
       const jag = (valueNoise3(Math.cos(th) * 9, Math.sin(th) * 9, y * 0.07) - 0.5) * 7 * smoothN(0, 8, depth);
       const ledge = k === 0 ? 0 : (valueNoise3(Math.cos(th) * 3 + 5, Math.sin(th) * 3, y * 0.02) - 0.5) * 10;
-      // Undercut (浮空仙山): the face tucks under the rim, so from above the edge stays crisp.
       const r = rim - depth * 0.3 - depth * depth * 0.002 + jag + ledge * smoothN(2, 20, depth) * 0.6;
       pos.push(Math.cos(th) * r, y, Math.sin(th) * r);
       ink.push(0.62 - 0.12 * smoothN(0, 4, depth), 0.0, 0);
@@ -350,7 +318,6 @@ function buildCliffGeometry(): BufferGeometry {
   g.setAttribute('ink', new BufferAttribute(new Float32Array(ink), 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  // Make sure faces point outward (away from the plateau axis).
   const n = g.getAttribute('normal');
   const p0 = new Vector3().fromBufferAttribute(g.getAttribute('position'), row * 3 + 10);
   const n0 = new Vector3().fromBufferAttribute(n, row * 3 + 10);
@@ -367,10 +334,6 @@ function buildCliffGeometry(): BufferGeometry {
   return g;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Sea of peaks (遠山)
-// ---------------------------------------------------------------------------------------------
-
 function buildPeaksGeometry(): BufferGeometry {
   const r = rng(0xbeef);
   const pos: number[] = [];
@@ -379,8 +342,6 @@ function buildPeaksGeometry(): BufferGeometry {
   const rings = 12;
   const seg = 16;
   const peaks: { x: number; z: number; d: number }[] = [];
-  // Rings of peaks; nearer ones higher (we look down on them from the plateau), farther lower.
-  // The camera always looks north (-Z), so ~70 % of the peaks sit in the northern half.
   const bands = [
     { d0: 0, d1: 18, n: 16 },
     { d0: 18, d1: 50, n: 18 },
@@ -415,14 +376,12 @@ function buildPeaksGeometry(): BufferGeometry {
       const y = summit - height * Math.pow(t, 1.2);
       for (let s = 0; s < seg; s++) {
         const th = (s / seg) * Math.PI * 2;
-        // Ridged cross-section: sharp spurs running down the slopes.
         const n1 = valueNoise3(Math.cos(th) * 2.2 + seed, Math.sin(th) * 2.2, t * 2.5);
         const n2 = valueNoise3(Math.cos(th) * 5.5 - seed, Math.sin(th) * 5.5, t * 4.0);
         const ridge = (n1 - 0.5) * 0.9 + (Math.abs(n2 - 0.5) * 2 - 0.5) * 0.35;
         const rr = radius * Math.pow(t, sharp) * (1 + ridge);
         const leanK = 1 - t;
         pos.push(cx + Math.cos(th) * rr + lean.x * leanK, y, cz + Math.sin(th) * rr + lean.z * leanK);
-        // Dark summits and ridges, lighter slopes; z = 0 summit … 1 base (mist fade).
         const tone = 0.2 + toneBias + 0.42 * Math.pow(t, 0.7) - ridge * 0.25;
         ink.push(tone, 0.35 * (1 - t), t);
       }
@@ -444,7 +403,6 @@ function buildPeaksGeometry(): BufferGeometry {
     const radius = (15 + pk.d * 0.17) * (0.7 + r() * 0.6);
     const toneBias = Math.min(0.15, pk.d / 900);
     addCone(pk.x, pk.z, summit, height, radius, 0.6 + r() * 0.25, r() * 100, toneBias);
-    // One or two lower shoulder peaks make massifs instead of lone cones.
     const shoulders = r() < 0.6 ? 1 : 2;
     for (let i = 0; i < shoulders; i++) {
       const a = r() * Math.PI * 2;
@@ -469,8 +427,6 @@ function buildPeaksGeometry(): BufferGeometry {
   g.computeBoundingSphere();
   return g;
 }
-
-// ---------------------------------------------------------------------------------------------
 
 export interface Terrain {
   meshes: Mesh[];
@@ -501,7 +457,6 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
   );
   cliffs.name = 'cliffs';
 
-  // Mist line: lower parts of each peak dissolve into paper along a wavy, noisy boundary.
   const mistNoise = noiseAt(positionWorld.xz.mul(0.004).add(positionWorld.y.mul(0.002)), 'r');
   const peakFade = smoothstep(0.18, 0.62, inkAttr.z.add(mistNoise.sub(0.5).mul(0.45)));
   const peaks = new Mesh(

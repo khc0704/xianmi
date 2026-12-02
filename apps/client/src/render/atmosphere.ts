@@ -1,5 +1,3 @@
-// Atmosphere: fade-to-paper fog, drifting mist veils (雲霧) and falling petals / leaves.
-// Owner: technical artist (render team).
 import {
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -47,12 +45,7 @@ import { rimRadius } from './layout';
 import { rng } from './random';
 import { hash11 } from './tsl-utils';
 
-// ---------------------------------------------------------------------------------------------
-// Fog: everything fades into paper with distance (遠淡近濃).
-// ---------------------------------------------------------------------------------------------
-
 export interface FogKnobs {
-  /** Camera distance (m) where fading starts / reaches `max`. */
   near: UniformNode<'float'>;
   far: UniformNode<'float'>;
   max: UniformNode<'float'>;
@@ -67,12 +60,7 @@ export function applyInkFog(scene: Scene): FogKnobs {
   return knobs;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Mist veils
-// ---------------------------------------------------------------------------------------------
-
 interface Veil {
-  /** Position relative to its anchor (focus for local veils, world origin for abyss veils). */
   x: number;
   y: number;
   z: number;
@@ -95,7 +83,6 @@ export function createMist(count: number): Mist {
   for (let i = 0; i < count; i++) {
     const local = i < localCount;
     if (local) {
-      // Low veils drifting over the meadow between camera and ground.
       veils.push({
         x: (r() - 0.5) * 90,
         y: 4 + r() * 5,
@@ -106,7 +93,6 @@ export function createMist(count: number): Mist {
         local: true,
       });
     } else {
-      // Cloud sea: big veils over the abyss around the plateau.
       const th = r() * Math.PI * 2;
       const d = rimRadius(th) + 10 + r() * 90;
       veils.push({
@@ -145,11 +131,9 @@ export function createMist(count: number): Mist {
   );
   const centre = tuv.sub(0.5).mul(2);
   const radial = smoothstep(1.0, 0.3, length(centre));
-  // Keep the player readable: thin out right around the focus and in front of the camera.
   const toFocus = length(positionWorld.xz.sub(focusPoint.xz));
   const nearFocus = mix(float(1), smoothstep(2.5, 8, toFocus), smoothstep(-2, 2, positionWorld.y));
   const nearCam = smoothstep(4, 12, length(positionWorld.sub(cameraPosition)));
-  // 烘雲托月: a white cloud core, bounded by a faint ink wash so it reads even over bare paper.
   const shaped = n.mul(radial.mul(0.6).add(0.4)).sub(float(1).sub(radial).mul(0.25));
   const core = smoothstep(0.4, 0.62, shaped);
   const rim = smoothstep(0.3, 0.4, shaped).mul(float(1).sub(core));
@@ -175,7 +159,6 @@ export function createMist(count: number): Mist {
       q.setFromAxisAngle(new Vector3(0, 1, 0), yaw);
       scl.set(v.size, 1, v.size * 0.6);
       if (v.local) {
-        // Wrap local veils in a 90 x 60 m window around the focus.
         const wx = ((((v.x - focus.x) % 90) + 135) % 90) - 45;
         const wz = ((((v.z - focus.z) % 60) + 90) % 60) - 30;
         pos.set(focus.x + wx, v.y, focus.z + wz);
@@ -196,7 +179,6 @@ export function createMist(count: number): Mist {
         v.x += wind.x * v.speed * dt;
         v.z += wind.y * v.speed * dt;
         if (!v.local) {
-          // Abyss veils circle slowly around the plateau instead of drifting away.
           const a = Math.atan2(v.z, v.x) + dt * 0.004 * v.speed;
           const d = Math.hypot(v.x, v.z);
           v.x = Math.cos(a) * d;
@@ -212,17 +194,12 @@ export function createMist(count: number): Mist {
   };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Falling petals (梅花) and leaves — fully GPU-animated, no per-frame CPU work.
-// ---------------------------------------------------------------------------------------------
-
 export interface Petals {
   mesh: InstancedMesh;
   dispose(): void;
 }
 
 function petalGeometry(): BufferGeometry {
-  // A small teardrop petal in the XZ plane, slightly cupped.
   const pts: number[] = [0, 0, -0.5];
   const n = 7;
   for (let i = 0; i <= n; i++) {
@@ -241,7 +218,6 @@ function petalGeometry(): BufferGeometry {
   return g;
 }
 
-/** Petals live in a box around the camera focus and wrap, so the effect follows the player. */
 export function createPetals(count: number): Petals {
   const geo = petalGeometry();
   const m = new MeshBasicNodeMaterial();
@@ -261,19 +237,15 @@ export function createPetals(count: number): Petals {
   const p0 = vec3(h1, h2, h3).mul(box);
   const travelled = vec3(windVector.x.mul(windK).mul(t), fall.mul(t).negate(), windVector.y.mul(windK).mul(t));
   const raw = p0.add(travelled).add(swirl);
-  // Wrap into the box anchored at the focus (box spans z from focus-28 to focus+12: the camera sits
-  // ~13 m south of the focus, so petals never fly into the lens).
   const anchor = vec3(focusPoint.x.sub(box.x.mul(0.5)), float(0), focusPoint.z.sub(28));
   const rel = mod(raw.sub(anchor), box);
   const worldPos = anchor.add(rel);
   const size = h3.mul(0.07).add(0.12);
   const spin = vec3(t.mul(h1.mul(2).add(1.2)), t.mul(h2.mul(1.5).add(0.6)), t.mul(h3.mul(2.2).add(0.9)));
   const local = rotate(positionGeometry.mul(size), spin);
-  // Fade in / out at the top and bottom of the box by shrinking.
   const edgeFade = smoothstep(0, 0.6, rel.y).mul(smoothstep(box.y, box.y.sub(1.5), rel.y));
   m.positionNode = worldPos.add(local.mul(edgeFade));
 
-  // 75 % plum petals (朱砂 over paper), 25 % ink leaves.
   const isLeaf = smoothstep(0.74, 0.76, h4);
   const petalV = quantizeInk(h2.mul(0.1).add(0.86), 0.2).q;
   const petal = mix(inkRamp(petalV), colorUniform(PIGMENT_HEX.cinnabar), h1.mul(0.3).add(0.42));

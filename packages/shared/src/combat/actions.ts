@@ -1,0 +1,261 @@
+import { MOVEMENT, stepMovement, type MovementInput } from '../movement';
+import { CC_PRIORITY, isFree, type Actor, type Intent } from './actor';
+import { placeShape, toGroundShape } from './geometry';
+import { SKILLS, type SkillDef } from './skills';
+import { COMBAT } from './stats';
+import type { ActionState, CombatButton, CombatEvent, EntityId } from './types';
+
+const TICK_RATE = MOVEMENT.tickRate;
+const DT = 1 / TICK_RATE;
+const NO_MOVE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
+const STEERING_DEADZONE_SQ = 0.1 * 0.1;
+const KNOCKBACK_WEIGHT_SUM = (COMBAT.knockbackTicks * (COMBAT.knockbackTicks + 1)) / 2;
+
+export function setAction(a: Actor, action: ActionState, now: number): void {
+  a.action = action;
+  a.actionStartTick = now;
+}
+
+export function ticksIntoAction(a: Actor, now: number): number {
+  return now - a.actionStartTick;
+}
+
+export function updateActor(
+  a: Actor,
+  it: Intent,
+  opponents: Iterable<Actor>,
+  now: number,
+  events: CombatEvent[],
+): void {
+  if (a.action === 'dead') {
+    moveWithoutControl(a, now);
+    return;
+  }
+  tickTimers(a, now, events);
+  if (a.skill && ticksIntoAction(a, now) >= a.skill.durationTicks) endSkill(a, now);
+
+  if (it.press !== undefined) bufferPress(a, it, now);
+  if (a.bufferedPress !== undefined) consumeBufferedPress(a, it, opponents, now, events);
+
+  if (
+    a.skill &&
+    isSteering(it.moveX, it.moveZ) &&
+    ticksIntoAction(a, now) >= a.skill.moveCancelFromTick
+  ) {
+    endSkill(a, now);
+  }
+
+  if (a.skill) applyRootMotion(a, now);
+  else if (CC_PRIORITY[a.action] !== undefined) moveWithoutControl(a, now);
+  else moveFreely(a, it, now);
+}
+
+function tickTimers(a: Actor, now: number, events: CombatEvent[]): void {
+  if (CC_PRIORITY[a.action] !== undefined && now >= a.ccEndTick) {
+    if (a.action === 'knockdown') a.poise = a.stats.maxPoise;
+    setAction(a, 'idle', now);
+  }
+  if (a.thunderMarks > 0 && now >= a.thunderMarksExpireTick) {
+    a.thunderMarks = 0;
+    events.push({ type: 'thunderMark', tick: now, target: a.id, stacks: 0 });
+  }
+  const { maxPoise, poiseRegenDelayTicks, poiseRegenPerTick } = a.stats;
+  const regenerating =
+    maxPoise > 0 &&
+    a.action !== 'knockdown' &&
+    a.poise < maxPoise &&
+    now - a.lastPoiseDamageTick >= poiseRegenDelayTicks;
+  if (regenerating) a.poise = Math.min(maxPoise, a.poise + poiseRegenPerTick);
+}
+
+function endSkill(a: Actor, now: number): void {
+  a.skill = undefined;
+  a.telegraph = undefined;
+  a.rootMotionThisTick = 0;
+  setAction(a, 'idle', now);
+}
+
+function isSteering(moveX: number, moveZ: number): boolean {
+  return moveX * moveX + moveZ * moveZ > STEERING_DEADZONE_SQ;
+}
+
+function bufferPress(a: Actor, it: Intent, now: number): void {
+  a.bufferedPress = it.press;
+  a.bufferedTick = now;
+  a.bufferedAimX = it.aimX;
+  a.bufferedAimZ = it.aimZ;
+  a.bufferedMoveX = it.moveX;
+  a.bufferedMoveZ = it.moveZ;
+}
+
+function consumeBufferedPress(
+  a: Actor,
+  it: Intent,
+  opponents: Iterable<Actor>,
+  now: number,
+  events: CombatEvent[],
+): void {
+  const slot = a.bufferedPress!;
+  const expired = now - a.bufferedTick > COMBAT.inputBufferTicks;
+  if (expired || a.movement.mode !== 'ground') {
+    a.bufferedPress = undefined;
+    return;
+  }
+  const inCancelWindow = a.skill !== undefined && ticksIntoAction(a, now) >= a.skill.cancelFromTick;
+  if (!(isFree(a) || inCancelWindow) || a.slotReadyTick[slot] > now) return;
+  a.bufferedPress = undefined;
+  const skill = skillForSlot(a, slot, now);
+  if (skill) startSkill(a, skill, slot, it, opponents, now, events);
+}
+
+function skillForSlot(a: Actor, slot: CombatButton, now: number): SkillDef | undefined {
+  if (slot === 'attack' && a.comboNextSkill !== undefined && now <= a.comboExpireTick) {
+    return SKILLS[a.comboNextSkill];
+  }
+  const id = a.stats.kit[slot];
+  return id === undefined ? undefined : SKILLS[id];
+}
+
+function startSkill(
+  a: Actor,
+  skill: SkillDef,
+  slot: CombatButton,
+  it: Intent,
+  opponents: Iterable<Actor>,
+  now: number,
+  events: CombatEvent[],
+): void {
+  const [dirX, dirZ] = castDirection(a, skill, it, opponents);
+  a.skill = skill;
+  setAction(a, skill.actionState, now);
+  a.castDirX = dirX;
+  a.castDirZ = dirZ;
+  a.castFacing = Math.atan2(dirX, dirZ);
+  a.rootMotionThisTick = 0;
+  a.hitTargetsPerHitbox = skill.hitboxes.map(() => new Set<EntityId>());
+  if (skill.cooldownTicks > 0) a.slotReadyTick[slot] = now + skill.cooldownTicks;
+  if (slot === 'attack') {
+    a.comboNextSkill = skill.comboNext;
+    a.comboExpireTick = now + skill.durationTicks + (skill.comboWindowTicks ?? 0);
+  } else {
+    a.comboNextSkill = undefined;
+  }
+
+  const { x, z } = a.movement;
+  events.push({
+    type: 'skillStart',
+    tick: now,
+    caster: a.id,
+    skillId: skill.id,
+    x,
+    z,
+    facing: a.castFacing,
+  });
+  a.telegraph = undefined;
+  if (skill.telegraph) {
+    const shape = toGroundShape(placeShape(skill.telegraph, x, z, dirX, dirZ));
+    const duration = skill.activeFromTick / TICK_RATE;
+    a.telegraph = { shape, remaining: duration, total: duration };
+    events.push({ type: 'telegraph', tick: now, caster: a.id, shape, duration });
+  }
+}
+
+function castDirection(
+  a: Actor,
+  skill: SkillDef,
+  it: Intent,
+  opponents: Iterable<Actor>,
+): [number, number] {
+  let dx = 0;
+  let dz = 0;
+  if (skill.aimSource === 'movement') {
+    if (isSteering(it.moveX, it.moveZ)) [dx, dz] = [it.moveX, it.moveZ];
+    else if (isSteering(a.bufferedMoveX, a.bufferedMoveZ)) {
+      [dx, dz] = [a.bufferedMoveX, a.bufferedMoveZ];
+    }
+  } else if (it.aimX !== 0 || it.aimZ !== 0) {
+    [dx, dz] = [it.aimX, it.aimZ];
+  } else if (a.bufferedAimX !== 0 || a.bufferedAimZ !== 0) {
+    [dx, dz] = [a.bufferedAimX, a.bufferedAimZ];
+  } else {
+    const target = autoAimTarget(a, opponents);
+    if (target) [dx, dz] = [target.movement.x - a.movement.x, target.movement.z - a.movement.z];
+  }
+  const len = Math.sqrt(dx * dx + dz * dz);
+  if (len > 0) return [dx / len, dz / len];
+  return [Math.sin(a.movement.facing), Math.cos(a.movement.facing)];
+}
+
+export function autoAimTarget(a: Actor, opponents: Iterable<Actor>): Actor | undefined {
+  const fx = Math.sin(a.movement.facing);
+  const fz = Math.cos(a.movement.facing);
+  let best: Actor | undefined;
+  let bestD2 = COMBAT.autoAimRange * COMBAT.autoAimRange;
+  for (const t of opponents) {
+    if (t.team === a.team || t.action === 'dead') continue;
+    const dx = t.movement.x - a.movement.x;
+    const dz = t.movement.z - a.movement.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > bestD2 || (best !== undefined && d2 === bestD2)) continue;
+    const outsideCone = d2 > 0 && dx * fx + dz * fz < COMBAT.autoAimConeCos * Math.sqrt(d2);
+    if (outsideCone) continue;
+    best = t;
+    bestD2 = d2;
+  }
+  return best;
+}
+
+function applyRootMotion(a: Actor, now: number): void {
+  const st = ticksIntoAction(a, now);
+  let step = 0;
+  for (const seg of a.skill!.rootMotion) {
+    if (st >= seg.fromTick && st < seg.toTick) step += seg.distance / (seg.toTick - seg.fromTick);
+  }
+  step = Math.min(step, COMBAT.maxRootMotionSpeed / TICK_RATE);
+  const m = a.movement;
+  a.rootMotionThisTick = step;
+  a.movement = {
+    x: m.x + a.castDirX * step,
+    z: m.z + a.castDirZ * step,
+    altitude: m.altitude,
+    facing: a.castFacing,
+    mode: m.mode,
+    vx: a.castDirX * step * TICK_RATE,
+    vz: a.castDirZ * step * TICK_RATE,
+    vy: m.vy,
+    modeTime: m.modeTime + DT,
+  };
+}
+
+function moveWithoutControl(a: Actor, now: number): void {
+  const settled = stepMovement(a.movement, NO_MOVE, DT);
+  const [kx, kz] = knockbackStep(a, now);
+  a.rootMotionThisTick = 0;
+  a.movement = {
+    ...settled,
+    x: a.movement.x + kx,
+    z: a.movement.z + kz,
+    vx: kx * TICK_RATE,
+    vz: kz * TICK_RATE,
+  };
+}
+
+function knockbackStep(a: Actor, now: number): [number, number] {
+  const k = now - a.knockbackStartTick;
+  if (a.knockbackDistance <= 0 || k < 0) return [0, 0];
+  if (k >= COMBAT.knockbackTicks) {
+    a.knockbackDistance = 0;
+    return [0, 0];
+  }
+  const d = (a.knockbackDistance * (COMBAT.knockbackTicks - k)) / KNOCKBACK_WEIGHT_SUM;
+  return [a.knockbackDirX * d, a.knockbackDirZ * d];
+}
+
+function moveFreely(a: Actor, it: Intent, now: number): void {
+  a.movement = stepMovement(a.movement, it, DT);
+  a.rootMotionThisTick = 0;
+  const { vx, vz } = a.movement;
+  const threshold = COMBAT.moveSpeedThreshold;
+  const next = vx * vx + vz * vz > threshold * threshold ? 'move' : 'idle';
+  if (a.action !== next) setAction(a, next, now);
+}

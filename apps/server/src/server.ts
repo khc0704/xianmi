@@ -1,5 +1,3 @@
-// Wires config -> world (zone lines) -> fixed ticker -> HTTP + WebSocket gateway.
-// Used by main.ts and by the integration tests (port 0 = random free port).
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { jsonCodec, type Codec } from '@xianmi/shared/protocol';
@@ -12,12 +10,10 @@ import { World } from './world';
 
 export interface RunningServer {
   readonly port: number;
-  /** ws:// URL clients connect to. */
   readonly url: string;
   readonly world: World;
   readonly gateway: Gateway;
   readonly metrics: Metrics;
-  /** Current metrics as served on GET /metrics. */
   metricsReport(): MetricsReport;
   close(): Promise<void>;
 }
@@ -25,7 +21,6 @@ export interface RunningServer {
 export interface StartOptions {
   log?: Logger;
   codec?: Codec;
-  /** Spawn placement RNG (tests pass a seeded one). */
   random?: () => number;
 }
 
@@ -39,7 +34,6 @@ export interface MetricsReport {
   connections: number;
   sessions: number;
   lines: Array<{ zone: string; line: number; players: number }>;
-  /** Over the current window (see `?reset=1`). */
   window: {
     seconds: number;
     tickMs: ReturnType<SampleWindow['summary']>;

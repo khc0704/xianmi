@@ -1,20 +1,12 @@
-// World: the zone lines (分線) hosted by this process. Owner: backend engineer.
-//
-// Today one process hosts one map with up to `maxLines` lines; when a line is full a new one opens,
-// and an empty extra line is closed after a while. In the target topology (architecture §5) each
-// line / instance can live in its own process behind the gateway; the gateway only talks to rooms
-// through `assign` / `ZoneRoom` / `ClientSink`, so that split does not change the room code.
 import type { ServerConfig } from './config';
 import { newId } from './ids';
 import type { Logger } from './log';
 import type { Metrics } from './metrics';
 import { ZoneRoom } from './zone-room';
 
-/** An extra line that stays empty this long is closed (ticks). */
 const REAP_EMPTY_LINE_TICKS = 60 * 30;
 
 export class World {
-  /** Global tick shared by every line in this process. */
   tick = 0;
   readonly lines: ZoneRoom[] = [];
 
@@ -33,7 +25,6 @@ export class World {
     return n;
   }
 
-  /** Pick a line for a joining player: `preferred` if it has room, else the first with room, else a new line. */
   assign(preferred?: ZoneRoom): ZoneRoom | undefined {
     if (preferred && this.lines.includes(preferred) && !preferred.full) return preferred;
     const open = this.lines.find((l) => !l.full);
@@ -42,7 +33,6 @@ export class World {
     return this.openLine();
   }
 
-  /** One world tick: step every line, then close idle extra lines. */
   step(): void {
     this.tick++;
     for (const line of this.lines) line.step();

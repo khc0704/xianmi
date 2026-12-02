@@ -1,18 +1,11 @@
-// Area of interest: a uniform grid over the XZ plane. Owner: backend engineer.
-//
-// Each observer only hears about entities within `enterRadius`; an entity already in view stays
-// until it is beyond `leaveRadius` (hysteresis, so walking along the edge does not flicker
-// enter/leave). With cellSize >= leaveRadius a query touches at most 3x3 cells.
-
 export interface GridItem {
-  /** Owned by the grid: current cell key, or NaN when not inserted. */
   cellKey: number;
 }
 
-const OFFSET = 0x8000; // cell coords in [-32768, 32767]
+const CELL_COORD_OFFSET = 0x8000;
 
 function key(cx: number, cz: number): number {
-  return (cx + OFFSET) * 0x10000 + (cz + OFFSET);
+  return (cx + CELL_COORD_OFFSET) * 0x10000 + (cz + CELL_COORD_OFFSET);
 }
 
 export class SpatialGrid<T extends GridItem> {
@@ -24,7 +17,7 @@ export class SpatialGrid<T extends GridItem> {
 
   private cellOf(v: number): number {
     const c = Math.floor(v / this.cellSize);
-    return Math.max(-OFFSET, Math.min(OFFSET - 1, c));
+    return Math.max(-CELL_COORD_OFFSET, Math.min(CELL_COORD_OFFSET - 1, c));
   }
 
   insert(item: T, x: number, z: number): void {
@@ -35,7 +28,6 @@ export class SpatialGrid<T extends GridItem> {
     set.add(item);
   }
 
-  /** Call after the item moved; cheap when it stays in its cell. */
   update(item: T, x: number, z: number): void {
     const k = key(this.cellOf(x), this.cellOf(z));
     if (k === item.cellKey) return;
@@ -52,7 +44,6 @@ export class SpatialGrid<T extends GridItem> {
     item.cellKey = Number.NaN;
   }
 
-  /** Push every item in the cells overlapping the square of half-size `radius` around (x, z). */
   query(x: number, z: number, radius: number, out: T[]): T[] {
     const x0 = this.cellOf(x - radius);
     const x1 = this.cellOf(x + radius);
@@ -72,10 +63,6 @@ export class SpatialGrid<T extends GridItem> {
   }
 }
 
-/**
- * Keep the `k` smallest values of `dist` (and the matching `items`) in the first k slots, in O(n)
- * average (quickselect). Used when more entities are in range than one client may be sent.
- */
 export function selectNearest<T>(items: T[], dist: number[], k: number): void {
   let lo = 0;
   let hi = items.length - 1;

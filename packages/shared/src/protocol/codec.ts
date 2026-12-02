@@ -1,11 +1,3 @@
-// Wire codecs. Owner: backend engineer.
-//
-// Game code only ever sees the semantic messages in messages.ts; a codec turns them into frames and
-// back. Swapping JSON for a binary codec later means adding another `Codec` and choosing it at
-// connection time; nothing that produces or consumes messages changes.
-//
-// `decode` is *structural only*: it returns `unknown`, and the caller must run `validateC2S` /
-// `validateS2C` on the result before using it.
 import type { MovementState } from '../movement';
 import {
   MOVEMENT_MODES,
@@ -15,27 +7,14 @@ import {
   type S2CMessage,
 } from './messages';
 
-/** A WebSocket frame payload: text for text codecs, bytes for binary codecs. */
 export type WireData = string | Uint8Array;
 
 export interface Codec {
   readonly name: string;
-  /** Which WebSocket frame type this codec produces and accepts. */
   readonly frame: 'text' | 'binary';
   encode(msg: C2SMessage | S2CMessage): WireData;
-  /** Parse a frame. Returns `undefined` when it is not a well-formed frame of this codec. */
   decode(data: WireData): unknown;
 }
-
-// ---------------------------------------------------------------------------------------------
-// JSON codec
-// ---------------------------------------------------------------------------------------------
-//
-// Plain JSON, except the hot paths are packed into positional tuples to save bytes:
-//   snap.you            -> [x, z, altitude, facing, modeIndex, vx, vz, vy, modeTime]  (MOVEMENT_STATE_FIELDS order)
-//   snap.ents[i]        -> [h, x, z, altitude, facing, modeIndex, vx, vz]
-//   enter.ents[i].view  -> same tuple as snap.ents[i]
-// Numbers are emitted with JSON's shortest round-trip form, so `you` stays bit-exact.
 
 const VIEW_TUPLE_LENGTH = 8;
 
@@ -43,7 +22,6 @@ function modeIndex(mode: string): number {
   return (MOVEMENT_MODES as readonly string[]).indexOf(mode);
 }
 
-/** Unknown / malformed index -> an invalid marker the validator rejects. */
 function modeFromIndex(i: unknown): unknown {
   return typeof i === 'number' && Number.isInteger(i) ? (MOVEMENT_MODES[i] ?? i) : i;
 }

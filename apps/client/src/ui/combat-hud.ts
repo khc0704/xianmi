@@ -2,7 +2,7 @@
 // centre banner and toast. Owner: gameplay engineer. DOM overlay; never intercepts input.
 import './combat-hud.css';
 import type { EntityId, EntityKind } from '@xianmi/shared';
-import { t } from './strings';
+import { LANG, t } from './strings';
 
 export interface EnemyBarInfo {
   id: EntityId;
@@ -70,6 +70,7 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   const label = document.createElement('span');
   label.className = 'xm-player-label';
   label.textContent = t('hpLabel');
+  label.lang = LANG;
   const pbar = bar('xm-bar-player');
   const nums = document.createElement('span');
   nums.className = 'xm-player-nums';

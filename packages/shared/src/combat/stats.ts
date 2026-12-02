@@ -1,6 +1,13 @@
 import { MOVEMENT } from '../movement';
 import type { CombatButton, EntityKind, HitWeight, SkillId } from './types';
 
+const HITSTUN_TICKS: Readonly<Record<HitWeight, number>> = {
+  light: 6,
+  medium: 10,
+  heavy: 15,
+  burst: 15,
+};
+
 export const COMBAT = {
   tickRate: MOVEMENT.tickRate,
   inputBufferTicks: 5,
@@ -13,7 +20,7 @@ export const COMBAT = {
   burstStunBaseTicks: 12,
   burstStunTicksPerStack: 6,
   eliteStunScale: 0.6,
-  hitstunTicks: { light: 6, medium: 10, heavy: 15, burst: 15 } as Readonly<Record<HitWeight, number>>,
+  hitstunTicks: HITSTUN_TICKS,
   knockbackTicks: 6,
   corpseTicks: 30,
   maxHittableAltitude: 1,
