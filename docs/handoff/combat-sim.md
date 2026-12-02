@@ -45,12 +45,20 @@
 - `autoplay.ts`（控制器 `createAutoplay`）、`autoplay-kit.ts`（技能組資料 `SWORD_THUNDER_AUTOPLAY`）、
   `autoplay-predict.ts`（位移表、命中預測、逃生軌跡）；`index.ts` 匯出。設計見技術說明 §15。
 - 測試 `autoplay.test.ts` 14 個；`perf.test.ts` 加自動戰鬥案例（100 怪物：穩定約 27 µs/次）。
-- 狀態：完成，待總監驗收。
+- 狀態：完成，待總監驗收（含下方追加兩項）。
 
-## 進行中：總監追加（硬停 00:50 UTC）
+## 已完成：總監追加（M1 整合時客戶端回報的兩項）
 
-1. 實體分離：玩家與怪物不再重疊（半徑、怪物讓玩家、每 tick 推力上限、遵守可走範圍），golden 要刻意重錄。
-2. 自動鎖定放寬：沒有瞄準輸入時，6 m 內任意方向最近的敵人（偏好面向錐形），寫進技術說明。
+- 身體分離：`separation.ts`（`separateBodies`），在 `stepCombat` 的動作更新之後、命中之前。怪物對玩家
+  吃滿深度（玩家不動），怪物對怪物各一半，玩家對玩家跳過（PvP 不受影響）；每 tick 推力上限
+  `COMBAT.bodyPushMaxPerTick` 0.2 m，再夾回可走範圍。`separation.test.ts` 6 個。150 怪物約 35–42 µs/tick。
+- 自動鎖定放寬：`actions.ts` 的 `autoAimTarget`：面向 ±60° 內 9 m，或任意方向 6 m
+  （`COMBAT.autoAimAnyDirectionRange`）；錐外分數 +2 m（`autoAimOffConePenalty`）。`combat.test.ts` 4 個新案例。
+- Golden 刻意重錄為 `{ length: 1092508, fnv1a: 1977482314 }`（原因：身體分離 + 自動鎖定放寬），
+  請總監記進 `docs/decisions.md`。
+- 自動戰鬥配合：普攻打得到但終點會出拴繩時退回站位範圍（以前原地等，分離後石魈被推出去會卡很久）。
+  長戰 20000 HP 石魈：分離後 97–105 s → 修正後 67–76 s，仍 0 次被打中。
+- 戰鬥測試共 101 個全過。技術說明 §5、§8、§13、§14、§15 已更新。
 
 ## 下一步
 
@@ -82,3 +90,7 @@
 - 自動戰鬥只能讀 `AutoplayWorld`（tick、entities、options）＋公開資料；不可讀 `actors` / `rng`（有 Proxy 測試）。
   改技能資料（前搖、無敵幀、位移）會直接改變閃避時機，`autoplay.test.ts` 的腳本重砸/橫掃案例會抓到。
 - 自動戰鬥的效能數字要跑 900 tick 看穩定狀態；300 tick 的平均大多是 JIT 暖機。
+- 身體分離改變了 PvE 結果（golden 已重錄）。玩家永遠不被推，所以玩家可以推著精英（石魈）走，速度上限是
+  自己的移動/技能位移；若要「重的怪推不動」，之後在 `ENTITY_STATS` 加重量欄位，由總監決定。
+- 2026-12-02 跑全專案測試時，`apps/client/src/net/net-session.test.ts` 有 13 個失敗（`packCombat`，
+  `packages/shared/src/protocol/codec.ts:87` 的 TypeError），屬後端 #1 進行中的 protocol 工作，不是戰鬥。
