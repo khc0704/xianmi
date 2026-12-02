@@ -1,8 +1,3 @@
-// Per-entity snapshot history for rendering. Owner: gameplay engineer. Pure (no DOM / three.js).
-//
-// Every sim tick stores a copy of each entity's view. The renderer samples it at a *visual time*
-// (in ticks, fractional) that normally sits between the last two ticks (plain interpolation) but
-// lags behind during hitstop (D-013: the sim never pauses; presentation freezes and catches up).
 import {
   MOVEMENT_DT,
   wrapAngle,
@@ -12,7 +7,6 @@ import {
   type SkillPhase,
 } from '@xianmi/shared';
 
-/** Interpolated, render-ready state of one entity at a visual time. */
 export interface SampledEntity {
   x: number;
   z: number;
@@ -32,7 +26,6 @@ export interface SampledEntity {
   maxPoise?: number;
 }
 
-/** Copy of a view (the sim may mutate its views in place). */
 export function snapshotView(v: CombatEntityView): CombatEntityView {
   return {
     ...v,
@@ -45,13 +38,11 @@ export class EntityHistory {
   private readonly ticks: number[] = [];
   private readonly views: CombatEntityView[] = [];
 
-  /** `capacity` ticks are kept; must cover the maximum hitstop lag plus one tick. */
   constructor(readonly capacity = 16) {}
 
   push(tick: number, view: CombatEntityView): void {
     const last = this.ticks[this.ticks.length - 1];
     if (last !== undefined && tick <= last) {
-      // Same tick again (or time went backwards after a reset): replace from that point.
       while (this.ticks.length && this.ticks[this.ticks.length - 1]! >= tick) {
         this.ticks.pop();
         this.views.pop();
@@ -82,11 +73,6 @@ export class EntityHistory {
     return this.ticks[this.ticks.length - 1];
   }
 
-  /**
-   * Sample at visual time `t` (in ticks). Clamps to the oldest / newest snapshot. Continuous
-   * values are interpolated; discrete ones (action, phase, hp…) come from the older snapshot, so
-   * the presentation never shows a state the visual clock has not reached yet.
-   */
   sample(t: number): SampledEntity | undefined {
     const n = this.ticks.length;
     if (n === 0) return undefined;

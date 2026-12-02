@@ -54,6 +54,7 @@ export class Metrics {
   readonly tickLateMs = new SampleWindow();
   private windowStart: number;
   private windowBase: Record<string, number> = {};
+  private windowCpu = process.cpuUsage();
 
   constructor(private readonly now: () => number = () => performance.now()) {
     this.windowStart = now();
@@ -64,12 +65,16 @@ export class Metrics {
     this.tickLateMs.reset();
     this.windowStart = this.now();
     this.windowBase = this.counters.snapshot();
+    this.windowCpu = process.cpuUsage();
   }
 
-  window(): { seconds: number; counters: Record<string, number> } {
+  window(): { seconds: number; cpuPercent: number; counters: Record<string, number> } {
     const all = this.counters.snapshot();
     const out: Record<string, number> = {};
     for (const [k, v] of Object.entries(all)) out[k] = v - (this.windowBase[k] ?? 0);
-    return { seconds: (this.now() - this.windowStart) / 1000, counters: out };
+    const seconds = (this.now() - this.windowStart) / 1000;
+    const cpu = process.cpuUsage(this.windowCpu);
+    const cpuPercent = seconds > 0 ? ((cpu.user + cpu.system) / 1e6 / seconds) * 100 : 0;
+    return { seconds, cpuPercent, counters: out };
   }
 }

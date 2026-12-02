@@ -36,6 +36,7 @@ export interface MetricsReport {
   lines: Array<{ zone: string; line: number; players: number }>;
   window: {
     seconds: number;
+    cpuPercent: number;
     tickMs: ReturnType<SampleWindow['summary']>;
     tickLateMs: ReturnType<SampleWindow['summary']>;
     counters: Record<string, number>;
@@ -85,6 +86,7 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
       lines: world.lines.map((l) => ({ zone: l.opts.zoneId, line: l.opts.line, players: l.size })),
       window: {
         seconds: w.seconds,
+        cpuPercent: w.cpuPercent,
         tickMs: metrics.tickMs.summary(),
         tickLateMs: metrics.tickLateMs.summary(),
         counters: w.counters,

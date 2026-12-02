@@ -100,7 +100,8 @@ export class EntityPresenter {
       e.history.push(tick, v);
       e.latest = e.history.latest;
       e.seenThisTick = true;
-      if (!e.dying && !e.local && (v.action === 'dead' || v.hp <= 0)) this.startDeath(e, DEATH_LINGER);
+      if (!e.dying && !e.local && (v.action === 'dead' || v.hp <= 0))
+        this.startDeath(e, DEATH_LINGER);
     }
     this.retired = stillRetired;
 

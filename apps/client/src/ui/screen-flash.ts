@@ -1,10 +1,7 @@
-// Full-screen flash overlay (雷光閃屏 / hurt vignette). Owner: gameplay engineer.
-// One element; a stronger flash replaces a weaker one. Never intercepts input.
 import type { ScreenFlashSpec } from '../game/hitfeel';
 
 export interface ScreenFlash {
   flash(spec: ScreenFlashSpec): void;
-  /** Per rendered frame (real time). */
   update(dt: number): void;
   dispose(): void;
 }

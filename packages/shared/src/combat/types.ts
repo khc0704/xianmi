@@ -43,7 +43,10 @@ export interface CombatInput {
   pressed: Partial<Record<CombatButton, boolean>>;
 }
 
-/** Ground-plane shape for telegraphs (and debugging hitboxes). */
+/**
+ * Ground-plane shape for telegraphs (and debugging hitboxes). x/z = circle centre, arc apex, rect
+ * centre; `facing` as in MovementState (0 = +Z); arc `angle` is the full opening angle (rad).
+ */
 export type GroundShape =
   | { kind: 'circle'; x: number; z: number; radius: number }
   | { kind: 'arc'; x: number; z: number; facing: number; radius: number; angle: number }
@@ -125,4 +128,9 @@ export interface CombatWorldOptions {
   seed: number;
   /** Prefix for generated entity ids, e.g. the zone/room id; keeps ids globally unique. */
   idPrefix: string;
+  /**
+   * Walkable ground. `distanceToEdge` is a signed distance, positive inside. Grounded entities are
+   * kept ~0.5 m inside the edge; airborne ones are not clamped. Omit for an unbounded plane.
+   */
+  walkable?: { distanceToEdge(x: number, z: number): number };
 }

@@ -4,7 +4,7 @@ export const CLEAR_RADIUS = 25;
 
 export function rimRadius(theta: number): number {
   const north = Math.max(0, -Math.sin(theta));
-  const base = 66 - 24 * Math.pow(north, 1.4);
+  const base = 66 - 24 * north * Math.sqrt(north);
   const wobble =
     2.6 * Math.sin(3 * theta + 0.7) + 1.7 * Math.sin(5 * theta + 2.1) + 0.9 * Math.sin(9 * theta + 0.3);
   return base + wobble * (1 - 0.35 * north);
@@ -22,6 +22,7 @@ export const STREAM = {
   halfWidth: 1.25,
   widthVar: 0.45,
   widthFreq: 0.13,
+  widthPhase: 0.4,
   uMin: -48,
   uMax: 70,
 } as const;
@@ -39,7 +40,7 @@ export function streamCoords(x: number, z: number): { u: number; s: number; half
   const dc =
     STREAM.wiggleA * STREAM.freqA * Math.cos(u * STREAM.freqA + STREAM.phaseA) +
     STREAM.wiggleB * STREAM.freqB * Math.cos(u * STREAM.freqB + STREAM.phaseB);
-  const halfWidth = STREAM.halfWidth + STREAM.widthVar * Math.sin(u * STREAM.widthFreq + 0.4);
+  const halfWidth = STREAM.halfWidth + STREAM.widthVar * Math.sin(u * STREAM.widthFreq + STREAM.widthPhase);
   return { u, s: v - c, halfWidth, slope: dc };
 }
 

@@ -34,6 +34,13 @@ describe('ClockSync', () => {
     expect(c.offsetMs(3002)).toBe(5000);
   });
 
+  it('follows a real server clock jump even when older samples had a lower RTT', () => {
+    const c = new ClockSync();
+    for (let i = 0; i < 8; i++) c.addSample(i * 100, i * 100 + 5 + 1000, i * 100 + 10);
+    for (let i = 8; i < 10; i++) c.addSample(i * 100, i * 100 + 40 + 1400, i * 100 + 80);
+    expect(c.offsetMs(1000)).toBeCloseTo(1400, 6);
+  });
+
   it('server time never runs backwards while slewing', () => {
     const c = new ClockSync();
     c.addSample(0, 500, 100);

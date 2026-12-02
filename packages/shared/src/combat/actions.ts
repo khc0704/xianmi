@@ -1,9 +1,10 @@
-import { MOVEMENT, stepMovement, type MovementInput } from '../movement';
-import { CC_PRIORITY, isFree, type Actor, type Intent } from './actor';
+import { MOVEMENT, stepMovement, type MovementInput, type MovementState } from '../movement';
+import { CC_PRIORITY, isFree, type Actor, type Intent, type TickContext } from './actor';
 import { placeShape, toGroundShape } from './geometry';
 import { SKILLS, type SkillDef } from './skills';
 import { COMBAT } from './stats';
-import type { ActionState, CombatButton, CombatEvent, EntityId } from './types';
+import type { ActionState, CombatButton, EntityId } from './types';
+import { keepOnWalkable, type Walkable } from './walkable';
 
 const TICK_RATE = MOVEMENT.tickRate;
 const DT = 1 / TICK_RATE;
@@ -20,37 +21,34 @@ export function ticksIntoAction(a: Actor, now: number): number {
   return now - a.actionStartTick;
 }
 
-export function updateActor(
-  a: Actor,
-  it: Intent,
-  opponents: Iterable<Actor>,
-  now: number,
-  events: CombatEvent[],
-): void {
-  if (a.action === 'dead') {
-    moveWithoutControl(a, now);
-    return;
-  }
-  tickTimers(a, now, events);
+export function updateActor(a: Actor, ctx: TickContext): void {
+  const before = a.movement;
+  if (a.action !== 'dead') decideAction(a, a.intent, ctx);
+
+  if (a.skill) applyRootMotion(a, ctx.now);
+  else if (isFree(a)) a.movement = stepMovement(a.movement, a.intent, DT);
+  else moveWithoutControl(a, ctx.now);
+
+  if (ctx.walkable) keepActorOnWalkable(a, before, ctx.walkable);
+  if (isFree(a)) setIdleOrMove(a, ctx.now);
+}
+
+function decideAction(a: Actor, it: Intent, ctx: TickContext): void {
+  const now = ctx.now;
+  tickTimers(a, ctx);
   if (a.skill && ticksIntoAction(a, now) >= a.skill.durationTicks) endSkill(a, now);
 
   if (it.press !== undefined) bufferPress(a, it, now);
-  if (a.bufferedPress !== undefined) consumeBufferedPress(a, it, opponents, now, events);
+  if (a.bufferedPress !== undefined) consumeBufferedPress(a, it, ctx);
 
-  if (
-    a.skill &&
+  const moveCancels =
+    a.skill !== undefined &&
     isSteering(it.moveX, it.moveZ) &&
-    ticksIntoAction(a, now) >= a.skill.moveCancelFromTick
-  ) {
-    endSkill(a, now);
-  }
-
-  if (a.skill) applyRootMotion(a, now);
-  else if (CC_PRIORITY[a.action] !== undefined) moveWithoutControl(a, now);
-  else moveFreely(a, it, now);
+    ticksIntoAction(a, now) >= a.skill.moveCancelFromTick;
+  if (moveCancels) endSkill(a, now);
 }
 
-function tickTimers(a: Actor, now: number, events: CombatEvent[]): void {
+function tickTimers(a: Actor, { now, events }: TickContext): void {
   if (CC_PRIORITY[a.action] !== undefined && now >= a.ccEndTick) {
     if (a.action === 'knockdown') a.poise = a.stats.maxPoise;
     setAction(a, 'idle', now);
@@ -88,13 +86,8 @@ function bufferPress(a: Actor, it: Intent, now: number): void {
   a.bufferedMoveZ = it.moveZ;
 }
 
-function consumeBufferedPress(
-  a: Actor,
-  it: Intent,
-  opponents: Iterable<Actor>,
-  now: number,
-  events: CombatEvent[],
-): void {
+function consumeBufferedPress(a: Actor, it: Intent, ctx: TickContext): void {
+  const now = ctx.now;
   const slot = a.bufferedPress!;
   const expired = now - a.bufferedTick > COMBAT.inputBufferTicks;
   if (expired || a.movement.mode !== 'ground') {
@@ -105,7 +98,7 @@ function consumeBufferedPress(
   if (!(isFree(a) || inCancelWindow) || a.slotReadyTick[slot] > now) return;
   a.bufferedPress = undefined;
   const skill = skillForSlot(a, slot, now);
-  if (skill) startSkill(a, skill, slot, it, opponents, now, events);
+  if (skill) startSkill(a, skill, slot, it, ctx);
 }
 
 function skillForSlot(a: Actor, slot: CombatButton, now: number): SkillDef | undefined {
@@ -121,11 +114,10 @@ function startSkill(
   skill: SkillDef,
   slot: CombatButton,
   it: Intent,
-  opponents: Iterable<Actor>,
-  now: number,
-  events: CombatEvent[],
+  ctx: TickContext,
 ): void {
-  const [dirX, dirZ] = castDirection(a, skill, it, opponents);
+  const { now, events } = ctx;
+  const [dirX, dirZ] = castDirection(a, skill, it, ctx.actors.values());
   a.skill = skill;
   setAction(a, skill.actionState, now);
   a.castDirX = dirX;
@@ -251,9 +243,16 @@ function knockbackStep(a: Actor, now: number): [number, number] {
   return [a.knockbackDirX * d, a.knockbackDirZ * d];
 }
 
-function moveFreely(a: Actor, it: Intent, now: number): void {
-  a.movement = stepMovement(a.movement, it, DT);
-  a.rootMotionThisTick = 0;
+function keepActorOnWalkable(a: Actor, before: MovementState, walkable: Walkable): void {
+  const moved = a.movement;
+  a.movement = keepOnWalkable(walkable, before, moved, COMBAT.walkableEdgeMargin);
+  if (a.skill && a.movement !== moved) {
+    const along = (a.movement.x - before.x) * a.castDirX + (a.movement.z - before.z) * a.castDirZ;
+    a.rootMotionThisTick = Math.max(0, along);
+  }
+}
+
+function setIdleOrMove(a: Actor, now: number): void {
   const { vx, vz } = a.movement;
   const threshold = COMBAT.moveSpeedThreshold;
   const next = vx * vx + vz * vz > threshold * threshold ? 'move' : 'idle';

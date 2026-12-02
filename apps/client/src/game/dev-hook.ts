@@ -58,7 +58,12 @@ export interface XianmiDebugHook {
   readonly pressed: Record<CombatButton, number>;
   readonly eventCounts: Record<string, number>;
   readonly muted: boolean;
-  entities(): Array<Pick<CombatEntityView, 'id' | 'kind' | 'team' | 'hp' | 'maxHp' | 'action' | 'thunderMarks'> & { x: number; z: number }>;
+  entities(): Array<
+    Pick<CombatEntityView, 'id' | 'kind' | 'team' | 'hp' | 'maxHp' | 'action' | 'thunderMarks'> & {
+      x: number;
+      z: number;
+    }
+  >;
   shake(intensity: number, durationSec: number): void;
   press(slot: CombatButton, count?: number): void;
   fake(kind: FakeKind, target?: EntityId): EntityId | undefined;
@@ -67,7 +72,10 @@ export interface XianmiDebugHook {
 
 type DebugWindow = { __xianmi?: XianmiDebugHook };
 
-function nearestEnemy(world: CombatWorld, from: CombatEntityView | undefined): CombatEntityView | undefined {
+function nearestEnemy(
+  world: CombatWorld,
+  from: CombatEntityView | undefined,
+): CombatEntityView | undefined {
   let best: CombatEntityView | undefined;
   let bestD = Infinity;
   for (const v of getEntities(world)) {
@@ -81,13 +89,21 @@ function nearestEnemy(world: CombatWorld, from: CombatEntityView | undefined): C
   return best;
 }
 
-function fakeEvents(kind: FakeKind, world: CombatWorld, player: CombatEntityView, target: CombatEntityView): CombatEvent[] {
+function fakeEvents(
+  kind: FakeKind,
+  world: CombatWorld,
+  player: CombatEntityView,
+  target: CombatEntityView,
+): CombatEvent[] {
   const tick = world.tick;
   const { x, z } = target.movement;
   const dx = x - player.movement.x;
   const dz = z - player.movement.z;
   const len = Math.hypot(dx, dz) || 1;
-  const hit = (weight: HitWeight, extra: Partial<Extract<CombatEvent, { type: 'hit' }>> = {}): CombatEvent => ({
+  const hit = (
+    weight: HitWeight,
+    extra: Partial<Extract<CombatEvent, { type: 'hit' }>> = {},
+  ): CombatEvent => ({
     type: 'hit',
     tick,
     attacker: player.id,
@@ -114,10 +130,17 @@ function fakeEvents(kind: FakeKind, world: CombatWorld, player: CombatEntityView
     case 'thunder':
       return [
         hit('heavy', { skillId: 'thunder.heavenCall', element: 'thunder', damage: 188 }),
-        { type: 'thunderMark', tick, target: target.id, stacks: Math.min(3, target.thunderMarks + 1) },
+        {
+          type: 'thunderMark',
+          tick,
+          target: target.id,
+          stacks: Math.min(3, target.thunderMarks + 1),
+        },
       ];
     case 'burst':
-      return [{ type: 'thunderBurst', tick, target: target.id, attacker: player.id, damage: 420, x, z }];
+      return [
+        { type: 'thunderBurst', tick, target: target.id, attacker: player.id, damage: 420, x, z },
+      ];
     case 'hurt':
       return [
         {

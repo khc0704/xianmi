@@ -1,0 +1,74 @@
+# 客戶端迴圈與戰鬥表現（`apps/client/src/game/`、`ui/`、`platform/`）
+
+> 負責：客戶端 #1。卡肉細節見 `hit-feel.md`，輸入見 `input.md`。
+
+## 固定步長與渲染時鐘
+
+- `FixedStepClock`：真實幀時間進、整數個 30 Hz tick 出。單幀最多算 0.25 s、最多 5 個 tick；追不上時丟掉積壓（變慢動作，不會死亡螺旋）。
+- 快照標記：`stepCombat` 之後世界代表時間 `world.tick × DT`，每個實體的 view 以這個 tick 存入 `EntityHistory`。
+- 渲染時鐘 `T = (world.tick − 1 + alpha) × DT`：在最後兩個快照之間內插（固定一個 tick 的內插延遲）。
+  每個實體再以自己的視覺時鐘（`T − lag`）取樣。
+- 分頁隱藏時暫停；回來時重設累積器，不補跑。
+
+## 每 tick 順序（`Game.tick`）
+
+1. 玩家復活倒數（到時以同一個 id `spawnPlayer`，清空內插歷史，鏡頭 `snap()`）。
+2. 組 `CombatInput`：移動（螢幕 → 世界）、瞄準（相對玩家模擬位置）、`CombatButtonLatch.consume()`、御劍鎖存。
+3. `stepCombat` → 事件（開發模式附加 `__xianmi` 注入的假事件）。
+4. `EntityPresenter.afterTick`（存快照、建立外觀、開始死亡）→ `HitFeel.onTick` → `vfx.onEvents` → `sfx.onEvents` → 傷害數字 → 競技場波次與死亡判定。
+
+## 每幀順序（`Game.present`）
+
+`input.poll` → tick 迴圈 → `hitfeel.advance(T)` → `presenter.render` → 鏡頭跟隨玩家的視覺位置 → `scenery.update(dt, camera.focus)`
+→ `vfx.update(dt × hitfeel.timeScale)` → `gfx.render()` → DOM 覆蓋層（投影要用 render 後更新的相機矩陣）→ 觸控按鈕狀態 → 除錯 HUD
+（`renderer.info` 每個動畫幀開頭重設，所以在 render 之後讀）。
+
+- `camera.focus` 是相機實際跟隨的點（平滑後的玩家位置 + 前瞻，投影到地面），霧氣與花瓣以它為中心。
+
+## 實體表現（`entities.ts`）
+
+- 第一次出現在快照中就建立外觀：本地玩家沿用 `main.ts` 建好的角色，其他修士用 `createCultivator()`，怪物用 `createEnemyVisual(kind)`。
+  game/ 不自己建立任何網格（場景沒有燈光，`MeshStandardMaterial` 會全黑）。
+- 每幀把取樣結果餵成 `CombatAnimState`（`action`、`skillId`、`skillPhase`、`actionTime`、`hitFlash`、`thunderMarks`、`hp01`），
+  `update(dt)` 的 dt 是該實體的視覺 dt（凍結時為 0）。
+- 死亡：保留 `DEATH_LINGER` 1.4 s（模擬在 `corpseTicks` 1 s 後移除屍體），期間 `action = 'dead'`、`actionTime` 為死亡經過秒數；之後 dispose。
+  沒有死亡事件就從世界消失的實體淡出 0.4 s。已退役的 id 不會被重建，集合每 tick 依世界內容修剪。
+
+## 測試競技場（`arena.ts`，僅 M1 客戶端；M2 由伺服器負責生怪）
+
+- 每波：小墨妖 5 + 波數（上限 8），7 隻以上分兩群；一隻石魈從與第一群不同的方向（相差 ≥ 60°）出現。
+- 所有怪物距玩家 12–20 m，群中彼此間隔 ≥ 1.2 m；中心點優先選在半徑 21 m 的平台內，玩家靠近邊緣時改朝中央。
+- 開場 1.2 s 第一波；清空後 2.5 s 下一波。使用自己的 mulberry32（模擬有獨立的種子 RNG）。`?seed=` 可指定世界種子。
+- 待辦：平台邊界（`walkable`）與 `isLand` 判斷就緒後，世界建立時傳入，生怪點只取陸地。
+
+## 鏡頭（`camera.ts`）
+
+- 固定 yaw；臨界阻尼彈簧精確步進（任何 dt 都穩定）。看向胸口高度，跟隨 85% 的飛行高度（其餘呈現「在高處」）。
+- 前瞻 = 平滑速度 × 0.5 s，地面上限 3 m、飛行 5.5 m。飛行時抬高俯角並拉遠。
+- 直式螢幕：放寬 FOV 並拉遠，保證焦點處至少看得到 15 m 寬（最多拉遠 2 倍）。
+- `focus`：地面上的跟隨點；`lookAt`：含高度的實際看向點。
+
+## 畫質分級（`platform/quality.ts`）
+
+- 訊號：主要指標是否粗（觸控）、螢幕短邊、核心數、`deviceMemory`、DPR。未知訊號（Safari 隱藏記憶體）視為普通，不視為弱。
+- 觸控裝置最高 `medium`（手機目標 30 fps、行動 GPU 會降頻）；手機上核心數沒參考價值（低階 Android 也是八核），以記憶體 ≤ 4 GB 判定低階。
+- 像素比受分級預設與每級像素預算（百萬像素）限制，最低 0.75。`?quality=`、`?touch=1|0` 可覆寫。
+
+## HUD 與介面
+
+- 除錯面板（右上，` 鍵切換）：FPS、後端、畫質、模式、tick、位置、實體/怪物/波數/事件數、玩家動作、draw calls。
+- 直式提示：手機直拿時頂端小條，數秒後淡出，從不擋輸入。
+- 戰鬥 HUD（`combat-hud.ts`）：左上「氣血」筆刷條（受傷時朱砂殘影停 0.4 s 後以 0.6/s 消退）；怪物頭上血條只在受傷、有雷印或破防值減少時顯示（池化 24 個），
+  石魈血條較寬、下方有石青破防條（破防時閃爍），三顆雷印菱形；中央橫幅（波次「墨妖來襲」、倒地「力竭」）與底部小提示（靜音）。
+- 所有玩家可見文字走 `ui/strings.ts`（zh-Hant + en，`?lang=` 覆寫，否則依瀏覽器語言）。
+
+## 音效整合
+
+- 合約 `apps/client/src/audio/sfx.ts`（客戶端 #2 負責）：`createSfx()` → `unlock()`、`onEvents(events, ctx)`、`setMuted()`、`muted`。
+- 第一個使用者手勢（pointerdown / touchend / keydown，捕獲階段）呼叫 `unlock()`；每 tick 呼叫 `onEvents`，`ctx.listener` 是玩家視覺位置；
+  M 鍵切換靜音並存到 `localStorage['xianmi.muted']`。
+
+## 開發掛勾 `window.__xianmi`（僅 dev）
+
+- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`entities()`。
+- 寫：`shake()`、`press(slot, n)`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。

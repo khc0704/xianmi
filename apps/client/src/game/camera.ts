@@ -1,39 +1,19 @@
-// 2.5D follow camera. Owner: gameplay engineer.
-// CONTRACT: `createFollowCamera` + `FollowCamera` are consumed by main.ts and game/.
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three/webgpu';
 
-/** Optional per-frame hints from the game; without them the camera derives what it needs. */
 export interface CameraHint {
-  /** Target's planar velocity (m/s), used for look-ahead. */
   velocityX: number;
   velocityZ: number;
-  /** 0 = on the ground, 1 = at cruise flight altitude. Drives the raise / pull-back. */
   flight01: number;
 }
 
 export interface FollowCamera {
   readonly camera: PerspectiveCamera;
-  /**
-   * Point the camera is centred on (smoothed player position + look-ahead), projected onto the
-   * ground plane (y = 0) — use it to anchor ground-level scenery, fog, shadow frustums, etc.
-   */
   readonly focus: Vector3;
-  /** Actual smoothed look-at point (includes the target's altitude / chest height). */
   readonly lookAt: Vector3;
-  /**
-   * Fixed camera yaw (radians around +Y). 0 = camera sits on +Z looking toward -Z, so
-   * screen up = world (-sin yaw, -cos yaw) on XZ and screen right = (cos yaw, -sin yaw).
-   */
   readonly yaw: number;
-  /** Track a target; called once per rendered frame. `target.y` is the target's altitude. */
   update(dt: number, target: Vector3, hint?: CameraHint): void;
   setAspect(aspect: number): void;
-  /**
-   * Add a screen shake. `intensity` ~ trauma: 0.15 light hit, 0.4 heavy hit, 1 = earthquake
-   * (clamped to 1.5). Overlapping shakes add up. Decays over `durationSec`.
-   */
   shake(intensity: number, durationSec: number): void;
-  /** Skip smoothing on the next update (spawn, teleport, respawn). */
   snap(): void;
 }
 
@@ -41,31 +21,22 @@ const DEG = Math.PI / 180;
 const RIG = {
   yaw: 0,
   fov: 40,
-  /** Extra vertical FOV (degrees) in tall portrait screens. */
   portraitFovBoost: 8,
   pitch: 50 * DEG,
   distance: 20,
-  /** Flight: raise the angle and pull back to show more of the world below. */
   flightPitch: 55 * DEG,
   flightDistance: 27,
-  /** Look-at height above the feet (chest), so the character sits at screen centre. */
   lookHeight: 1.1,
-  /** Fraction of the target's altitude the camera follows (the rest reads as "being up high"). */
   altitudeFollow: 0.85,
-  /** Look-ahead: seconds of (smoothed) velocity, capped per mode. */
   lookAheadTime: 0.5,
   lookAheadMaxGround: 3,
   lookAheadMaxFlight: 5.5,
-  /** Velocity smoothing time constant for look-ahead (s). */
   lookAheadSmoothing: 0.3,
-  /** Critically-damped spring angular frequencies (rad/s): higher = tighter. */
   followOmega: 7,
   followOmegaY: 5,
   zoomOmega: 3.5,
-  /** Minimum visible world width (m) at the focus distance; portrait screens pull back to keep it. */
   minVisibleWidth: 15,
   maxPortraitPull: 2,
-  /** Shake. */
   shakeOffset: 0.5,
   shakeRoll: 2 * DEG,
   shakeFrequency: 22,
@@ -73,7 +44,6 @@ const RIG = {
 
 const MAX_DT = 0.1;
 
-/** One axis of a critically damped spring, stepped exactly (stable for any dt). */
 class Spring {
   value = 0;
   velocity = 0;
@@ -91,7 +61,6 @@ class Spring {
   }
 }
 
-/** Smooth 1D value noise in [-1, 1] (hash lattice + smoothstep), with a per-channel seed. */
 function hash(i: number, seed: number): number {
   let h = Math.imul(i ^ Math.imul(seed, 0x27d4eb2d), 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
@@ -105,7 +74,6 @@ function noise1(t: number, seed: number): number {
   const a = hash(i, seed);
   return a + (hash(i + 1, seed) - a) * u;
 }
-/** Two octaves: a punchy base plus finer jitter. */
 function shakeNoise(t: number, seed: number): number {
   return 0.72 * noise1(t, seed) + 0.28 * noise1(t * 2.31 + 17.3, seed + 101);
 }
@@ -145,7 +113,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const sinYaw = Math.sin(yaw);
   const cosYaw = Math.cos(yaw);
 
-  /** Vertical FOV and distance multiplier for the current aspect (portrait pulls back). */
   const framing = () => {
     const portrait01 = MathUtils.clamp((1 - currentAspect) / 0.5, 0, 1);
     const vfov = RIG.fov + RIG.portraitFovBoost * portrait01;
@@ -158,7 +125,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const update = (rawDt: number, target: Vector3, hint?: CameraHint) => {
     const dt = MathUtils.clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, MAX_DT);
 
-    // --- Target velocity (hint, else finite difference) smoothed for look-ahead ------------
     let tvx: number;
     let tvz: number;
     if (hint) {
@@ -191,7 +157,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
       aheadZ *= maxAhead / aheadLen;
     }
 
-    // --- Desired rig ----------------------------------------------------------------------
     const { vfov, pull } = framing();
     const desiredX = target.x + aheadX;
     const desiredY = target.y * RIG.altitudeFollow + RIG.lookHeight;
@@ -219,7 +184,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
     lookAt.set(fx.value, fy.value, fz.value);
     focus.set(fx.value, 0, fz.value);
 
-    // --- Place camera -----------------------------------------------------------------------
     const p = pitch.value;
     const d = distance.value;
     const horiz = Math.cos(p) * d;
@@ -234,7 +198,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
     }
     camera.lookAt(lookAt);
 
-    // --- Shake (applied on top of the smoothed rig, never fed back into it) -----------------
     shakeClock += dt;
     let trauma = 0;
     for (let i = shakes.length - 1; i >= 0; i--) {
@@ -245,7 +208,7 @@ export function createFollowCamera(aspect: number): FollowCamera {
         shakes.splice(i, 1);
         continue;
       }
-      trauma += s.amp * left * left; // sharp hit, quick tail
+      trauma += s.amp * left * left;
     }
     if (trauma > 0) {
       trauma = Math.min(trauma, 1.5) * (reduceMotion ? 0.35 : 1);

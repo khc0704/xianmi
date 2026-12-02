@@ -1,6 +1,3 @@
-// Input abstraction: keyboard / mouse / gamepad on desktop, virtual joystick + buttons on touch.
-// Owner: gameplay engineer.
-// CONTRACT: game/ only ever sees `InputFrame`, never raw devices.
 import type { CombatButton } from '@xianmi/shared';
 import type { QualitySettings } from '../platform/quality';
 import { addCounts, type AimIntent, type ButtonCounts, type DeviceSample } from './device';
@@ -14,38 +11,22 @@ export type { AimIntent, ButtonCounts } from './device';
 export type InputDevice = 'keyboard' | 'mouse' | 'gamepad' | 'touch';
 
 export interface InputFrame {
-  /** Camera-relative intent: x = screen right, y = screen up. Magnitude 0..1. */
   moveX: number;
   moveY: number;
-  /** Edge-triggered since the previous poll. */
   toggleFlight: boolean;
-  /** Device that produced the movement this frame (undefined when idle). */
   device?: InputDevice;
-  /**
-   * Combat slot presses since the previous poll (edge-triggered; holding attack adds repeat
-   * presses). Counts, so a frame that saw two taps reports 2.
-   */
   combat?: ButtonCounts;
-  /** Explicit aim (mouse pointer or right stick); absent = let the sim auto-target. */
   aim?: AimIntent;
 }
 
 export interface InputSource {
   poll(): InputFrame;
-  /** Optional feedback from the game: reflect the airborne state on on-screen controls. */
   setFlightActive?(active: boolean): void;
-  /** Optional: dim on-screen combat buttons while combat is unavailable (flying, dead). */
   setCombatEnabled?(enabled: boolean): void;
-  /** Optional: remaining cooldowns (s) per slot, for on-screen cooldown sweeps. */
   setCooldowns?(cooldowns: Partial<Record<CombatButton, number>> | undefined): void;
   dispose(): void;
 }
 
-/**
- * Keyboard, mouse and gamepad are always on; the touch overlay only exists when `quality.isTouch`.
- * Movement comes from whichever device pushes hardest this frame (no blending of devices); presses
- * from every device are merged. Aim: a pushed right stick wins over the mouse pointer.
- */
 export function createInput(container: HTMLElement, quality: QualitySettings): InputSource {
   const keyboard = createKeyboard(window);
   const mouse = createMouse(container);
@@ -89,7 +70,6 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
       return {
         moveX,
         moveY,
-        // Simultaneous presses on two devices within one frame are one intent, not two toggles.
         toggleFlight: flightPresses > 0,
         device,
         combat,

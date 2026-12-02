@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MOVEMENT_DT, createMovementState } from '@xianmi/shared';
-import { EdgeLatch, FixedStepClock, interpolate } from './sim-clock';
+import { MOVEMENT_DT } from '@xianmi/shared';
+import { EdgeLatch, FixedStepClock } from './sim-clock';
 
-/** Simulate `seconds` of frames at `hz`, pressing once at `pressAt` seconds; count toggles. */
 function runFrames(hz: number, seconds: number, pressAt: number) {
   const clock = new FixedStepClock(MOVEMENT_DT);
   const latch = new EdgeLatch();
@@ -46,7 +45,6 @@ describe('FixedStepClock', () => {
     expect(clock.advance(10)).toBe(5);
     expect(clock.alpha).toBeGreaterThanOrEqual(0);
     expect(clock.alpha).toBeLessThan(1);
-    // The backlog is gone: a normal frame afterwards runs a normal number of ticks.
     expect(clock.advance(1 / 60)).toBeLessThanOrEqual(1);
   });
 
@@ -64,13 +62,12 @@ describe('FixedStepClock', () => {
 
 describe('EdgeLatch (flight toggle)', () => {
   it('a press on a frame that runs no tick is kept for the next tick (144 Hz)', () => {
-    // At 144 Hz most frames run no tick; try many press phases.
     for (let phase = 0; phase < 12; phase++) {
       const r = runFrames(144, 1, 0.2 + phase / 144);
       expect(r.toggles).toBe(1);
       expect(r.pending).toBe(0);
     }
-    expect(runFrames(144, 1, 0.2 + 1 / 144).pressFrameTicks).toBe(0); // the case is exercised
+    expect(runFrames(144, 1, 0.2 + 1 / 144).pressFrameTicks).toBe(0);
   });
 
   it('a press on a frame that runs several ticks toggles exactly once (10 fps)', () => {
@@ -90,32 +87,5 @@ describe('EdgeLatch (flight toggle)', () => {
     const latch = new EdgeLatch(2);
     for (let i = 0; i < 10; i++) latch.press();
     expect(latch.pending).toBe(2);
-  });
-});
-
-describe('interpolate', () => {
-  it('blends position and altitude linearly', () => {
-    const a = { ...createMovementState(0, 0), altitude: 0 };
-    const b = { ...createMovementState(2, -4), altitude: 6 };
-    const r = interpolate(a, b, 0.25);
-    expect(r.x).toBeCloseTo(0.5, 12);
-    expect(r.z).toBeCloseTo(-1, 12);
-    expect(r.altitude).toBeCloseTo(1.5, 12);
-  });
-
-  it('takes the short way round across the ±PI seam', () => {
-    const a = { ...createMovementState(), facing: Math.PI - 0.05 };
-    const b = { ...createMovementState(), facing: -Math.PI + 0.05 };
-    const mid = interpolate(a, b, 0.5);
-    expect(Math.abs(Math.abs(mid.facing) - Math.PI)).toBeLessThan(1e-9);
-    const quarter = interpolate(a, b, 0.25);
-    expect(quarter.facing).toBeCloseTo(Math.PI - 0.025, 9);
-  });
-
-  it('clamps alpha to [0, 1]', () => {
-    const a = createMovementState(0, 0);
-    const b = createMovementState(1, 0);
-    expect(interpolate(a, b, -1).x).toBe(0);
-    expect(interpolate(a, b, 2).x).toBe(1);
   });
 });

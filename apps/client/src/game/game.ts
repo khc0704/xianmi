@@ -55,6 +55,7 @@ const WAVE_BANNER_SECONDS = 1.6;
 const BAR_LIFT = 0.35;
 const TEXT_LIFT = 0.15;
 const MUTE_STORAGE_KEY = 'xianmi.muted';
+const UI_MAX_DT = 0.1;
 
 type Aim =
   | { kind: 'none' }
@@ -77,9 +78,7 @@ function readStoredMute(): boolean {
 function storeMute(muted: boolean): void {
   try {
     localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
-  } catch {
-    /* storage unavailable */
-  }
+  } catch {}
 }
 
 export class Game {
@@ -301,7 +300,8 @@ export class Game {
     this.spawnCombatText(events);
     this.updateArena(events);
 
-    for (const e of events) this.stats.eventCounts[e.type] = (this.stats.eventCounts[e.type] ?? 0) + 1;
+    for (const e of events)
+      this.stats.eventCounts[e.type] = (this.stats.eventCounts[e.type] ?? 0) + 1;
     this.stats.ticks++;
     return events.length;
   }
@@ -332,7 +332,12 @@ export class Game {
     this.stats.aliveEnemies = alive;
 
     const player = getEntity(world, this.playerId);
-    const plan = this.spawner.update(MOVEMENT_DT, alive, player?.movement.x ?? 0, player?.movement.z ?? 0);
+    const plan = this.spawner.update(
+      MOVEMENT_DT,
+      alive,
+      player?.movement.x ?? 0,
+      player?.movement.z ?? 0,
+    );
     if (plan) {
       for (const s of plan) spawnEnemy(world, s.kind, s.x, s.z);
       this.stats.wave = this.spawner.wave;
@@ -354,6 +359,7 @@ export class Game {
     spawnPlayer(this.world, { id: this.playerId, x: 0, z: 0 });
     this.presenter.resetHistory(this.playerId);
     this.hitfeel.forget(this.playerId);
+    this.deps.camera.snap();
   }
 
   private present(
@@ -387,13 +393,15 @@ export class Game {
     this.vfx.update(dt * this.hitfeel.timeScale, this.vfxContext);
     gfx.render();
 
-    this.floats.update(realDt, this.project);
-    this.combatHud.update(realDt, s, this.enemyBars());
-    this.screenFlash.update(realDt);
+    const uiDt = Math.min(realDt, UI_MAX_DT);
+    this.floats.update(uiDt, this.project);
+    this.combatHud.update(uiDt, s, this.enemyBars());
+    this.screenFlash.update(uiDt);
 
     const view = getEntity(this.world, this.playerId);
     this.syncControls(view);
 
+    // renderer.info resets at the start of each animation frame, so read it after render().
     const info = gfx.renderer.info?.render;
     hud.update(realDt, {
       mode: view?.movement.mode ?? '-',
@@ -427,7 +435,12 @@ export class Game {
     for (const e of this.presenter.all()) {
       const s = e.sample;
       if (e.team !== 'enemy' || !s) continue;
-      const onScreen = this.project(e.position.x, e.position.y + BODY_HEIGHT[e.kind] + BAR_LIFT, e.position.z, screen);
+      const onScreen = this.project(
+        e.position.x,
+        e.position.y + BODY_HEIGHT[e.kind] + BAR_LIFT,
+        e.position.z,
+        screen,
+      );
       bars.push({
         id: e.id,
         kind: e.kind,

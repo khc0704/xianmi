@@ -29,6 +29,7 @@ export const COMBAT = {
   knockdownDamageTakenScale: 1.2,
   maxRootMotionSpeed: 40,
   moveSpeedThreshold: 0.25,
+  walkableEdgeMargin: 0.5,
 } as const;
 
 export const WEIGHT_RANK: Readonly<Record<HitWeight, number>> = {

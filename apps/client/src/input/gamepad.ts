@@ -1,6 +1,3 @@
-// Gamepad device (Gamepad API, polled). Owner: gameplay engineer. Internal to input/.
-// Standard mapping: left stick / d-pad move, right stick aims; X attack (hold to repeat),
-// A dodge, B or LB 驚雷步, RB or RT 天雷引, Y 御劍 (flight).
 import type { CombatButton } from '@xianmi/shared';
 import { HoldRepeat } from './hold-repeat';
 import { nowSec, type ButtonCounts, type DeviceSample } from './device';
@@ -12,17 +9,14 @@ export interface GamepadDevice {
 
 const STICK_DEADZONE = 0.18;
 const STICK_SATURATION = 0.95;
-/** Right stick must be pushed this far to count as explicit aim. */
 const AIM_THRESHOLD = 0.35;
 
-/** Standard-mapping button indices. */
 const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7 } as const;
 const DPAD_UP = 12;
 const DPAD_DOWN = 13;
 const DPAD_LEFT = 14;
 const DPAD_RIGHT = 15;
 
-/** Edge-triggered slots (attack is handled separately because it repeats while held). */
 const EDGE_BUTTONS: ReadonlyArray<[CombatButton | 'flight', readonly number[]]> = [
   ['dodge', [BTN.A]],
   ['skill1', [BTN.B, BTN.LB]],
@@ -30,7 +24,6 @@ const EDGE_BUTTONS: ReadonlyArray<[CombatButton | 'flight', readonly number[]]> 
   ['flight', [BTN.Y]],
 ];
 
-/** Radial dead zone with rescale, so the usable range still starts at 0 and reaches 1. */
 export function shapeStick(x: number, y: number, dead = STICK_DEADZONE, sat = STICK_SATURATION) {
   const len = Math.hypot(x, y);
   if (!(len > dead)) return { x: 0, y: 0 };
@@ -40,7 +33,6 @@ export function shapeStick(x: number, y: number, dead = STICK_DEADZONE, sat = ST
 
 export function createGamepad(): GamepadDevice {
   const supported = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
-  /** Previous pressed state per "padIndex:slot", for edge detection. */
   const wasDown = new Map<string, boolean>();
   const attack = new HoldRepeat();
   let attackDown = false;
@@ -48,9 +40,10 @@ export function createGamepad(): GamepadDevice {
   const pads = (): Gamepad[] => {
     if (!supported) return [];
     try {
+      // Throws when a permissions policy blocks the Gamepad API (e.g. cross-origin iframes).
       return navigator.getGamepads().filter((p): p is Gamepad => !!p && p.connected);
     } catch {
-      return []; // blocked by permissions policy (e.g. in an iframe)
+      return [];
     }
   };
   const pressed = (pad: Gamepad, i: number) => pad.buttons[i]?.pressed ?? false;
@@ -67,7 +60,7 @@ export function createGamepad(): GamepadDevice {
       let anyAttack = false;
 
       for (const pad of pads()) {
-        // Sticks: axes[1]/[3] are +down; InputFrame wants +up.
+        // Gamepad API axes grow downward; InputFrame y grows upward.
         let v = shapeStick(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0));
         if (v.x === 0 && v.y === 0 && pad.mapping === 'standard') {
           const dx = (pressed(pad, DPAD_RIGHT) ? 1 : 0) - (pressed(pad, DPAD_LEFT) ? 1 : 0);
@@ -107,7 +100,6 @@ export function createGamepad(): GamepadDevice {
 
       return { moveX: best.x, moveY: best.y, flightPresses, presses, aim };
     },
-    // Re-prime edge detection with the current button states (a held button is not a new press).
     reset: () => {
       wasDown.clear();
       for (const pad of pads()) {

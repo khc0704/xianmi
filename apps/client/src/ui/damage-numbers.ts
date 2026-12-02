@@ -1,29 +1,17 @@
-// Floating combat text (damage numbers, 雷爆 / 破防 / 閃 labels). Owner: gameplay engineer.
-// DOM overlay, world-anchored (re-projected every frame), pooled: no allocation per hit.
 import './damage-numbers.css';
 
 export type FloatStyle =
-  | 'normal'
-  | 'heavy'
-  | 'crit'
-  | 'burst'
-  | 'hurt'
-  | 'break'
-  | 'evade'
-  | 'stun';
+  'normal' | 'heavy' | 'crit' | 'burst' | 'hurt' | 'break' | 'evade' | 'stun';
 
 export interface FloatSpawn {
-  /** World anchor. */
   x: number;
   y: number;
   z: number;
   text: string;
   style: FloatStyle;
-  /** Optional small caption above the text (e.g. 雷爆 over the number). */
   caption?: string;
 }
 
-/** Projects a world point to container CSS pixels; returns false when behind the camera. */
 export type Projector = (x: number, y: number, z: number, out: { x: number; y: number }) => boolean;
 
 export interface DamageNumbers {
@@ -54,7 +42,6 @@ const LIFE: Record<FloatStyle, number> = {
   evade: 0.75,
   stun: 1.0,
 };
-/** Rise (px) over the lifetime. */
 const RISE = 46;
 
 interface Item {
@@ -93,7 +80,20 @@ export function createDamageNumbers(
     text.className = 'xm-float-text';
     el.append(caption, text);
     layer.appendChild(el);
-    pool.push({ el, text, caption, active: false, x: 0, y: 0, z: 0, age: 0, life: 1, driftX: 0, born: 0, pop: 0 });
+    pool.push({
+      el,
+      text,
+      caption,
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      age: 0,
+      life: 1,
+      driftX: 0,
+      born: 0,
+      pop: 0,
+    });
   }
 
   const hide = (it: Item) => {
@@ -102,7 +102,6 @@ export function createDamageNumbers(
   };
   pool.forEach(hide);
 
-  /** Pop: slams in large and settles, like a seal being stamped. */
   const popScale = (age: number, amp: number) => {
     if (reduced) return 1;
     const k = Math.min(1, age / 0.14);
@@ -111,7 +110,6 @@ export function createDamageNumbers(
 
   return {
     spawn: (s) => {
-      // Reuse a free item, else the oldest one.
       let it = pool.find((i) => !i.active);
       if (!it) it = pool.reduce((a, b) => (a.born < b.born ? a : b));
       it.active = true;
@@ -122,7 +120,6 @@ export function createDamageNumbers(
       it.life = LIFE[s.style];
       it.pop = POP[s.style];
       it.born = serial++;
-      // Spread simultaneous numbers so AoE hits don't stack into one blob.
       it.driftX = (Math.random() - 0.5) * (s.style === 'normal' || s.style === 'heavy' ? 34 : 14);
       it.el.className = `xm-float xm-float-${s.style}`;
       it.text.textContent = s.text;

@@ -1,5 +1,3 @@
-// DOM overlay HUD (debug info now; game UI later). Owner: gameplay engineer.
-// CONTRACT: `createHud` + `Hud` are consumed by main.ts and game/.
 import './hud.css';
 import type { QualitySettings } from '../platform/quality';
 import { STRINGS } from './strings';
@@ -11,36 +9,26 @@ export interface HudInfo {
 
 export interface HudStats {
   mode: string;
-  /** Interpolated player position / altitude (m). */
   x?: number;
   z?: number;
   altitude?: number;
-  /** Planar speed (m/s). */
   speed?: number;
-  /** Renderer draw calls / triangles in the last rendered frame. */
   drawCalls?: number;
   triangles?: number;
-  /** Simulation ticks run this frame. */
   ticks?: number;
-  /** Device driving movement this frame. */
   device?: string;
-  /** Combat: entities in the world, living enemies, wave number, events this frame. */
   entities?: number;
   enemies?: number;
   wave?: number;
   events?: number;
-  /** Player action state (cast / dodge / hitstun…) and current skill. */
   action?: string;
 }
 
 export interface Hud {
-  /** Called once per rendered frame. `dt` is the real (unclamped) frame time in seconds. */
   update(dt: number, stats: HudStats): void;
-  /** Show / hide the debug panel (also toggled with the ` key). */
   setDebugVisible?(visible: boolean): void;
 }
 
-/** How often the debug text is rewritten (Hz); FPS is smoothed continuously. */
 const TEXT_RATE = 4;
 const FPS_SMOOTHING = 0.5;
 
@@ -49,7 +37,6 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
   root.className = 'xm-hud';
   container.appendChild(root);
 
-  // --- Debug panel -------------------------------------------------------------------------
   const panel = document.createElement('pre');
   panel.className = 'xm-hud-debug';
   root.appendChild(panel);
@@ -65,7 +52,6 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
   };
   window.addEventListener('keydown', onKey);
 
-  // --- Portrait hint (phones only; never blocks input) -----------------------------------------
   const hint = document.createElement('div');
   hint.className = 'xm-hud-rotate';
   hint.setAttribute('role', 'status');
@@ -84,14 +70,12 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
     hint.classList.toggle('is-visible', show);
     hint.classList.remove('is-dim');
     window.clearTimeout(dimTimer);
-    // After a few seconds fade back so it does not compete with play.
     if (show) dimTimer = window.setTimeout(() => hint.classList.add('is-dim'), 5000);
   };
   portraitQuery?.addEventListener?.('change', updateHint);
   window.addEventListener('resize', updateHint);
   updateHint();
 
-  // --- Stats -------------------------------------------------------------------------------
   let avgDt = 1 / 60;
   let sinceText = Infinity;
   const header = `${info.backend} · ${info.quality.tier} · pr ${info.quality.pixelRatio}${info.quality.isTouch ? ' · touch' : ''}`;
@@ -101,7 +85,6 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
   return {
     update: (dt, stats) => {
       if (dt > 0 && Number.isFinite(dt)) {
-        // Frame-time EMA; clamp outliers (tab switches) so one hitch doesn't skew the reading.
         const k = 1 - Math.exp(-Math.min(dt, 0.25) / FPS_SMOOTHING);
         avgDt += (Math.min(dt, 0.25) - avgDt) * k;
       }

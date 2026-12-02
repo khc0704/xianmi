@@ -1,6 +1,3 @@
-/* Combat HUD — ink-brush bars. Owner: gameplay engineer.
-   Ink #1a1714 · paper #efe6d2 · 朱砂 #c0392b · 藤黃 #e0a526 · 石青 #2e6f9e. */
-
 .xm-chud {
   position: absolute;
   inset: 0;
@@ -13,7 +10,6 @@
     'PMingLiU', serif;
 }
 
-/* A dry brush stroke: tapered ends, uneven edges. Stretched to any bar size. */
 .xm-bar {
   position: relative;
   overflow: hidden;
@@ -31,7 +27,6 @@
   will-change: transform;
 }
 
-/* --- Player 氣血 ------------------------------------------------------------------------ */
 .xm-player {
   position: absolute;
   left: calc(env(safe-area-inset-left, 0px) + 14px);
@@ -41,12 +36,15 @@
   align-items: center;
   column-gap: 8px;
   padding: 6px 12px 6px 8px;
-  background: radial-gradient(ellipse at 40% 50%, rgba(239, 230, 210, 0.7), rgba(239, 230, 210, 0) 75%);
+  background: radial-gradient(
+    ellipse at 40% 50%,
+    rgba(239, 230, 210, 0.7),
+    rgba(239, 230, 210, 0) 75%
+  );
 }
 .xm-player-label {
   grid-row: span 2;
-  font:
-    700 17px/1 var(--xm-kai);
+  font: 700 17px/1 var(--xm-kai);
   color: #1a1714;
   writing-mode: vertical-rl;
   letter-spacing: 0.1em;
@@ -83,7 +81,6 @@
   letter-spacing: 0.04em;
 }
 
-/* --- Enemy bars ------------------------------------------------------------------------- */
 .xm-ebars {
   position: absolute;
   inset: 0;
@@ -118,7 +115,6 @@
   background: rgba(224, 165, 38, 0.95);
 }
 
-/* Elite poise (破防值): a thin 石青 stroke under the health; flashes 朱砂 when broken. */
 .xm-poise {
   position: relative;
   width: 108px;
@@ -145,7 +141,6 @@
   }
 }
 
-/* 雷印 pips: three small diamonds, 藤黃 when lit. */
 .xm-pips {
   display: flex;
   gap: 4px;
@@ -169,14 +164,12 @@
   height: 7px;
 }
 
-/* --- Banner & toast --------------------------------------------------------------------- */
 .xm-banner {
   position: absolute;
   left: 50%;
   top: 30%;
   transform: translate(-50%, -50%) scale(1.15);
-  font:
-    700 clamp(30px, 7vmin, 56px) / 1 var(--xm-kai);
+  font: 700 clamp(30px, 7vmin, 56px) / 1 var(--xm-kai);
   letter-spacing: 0.25em;
   padding-left: 0.25em;
   color: #1a1714;
@@ -207,8 +200,7 @@
   bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
   transform: translateX(-50%);
   padding: 5px 14px;
-  font:
-    14px/1.3 var(--xm-kai);
+  font: 14px/1.3 var(--xm-kai);
   color: #1a1714;
   background: rgba(239, 230, 210, 0.85);
   border: 1px solid rgba(26, 23, 20, 0.3);

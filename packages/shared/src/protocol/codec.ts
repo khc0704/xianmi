@@ -30,6 +30,17 @@ function packView(v: EntityView): number[] {
   return [v.h, v.x, v.z, v.altitude, v.facing, modeIndex(v.mode), v.vx, v.vz];
 }
 
+const viewJsonCache = new WeakMap<EntityView, string>();
+
+function viewJson(v: EntityView): string {
+  let json = viewJsonCache.get(v);
+  if (json === undefined) {
+    json = JSON.stringify(packView(v));
+    viewJsonCache.set(v, json);
+  }
+  return json;
+}
+
 function unpackView(raw: unknown): unknown {
   if (!Array.isArray(raw) || raw.length !== VIEW_TUPLE_LENGTH) return raw;
   const [h, x, z, altitude, facing, m, vx, vz] = raw as unknown[];
@@ -60,13 +71,9 @@ export const jsonCodec: Codec = {
   encode(msg) {
     switch (msg.t) {
       case 'snap':
-        return JSON.stringify({
-          t: 'snap',
-          tick: msg.tick,
-          ack: msg.ack,
-          you: packState(msg.you),
-          ents: msg.ents.map(packView),
-        });
+        return `{"t":"snap","tick":${JSON.stringify(msg.tick)},"ack":${JSON.stringify(msg.ack)},"you":${JSON.stringify(
+          packState(msg.you),
+        )},"ents":[${msg.ents.map(viewJson).join(',')}]}`;
       case 'enter':
         return JSON.stringify({
           t: 'enter',

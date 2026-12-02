@@ -16,7 +16,8 @@ function scriptedBattle(seed: number, ticks = 600) {
   const w = createCombatWorld({ seed, idPrefix: 'zone1' });
   const hero = spawnPlayer(w, { id: 'hero', x: 0, z: 0 });
   actorOf(w, hero).hp = 1e5;
-  for (let i = 0; i < 15; i++) spawnEnemy(w, 'inkling', ((i % 5) - 2) * 3, 6 + Math.floor(i / 5) * 2);
+  for (let i = 0; i < 15; i++)
+    spawnEnemy(w, 'inkling', ((i % 5) - 2) * 3, 6 + Math.floor(i / 5) * 2);
   spawnEnemy(w, 'stoneGolem', 0, -8);
 
   const script = createRng(999);

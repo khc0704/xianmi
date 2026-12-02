@@ -1,20 +1,12 @@
-// Device quality tiers. Owner: gameplay/client engineer.
-// CONTRACT: keep exported names and field meanings stable; other teams read these.
-
 export type QualityTier = 'low' | 'medium' | 'high';
 
 export interface QualitySettings {
   tier: QualityTier;
-  /** Device pixel ratio to render at (already clamped). */
   pixelRatio: number;
   antialias: boolean;
-  /** Whether the ink-wash post-processing chain runs. */
   postProcessing: boolean;
-  /** Upper bound on live particles for VFX/ambient effects. */
   particleBudget: number;
-  /** Primary input is touch (show on-screen controls). */
   isTouch: boolean;
-  /** Human-readable summary of why this tier was chosen (debug HUD only). */
   reason?: string;
 }
 
@@ -24,22 +16,14 @@ const PRESETS: Record<QualityTier, Omit<QualitySettings, 'tier' | 'isTouch' | 'r
   high: { pixelRatio: 2, antialias: true, postProcessing: true, particleBudget: 3000 },
 };
 
-/** Max rendered pixels (millions) per tier; the pixel ratio is lowered to fit big screens. */
 const PIXEL_BUDGET_MP: Record<QualityTier, number> = { low: 1.2, medium: 2.5, high: 5.5 };
-/** Never render below this pixel ratio, even on huge screens. */
 const MIN_PIXEL_RATIO = 0.75;
 
-/** Raw device signals (exported for tests / debugging). */
 export interface DeviceSignals {
-  /** Primary pointer is coarse, or the device has touch and no fine pointer at all. */
   touch: boolean;
-  /** Shorter screen side in CSS px. */
   screenShort: number;
-  /** Logical CPU cores (`navigator.hardwareConcurrency`), if exposed. */
   cores?: number;
-  /** Approximate RAM in GB (`navigator.deviceMemory`, Chromium only, capped at 8), if exposed. */
   memoryGB?: number;
-  /** Reported devicePixelRatio. */
   dpr: number;
 }
 
@@ -67,11 +51,6 @@ export function readDeviceSignals(): DeviceSignals {
   };
 }
 
-/**
- * Pick a tier from device signals. Touch devices are capped at `medium` (roadmap: phones target
- * 30 fps on low/medium; mobile GPUs throttle). Unknown signals (Safari hides deviceMemory) are
- * treated as "average", not as weak.
- */
 export function chooseTier(sig: DeviceSignals): { tier: QualityTier; reason: string } {
   const parts: string[] = [];
   parts.push(sig.touch ? 'touch' : 'fine-ptr');
@@ -87,8 +66,6 @@ export function chooseTier(sig: DeviceSignals): { tier: QualityTier; reason: str
 
   if (sig.touch) {
     const phone = sig.screenShort < 600;
-    // Core count says little on phones (budget Androids are octa-core) and iOS hides
-    // deviceMemory, so RAM is the budget signal: Android Chrome reports it (power of two).
     if (mem !== undefined && mem <= 4) {
       return { tier: 'low', reason: `${why} → budget ${phone ? 'phone' : 'tablet'}` };
     }
@@ -101,7 +78,6 @@ export function chooseTier(sig: DeviceSignals): { tier: QualityTier; reason: str
   return { tier: 'high', reason: `${why} → desktop` };
 }
 
-/** Pixel ratio clamped by the tier preset and a per-tier pixel budget. */
 export function choosePixelRatio(
   tier: QualityTier,
   dpr: number,
@@ -115,7 +91,6 @@ export function choosePixelRatio(
   return Math.max(Math.min(MIN_PIXEL_RATIO, dpr), Math.round(pr * 100) / 100);
 }
 
-/** Detect the quality tier. Supports `?quality=low|medium|high` and `?touch=1|0` overrides. */
 export function detectQuality(): QualitySettings {
   const sig = readDeviceSignals();
   const override = new URLSearchParams(location.search).get('quality');

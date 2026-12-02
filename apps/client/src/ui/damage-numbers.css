@@ -1,6 +1,3 @@
-/* Floating combat text — brush-feel numerals. Owner: gameplay engineer.
-   Ink #1a1714 on paper #efe6d2; 藤黃 #e0a526 for crits / 雷爆; 朱砂 #c0392b for damage taken. */
-
 .xm-floats {
   position: absolute;
   inset: 0;
@@ -29,7 +26,7 @@
 
 .xm-float-text {
   display: block;
-  /* Brush momentum: leaning strokes, tight spacing, a dry paper halo for legibility. */
+
   transform: skewX(-8deg);
   letter-spacing: -0.03em;
   font-size: 21px;
@@ -53,7 +50,6 @@
   font-size: 26px;
 }
 
-/* Crit & 雷爆: 藤黃 with an ink edge and a dry-brush underline. */
 .xm-float-crit .xm-float-text,
 .xm-float-burst .xm-float-text {
   color: #e0a526;
@@ -88,13 +84,11 @@
   font-size: 15px;
 }
 
-/* Damage taken by the player: 朱砂. */
 .xm-float-hurt .xm-float-text {
   font-size: 23px;
   color: #c0392b;
 }
 
-/* Labels. */
 .xm-float-break .xm-float-text {
   font-size: 30px;
   letter-spacing: 0.08em;

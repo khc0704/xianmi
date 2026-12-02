@@ -60,14 +60,14 @@ export type _AllStateFieldsCovered = AssertNever<
 >;
 
 export interface EntityView {
-  h: number;
-  x: number;
-  z: number;
-  altitude: number;
-  facing: number;
-  mode: MovementMode;
-  vx: number;
-  vz: number;
+  readonly h: number;
+  readonly x: number;
+  readonly z: number;
+  readonly altitude: number;
+  readonly facing: number;
+  readonly mode: MovementMode;
+  readonly vx: number;
+  readonly vz: number;
 }
 
 export type EntityKind = 'player';

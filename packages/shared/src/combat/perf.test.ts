@@ -3,6 +3,11 @@ import { actorOf, input } from './test-helpers';
 import type { CombatButton } from './types';
 import { createCombatWorld, getEntities, spawnEnemy, spawnPlayer, stepCombat } from './world';
 
+const { performance, console } = globalThis as unknown as {
+  performance: { now(): number };
+  console: { log(message: string): void };
+};
+
 describe('performance', () => {
   it('1 player + 150 enemies for 300 ticks stays well under the 33 ms tick budget', () => {
     const w = createCombatWorld({ seed: 1, idPrefix: 'perf' });

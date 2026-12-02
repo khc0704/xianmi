@@ -1,27 +1,15 @@
-// Hit-feel controller (卡肉 / 震屏 / 閃白 / 閃屏). Owner: gameplay engineer.
-// Pure: no DOM / three.js — side effects go through `HitFeelEffects`, so the timing is unit-tested.
-//
-// D-013: hitstop is presentation only. The sim never pauses; instead each entity has its own visual
-// clock that can *lag* the shared render clock. A hit schedules a freeze that starts exactly when
-// the entity's visual clock reaches the hit tick (so the frozen pose is the impact pose); during the
-// freeze the visual clock stands still, then it runs faster than real time until it has caught up.
 import type { CombatEvent, EntityId, HitWeight } from '@xianmi/shared';
 
 export type ScreenFlashKind = 'thunder' | 'burst' | 'hurt';
 
 interface FeelRow {
-  /** Freeze of the struck entity (s). */
   hitstop: number;
-  /** Camera shake trauma (see FollowCamera.shake) and its duration (s). */
   shake: number;
   shakeDuration: number;
-  /** White hit-flash on the struck entity (s, decays linearly from 1). */
   flash: number;
-  /** World-wide VFX freeze (s): an "impact frame" for the biggest hits. */
   globalFreeze: number;
 }
 
-/** Every hit-feel number lives here (docs/combat.md §5 — initial values, tune during M1). */
 export const HIT_FEEL = {
   weights: {
     light: { hitstop: 0.06, shake: 0.15, shakeDuration: 0.18, flash: 0.08, globalFreeze: 0 },
@@ -29,23 +17,16 @@ export const HIT_FEEL = {
     heavy: { hitstop: 0.12, shake: 0.45, shakeDuration: 0.32, flash: 0.12, globalFreeze: 0.04 },
     burst: { hitstop: 0.16, shake: 0.6, shakeDuration: 0.42, flash: 0.14, globalFreeze: 0.06 },
   } satisfies Record<HitWeight, FeelRow>,
-  /** The player being struck (any weight): short freeze, firm shake, 朱砂 vignette. */
   playerHurt: { hitstop: 0.07, shake: 0.3, shakeDuration: 0.25, flash: 0.1, globalFreeze: 0 },
-  /** Elite poise break (破防). */
   poiseBreak: { hitstop: 0.14, shake: 0.4, shakeDuration: 0.35, flash: 0.12, globalFreeze: 0.04 },
-  /** The attacker freezes for this share of the target's hitstop (the "卡肉" in the blade). */
   attackerShare: 1,
-  /** Never let a visual clock fall further behind the sim than this (s). */
   maxLag: 0.3,
-  /** Catch-up: lag drains at most `maxExtraRate` s per s (visual runs 2.5×), easing out with `tau`. */
   catchUp: { maxExtraRate: 1.5, tau: 0.05 },
-  /** Screen flashes: 藤黃 for thunder (天雷引 / 雷爆), 朱砂 vignette when the player is hurt. */
   screenFlash: {
     thunder: { color: '#e0a526', alpha: 0.16, duration: 0.18, vignette: false },
     burst: { color: '#e0a526', alpha: 0.24, duration: 0.24, vignette: false },
     hurt: { color: '#c0392b', alpha: 0.3, duration: 0.35, vignette: true },
   } satisfies Record<ScreenFlashKind, ScreenFlashSpec>,
-  /** prefers-reduced-motion: flashes are dimmed (shake is scaled down by the camera itself). */
   reducedMotionFlashScale: 0.3,
 } as const;
 
@@ -61,13 +42,9 @@ export interface HitFeelEffects {
   screenFlash(spec: ScreenFlashSpec): void;
 }
 
-/** One entity's visual clock. Times are seconds on the shared render clock. */
 export class HitstopTrack {
-  /** How far (s) this entity's visual clock is behind the shared render clock. */
   lag = 0;
-  /** Visual-time advance of the last `advance` call (0 while frozen, > dt while catching up). */
   visualDt = 0;
-  /** Real time (s) at which the latest freeze actually began, for the hit flash. */
   impactAt = Number.NEGATIVE_INFINITY;
   private flashDuration = 0;
   private freezeLeft = 0;
@@ -75,7 +52,6 @@ export class HitstopTrack {
   private pendingDuration = 0;
   private pendingFlash = 0;
 
-  /** Freeze for `duration` once this entity's visual clock reaches `at`. Merges with pending. */
   schedule(at: number, duration: number, flash = 0): void {
     if (!(duration > 0) && !(flash > 0)) return;
     if (this.pendingAt === Number.POSITIVE_INFINITY) {
@@ -97,23 +73,18 @@ export class HitstopTrack {
     return this.pendingAt !== Number.POSITIVE_INFINITY;
   }
 
-  /** 0..1 hit flash at real time `realNow`. */
   flash(realNow: number): number {
     if (!(this.flashDuration > 0)) return 0;
     const k = 1 - (realNow - this.impactAt) / this.flashDuration;
     return k > 0 ? Math.min(1, k) : 0;
   }
 
-  /**
-   * Advance one frame: the shared clock moved by `dt` and now reads `now`; `realNow` is wall time.
-   * Returns this entity's visual time.
-   */
   advance(now: number, dt: number, realNow: number): number {
     const cfg = HIT_FEEL;
     const lag0 = this.lag;
     let lag = lag0;
     let budget = dt > 0 && Number.isFinite(dt) ? dt : 0;
-    let v = now - budget - lag; // visual time at the start of the frame
+    let v = now - budget - lag;
     for (let guard = 0; budget > 1e-9 && guard < 16; guard++) {
       if (this.freezeLeft > 0) {
         const room = Math.max(0, cfg.maxLag - lag);
@@ -121,11 +92,10 @@ export class HitstopTrack {
         this.freezeLeft -= use;
         lag += use;
         budget -= use;
-        if (lag >= cfg.maxLag - 1e-9) this.freezeLeft = 0; // too far behind: cut the freeze short
+        if (lag >= cfg.maxLag - 1e-9) this.freezeLeft = 0;
         continue;
       }
       if (v >= this.pendingAt) {
-        // The visual clock reached the impact: freeze now.
         this.freezeLeft = lag >= cfg.maxLag - 1e-9 ? 0 : this.pendingDuration;
         this.flashDuration = this.pendingFlash;
         this.impactAt = realNow - budget;
@@ -134,11 +104,13 @@ export class HitstopTrack {
         this.pendingFlash = 0;
         continue;
       }
-      // Run, catching up if behind: linear drain capped at maxExtraRate, easing out exponentially.
       const drained =
         lag > 0
           ? lag -
-            Math.max(lag - budget * cfg.catchUp.maxExtraRate, lag * Math.exp(-budget / cfg.catchUp.tau))
+            Math.max(
+              lag - budget * cfg.catchUp.maxExtraRate,
+              lag * Math.exp(-budget / cfg.catchUp.tau),
+            )
           : 0;
       const advanceV = budget + drained;
       if (v + advanceV >= this.pendingAt) {
@@ -164,7 +136,6 @@ interface QueuedEffect {
   fire: () => void;
 }
 
-/** Turns each tick's combat events into per-entity freezes, flashes, shakes and screen flashes. */
 export class HitFeel {
   private readonly tracks = new Map<EntityId, HitstopTrack>();
   private readonly queue: QueuedEffect[] = [];
@@ -188,15 +159,10 @@ export class HitFeel {
     this.tracks.delete(id);
   }
 
-  /** 0 during a global impact freeze, else 1. Scale VFX time with it. */
   get timeScale(): number {
     return this.globalFreezeLeft > 0 ? 0 : 1;
   }
 
-  /**
-   * Consume one tick's events. `tickTime` is the sim time (s) of that tick on the shared render
-   * clock: freezes and effects are aligned to the moment the presentation reaches it.
-   */
   onTick(events: readonly CombatEvent[], tickTime: number, playerId: EntityId | undefined): void {
     let shake = 0;
     let shakeDuration = 0;
@@ -272,11 +238,10 @@ export class HitFeel {
     }
   }
 
-  /** Advance every visual clock to shared time `now` (moved by `dt`); fire due effects. */
   advance(now: number, dt: number, realNow: number): void {
     this.globalFreezeLeft = Math.max(0, this.globalFreezeLeft - (dt > 0 ? dt : 0));
     for (const t of this.tracks.values()) t.advance(now, dt, realNow);
-    for (let i = 0; i < this.queue.length; ) {
+    for (let i = 0; i < this.queue.length;) {
       const q = this.queue[i]!;
       if (q.at <= now) {
         this.queue.splice(i, 1);
@@ -285,7 +250,6 @@ export class HitFeel {
     }
   }
 
-  /** Visual time of an entity (shared clock minus its lag). */
   visualTime(id: EntityId, now: number): number {
     return now - (this.tracks.get(id)?.lag ?? 0);
   }
@@ -299,7 +263,6 @@ export class HitFeel {
     return this.tracks.get(id)?.flash(realNow) ?? 0;
   }
 
-  /** Drop everything (respawn / resync). */
   clear(): void {
     this.tracks.clear();
     this.queue.length = 0;

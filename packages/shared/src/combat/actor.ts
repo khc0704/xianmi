@@ -1,16 +1,27 @@
 import type { MovementInput, MovementState } from '../movement';
+import type { Rng } from './rng';
 import type { SkillDef } from './skills';
 import type { EntityStats } from './stats';
 import type {
   ActionState,
   CombatButton,
   CombatEntityView,
+  CombatEvent,
   EntityId,
   EntityKind,
   GroundShape,
   SkillId,
   Team,
 } from './types';
+import type { Walkable } from './walkable';
+
+export interface TickContext {
+  readonly now: number;
+  readonly events: CombatEvent[];
+  readonly actors: ReadonlyMap<EntityId, Actor>;
+  readonly rng: Rng;
+  readonly walkable: Walkable | undefined;
+}
 
 export interface Intent extends MovementInput {
   aimX: number;

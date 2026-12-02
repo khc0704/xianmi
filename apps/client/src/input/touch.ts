@@ -1,8 +1,3 @@
-// Touch controls: floating virtual joystick (left half), combat action cluster (right): a large
-// attack button with 驚雷步 / 天雷引 / 閃避 around it, plus the 御劍 flight button.
-// Owner: gameplay engineer. Internal to input/ — game code only sees `InputFrame`.
-// Pointer Events throughout (multi-touch safe: each control tracks its own pointerIds).
-// Touch never sends an explicit aim: the sim auto-targets (docs/combat.md §4).
 import './touch.css';
 import type { CombatButton } from '@xianmi/shared';
 import { STRINGS, bilingual, type StringKey } from '../ui/strings';
@@ -11,25 +6,17 @@ import { COMBAT_BUTTONS, nowSec, type ButtonCounts, type DeviceSample } from './
 
 export interface TouchControls {
   sample(): DeviceSample;
-  /** Show the flight button in its "airborne" state (tap again to land). */
   setFlightActive(active: boolean): void;
-  /** Dim the combat buttons (e.g. while flying, when the sim ignores combat input). */
   setCombatEnabled(enabled: boolean): void;
-  /** Remaining cooldown per slot (s), from the player's CombatEntityView. */
   setCooldowns(cooldowns: Partial<Record<CombatButton, number>> | undefined): void;
-  /** Release every touch (blur / tab hidden). */
   reset(): void;
   dispose(): void;
 }
 
-/** Fraction of the travel radius ignored around the centre. */
 const DEAD_ZONE = 0.14;
-/** Beyond this fraction of the travel radius the stick reads as full tilt. */
 const SATURATION = 0.9;
-/** Knob travel radius as a fraction of the base size. */
 const TRAVEL = 0.32;
 
-// Brush-stroke ensō (圓相) ring; static, so the SVG filter is rasterised once.
 const ensoSvg = (id: string) => `
 <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
   <defs>
@@ -79,7 +66,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   stick.innerHTML = `<div class="xm-stick-base">${ensoSvg('stick')}</div><div class="xm-stick-knob"></div>`;
   const knob = stick.querySelector<HTMLDivElement>('.xm-stick-knob')!;
 
-  // --- Action cluster ---------------------------------------------------------------------
   const actions = document.createElement('div');
   actions.className = 'xm-actions';
 
@@ -120,19 +106,14 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   const capture = (el: HTMLElement, id: number) => {
     try {
       el.setPointerCapture(id);
-    } catch {
-      // Synthetic / already-released pointers cannot be captured; tracking still works.
-    }
+    } catch {}
   };
   const buzz = (ms: number) => {
     try {
       navigator.vibrate?.(ms);
-    } catch {
-      // Vibration unsupported / disallowed: ignore.
-    }
+    } catch {}
   };
 
-  // --- Joystick ---------------------------------------------------------------------------
   let stickId: number | null = null;
   let originX = 0;
   let originY = 0;
@@ -168,7 +149,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     let dy = p.y - originY;
     let len = Math.hypot(dx, dy);
     if (len > travel) {
-      // Drag the base along behind the thumb so reversing direction responds immediately.
       originX += (dx / len) * (len - travel);
       originY += (dy / len) * (len - travel);
       place(originX, originY);
@@ -178,14 +158,13 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     }
     placeKnob(dx, dy);
     const m01 = len / travel;
-    const shaped =
-      m01 <= DEAD_ZONE ? 0 : Math.min(1, (m01 - DEAD_ZONE) / (SATURATION - DEAD_ZONE));
+    const shaped = m01 <= DEAD_ZONE ? 0 : Math.min(1, (m01 - DEAD_ZONE) / (SATURATION - DEAD_ZONE));
     if (shaped === 0 || len === 0) {
       outX = 0;
       outY = 0;
     } else {
       outX = (dx / len) * shaped;
-      outY = (-dy / len) * shaped; // screen y grows downward; InputFrame +y is up
+      outY = (-dy / len) * shaped;
     }
   };
 
@@ -203,7 +182,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     stickId = e.pointerId;
     capture(zone, e.pointerId);
     const p = local(e);
-    // Float the base to where the thumb landed, kept fully on screen.
     const half = size() / 2 + 4;
     originX = Math.min(Math.max(p.x, half), Math.max(half, root.clientWidth - half));
     originY = Math.min(Math.max(p.y, half), Math.max(half, root.clientHeight - half));
@@ -224,7 +202,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   zone.addEventListener('pointercancel', onStickUp);
   zone.addEventListener('lostpointercapture', onStickUp);
 
-  // --- Buttons (each tracks its own pointers; any number can be held at once) ----------------
   let flightPresses = 0;
   let presses: ButtonCounts = {};
   const attackRepeat = new HoldRepeat();
@@ -282,7 +259,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     );
   }
 
-  // --- Cooldown sweeps -----------------------------------------------------------------------
   const cdTotal: Partial<Record<CombatButton, number>> = {};
   const cdLast: Partial<Record<CombatButton, number>> = {};
   const cdShown: Partial<Record<CombatButton, string>> = {};
@@ -292,7 +268,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
       const raw = cooldowns?.[slot] ?? 0;
       const rem = Number.isFinite(raw) && raw > 0 ? raw : 0;
       const last = cdLast[slot] ?? 0;
-      // A jump up means a new cooldown started: remember its full length for the sweep.
       if (rem > last + 0.05) cdTotal[slot] = rem;
       cdLast[slot] = rem;
       const total = cdTotal[slot] ?? 0;
@@ -305,7 +280,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
       el.classList.toggle('is-cooling', frac > 0);
       cdText[slot].textContent = rem >= 1 ? String(Math.ceil(rem)) : '';
       if (wasCooling && frac === 0) {
-        // Ready again: a short ink pulse.
         el.classList.remove('is-ready');
         void el.offsetWidth;
         el.classList.add('is-ready');
@@ -314,7 +288,6 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     }
   };
 
-  // --- Browser gesture suppression (scroll, pinch-zoom, double-tap zoom, long-press menus) ---
   const prevent = (e: Event) => {
     if (e.cancelable) e.preventDefault();
   };
@@ -328,7 +301,8 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   container.addEventListener('contextmenu', prevent);
   container.addEventListener('dblclick', prevent);
   document.addEventListener('touchmove', preventPinch, opts);
-  document.addEventListener('gesturestart', prevent, opts); // iOS Safari pinch
+  // iOS Safari pinch-zoom only fires its non-standard gesture* events.
+  document.addEventListener('gesturestart', prevent, opts);
   container.addEventListener('selectstart', prevent);
 
   const reset = () => {

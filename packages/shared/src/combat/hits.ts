@@ -1,5 +1,5 @@
 import { MOVEMENT } from '../movement';
-import { CC_PRIORITY, type Actor } from './actor';
+import { CC_PRIORITY, type Actor, type TickContext } from './actor';
 import { setAction, ticksIntoAction } from './actions';
 import { circleHitsShape, placeShape, type PlacedShape } from './geometry';
 import { rngNext, type Rng } from './rng';
@@ -21,13 +21,7 @@ export function placeHitbox(a: Actor, hb: HitboxDef): PlacedShape {
   return placeShape(hb.shape, x, z, a.castDirX, a.castDirZ, a.rootMotionThisTick);
 }
 
-export function resolveHits(
-  a: Actor,
-  everyone: Iterable<Actor>,
-  rng: Rng,
-  now: number,
-  events: CombatEvent[],
-): void {
+export function resolveHits(a: Actor, { actors, rng, now, events }: TickContext): void {
   const skill = a.skill!;
   const st = ticksIntoAction(a, now);
   if (st < skill.activeFromTick || st >= skill.recoveryFromTick) return;
@@ -35,7 +29,7 @@ export function resolveHits(
     if (st < hb.fromTick || st >= hb.toTick) return;
     const shape = placeHitbox(a, hb);
     const alreadyHit = a.hitTargetsPerHitbox[i]!;
-    for (const t of everyone) {
+    for (const t of actors.values()) {
       if (t.team === a.team || t.action === 'dead' || alreadyHit.has(t.id)) continue;
       if (t.movement.altitude > COMBAT.maxHittableAltitude) continue;
       if (!circleHitsShape(shape, t.movement.x, t.movement.z, t.stats.bodyRadius)) continue;

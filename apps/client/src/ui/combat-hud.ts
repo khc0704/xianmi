@@ -1,5 +1,3 @@
-// Combat HUD: player 氣血 bar, enemy bars over heads (only when damaged), elite poise, 雷印 pips,
-// centre banner and toast. Owner: gameplay engineer. DOM overlay; never intercepts input.
 import './combat-hud.css';
 import type { EntityId, EntityKind } from '@xianmi/shared';
 import { LANG, t } from './strings';
@@ -12,23 +10,22 @@ export interface EnemyBarInfo {
   poise?: number;
   maxPoise?: number;
   marks: number;
-  /** Screen position of the bar anchor (CSS px), or undefined when off-screen / behind camera. */
   sx?: number;
   sy?: number;
   dying: boolean;
 }
 
 export interface CombatHud {
-  /** Per rendered frame (real dt). */
-  update(dt: number, player: { hp: number; maxHp: number } | undefined, enemies: readonly EnemyBarInfo[]): void;
-  /** Big centred text (wave start, defeat). `seconds` = how long it stays. */
+  update(
+    dt: number,
+    player: { hp: number; maxHp: number } | undefined,
+    enemies: readonly EnemyBarInfo[],
+  ): void;
   banner(text: string, seconds?: number, tone?: 'ink' | 'seal'): void;
-  /** Small transient message (mute toggled…). */
   toast(text: string): void;
   dispose(): void;
 }
 
-/** Delay (s) before the damage chip starts draining, and its drain rate (fraction of max / s). */
 const CHIP_HOLD = 0.4;
 const CHIP_RATE = 0.6;
 const ENEMY_POOL = 24;
@@ -64,7 +61,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   root.className = 'xm-chud';
   container.appendChild(root);
 
-  // --- Player panel ------------------------------------------------------------------------
   const panel = document.createElement('div');
   panel.className = 'xm-player';
   const label = document.createElement('span');
@@ -81,7 +77,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   let playerLast = 1;
   let playerKey = '';
 
-  // --- Enemy bars --------------------------------------------------------------------------
   const ebarLayer = document.createElement('div');
   ebarLayer.className = 'xm-ebars';
   root.appendChild(ebarLayer);
@@ -122,7 +117,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   }
   const byId = new Map<EntityId, EnemyBar>();
 
-  // --- Banner & toast ----------------------------------------------------------------------
   const bannerEl = document.createElement('div');
   bannerEl.className = 'xm-banner';
   root.appendChild(bannerEl);
@@ -140,7 +134,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
 
   return {
     update: (dt, player, enemies) => {
-      // Player.
       if (player && player.maxHp > 0) {
         const hp01 = Math.max(0, Math.min(1, player.hp / player.maxHp));
         if (hp01 < playerLast - 1e-6) playerChipHold = CHIP_HOLD;
@@ -158,7 +151,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
         }
       }
 
-      // Enemies: show bars only when damaged (or marked / poise dented) and on screen.
       const seen = new Set<EntityId>();
       for (const e of enemies) {
         const damaged =
@@ -211,7 +203,6 @@ export function createCombatHud(container: HTMLElement): CombatHud {
         byId.delete(id);
       }
 
-      // Banner / toast.
       if (bannerLeft > 0) {
         bannerLeft -= dt;
         if (bannerLeft <= 0) bannerEl.classList.remove('is-visible');

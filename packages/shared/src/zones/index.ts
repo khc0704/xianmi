@@ -1,0 +1,16 @@
+export {
+  CLEAR_RADIUS,
+  LAKE,
+  PLATEAU_WALKABLE,
+  STREAM,
+  STREAM_DIR,
+  STREAM_ORIGIN,
+  WALK_EDGE_MARGIN,
+  isLand,
+  rimDistance,
+  rimRadius,
+  streamCoords,
+  walkableDistance,
+  waterDistance,
+  type StreamCoords,
+} from './plateau';

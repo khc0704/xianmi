@@ -11,5 +11,6 @@
 | 移動模擬、遊戲迴圈、鏡頭、輸入 | 客戶端 #1 | M0 | — | 完成 | — |
 | 戰鬥操作、整合、卡肉、傷害數字、HUD | 客戶端 #1 | M1 | `game/`、`input/`、`ui/`、`platform/`、`main.ts` | 進行中 | `handoff/client-combat.md` |
 | 合成音效 | 客戶端 #2 | M1 | `audio/` | 進行中 | `handoff/client-audio.md` |
-| 劍 × 雷戰鬥模擬、怪物 AI | 戰鬥 #1 | M1 | `packages/shared/src/combat/` | 進行中 | `handoff/combat-sim.md` |
+| 劍 × 雷戰鬥模擬、怪物 AI | 戰鬥 #1 | M1 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
+| PvP 地基：延遲補償、陣營規則、控制遞減 | 戰鬥 #1 | M3 | `packages/shared/src/combat/` | 進行中 | `handoff/combat-sim.md` |
 | 權威伺服器、協議、客戶端網路層、壓力測試 | 後端 #1 | M2 | `apps/server/`、`packages/shared/src/protocol/`、`apps/client/src/net/` | 進行中 | `handoff/backend-realtime.md` |

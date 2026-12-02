@@ -1,5 +1,3 @@
-/* HUD overlay. Owner: gameplay engineer. Never intercepts input. */
-
 .xm-hud {
   position: absolute;
   inset: 0;
@@ -31,7 +29,6 @@
   display: none;
 }
 
-/* Portrait hint: a small ink-on-paper strip at the top; play continues underneath. */
 .xm-hud-rotate {
   position: absolute;
   left: 50%;

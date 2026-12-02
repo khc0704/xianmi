@@ -42,6 +42,8 @@ export class ClockSync {
   addSample(clientSendMs: number, serverMs: number, clientRecvMs: number): void {
     const rtt = Math.max(0, clientRecvMs - clientSendMs);
     const offset = serverMs + rtt / 2 - clientRecvMs;
+    const best = this.best();
+    if (best && Math.abs(offset - best.offset) > (rtt + best.rtt) / 2 + 1) this.samples = [];
     this.samples.push({ rtt, offset });
     if (this.samples.length > this.opts.window) this.samples.shift();
 
@@ -53,9 +55,7 @@ export class ClockSync {
       this.rttMs += (rtt - this.rttMs) / 8;
     }
 
-    let best = this.samples[0]!;
-    for (const s of this.samples) if (s.rtt < best.rtt) best = s;
-    this.target = best.offset;
+    this.target = this.best()!.offset;
     this.slew(clientRecvMs);
     if (this.applied === undefined || Math.abs(this.target - this.applied) > this.opts.snapThresholdMs) {
       this.applied = this.target;
@@ -69,6 +69,12 @@ export class ClockSync {
 
   serverNow(clientNowMs: number): number {
     return clientNowMs + this.offsetMs(clientNowMs);
+  }
+
+  private best(): Sample | undefined {
+    let best: Sample | undefined;
+    for (const s of this.samples) if (!best || s.rtt <= best.rtt) best = s;
+    return best;
   }
 
   private slew(nowMs: number): void {

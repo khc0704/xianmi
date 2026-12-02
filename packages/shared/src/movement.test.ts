@@ -31,7 +31,6 @@ function run(
   return s;
 }
 
-/** Take off from the ground and run until cruising. */
 function airborne(s = createMovementState()): MovementState {
   s = stepMovement(s, TOGGLE, DT);
   return run(s, IDLE, 2);
@@ -45,7 +44,6 @@ describe('speed caps', () => {
     });
     expect(planarSpeed(s)).toBeCloseTo(MOVEMENT.groundSpeed, 9);
     expect(max).toBeLessThanOrEqual(MOVEMENT.groundSpeed + 1e-9);
-    // 3 s at ~6 m/s minus a short ramp.
     expect(s.x).toBeGreaterThan(MOVEMENT.groundSpeed * 3 - 0.5);
     expect(s.x).toBeLessThanOrEqual(MOVEMENT.groundSpeed * 3);
   });
@@ -80,9 +78,9 @@ describe('speed caps', () => {
       [{ moveX: 1, moveZ: 0, toggleFlight: false }, 1],
       [{ moveX: 1, moveZ: 0, toggleFlight: true }, DT],
       [{ moveX: 1, moveZ: 0.3, toggleFlight: false }, 2],
-      [{ moveX: -1, moveZ: 0.3, toggleFlight: true }, DT], // land while at full flight speed
+      [{ moveX: -1, moveZ: 0.3, toggleFlight: true }, DT],
       [{ moveX: -1, moveZ: 0, toggleFlight: false }, 0.3],
-      [{ moveX: 0, moveZ: 1, toggleFlight: true }, DT], // reverse mid-landing
+      [{ moveX: 0, moveZ: 1, toggleFlight: true }, DT],
       [{ moveX: 0, moveZ: 1, toggleFlight: false }, 2],
     ];
     for (const [input, seconds] of script) {
@@ -100,7 +98,7 @@ describe('acceleration and deceleration', () => {
       s = stepMovement(s, fwd, DT);
       ticksToFull++;
     }
-    expect(ticksToFull).toBeGreaterThan(1); // not instant
+    expect(ticksToFull).toBeGreaterThan(1);
     expect(ticksToFull * DT).toBeLessThan(0.15);
 
     let ticksToStop = 0;
@@ -121,7 +119,7 @@ describe('acceleration and deceleration', () => {
 
 describe('facing', () => {
   it('turns toward the movement direction quickly but not instantly', () => {
-    let s = createMovementState(); // facing 0 = +Z
+    let s = createMovementState();
     const back: MovementInput = { moveX: 0, moveZ: -1, toggleFlight: false };
     s = stepMovement(s, back, DT);
     expect(Math.abs(s.facing)).toBeGreaterThan(0);
@@ -149,10 +147,10 @@ describe('flight', () => {
   it('takes off to flight altitude and lands back to exactly 0', () => {
     let s = stepMovement(createMovementState(), TOGGLE, DT);
     expect(s.mode).toBe('takeoff');
-    expect(s.altitude).toBe(0); // sword-summon wind-up
+    expect(s.altitude).toBe(0);
     let prevAlt = s.altitude;
     s = run(s, IDLE, 2, (t) => {
-      expect(t.altitude).toBeGreaterThanOrEqual(prevAlt); // monotonic, no overshoot
+      expect(t.altitude).toBeGreaterThanOrEqual(prevAlt);
       expect(t.altitude).toBeLessThanOrEqual(MOVEMENT.flightAltitude);
       prevAlt = t.altitude;
     });
@@ -274,7 +272,6 @@ describe('input sanitisation', () => {
 });
 
 describe('determinism and purity', () => {
-  /** A long pseudo-random input script from a fixed-seed LCG (no Math.random). */
   function script(seed: number, ticks: number): MovementInput[] {
     let r = seed >>> 0;
     const next = () => {

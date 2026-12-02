@@ -1,6 +1,3 @@
-// Mouse device: pointer position = aim (game/ ray-casts it onto the ground), left button = attack
-// (hold to keep attacking). Owner: gameplay engineer. Internal to input/.
-// Only `pointerType === 'mouse'` is handled here; touch / pen go to the on-screen controls.
 import { HoldRepeat } from './hold-repeat';
 import { nowSec, type DeviceSample } from './device';
 
@@ -31,19 +28,17 @@ export function createMouse(container: HTMLElement): MouseDevice {
     if (e.pointerType !== 'mouse') return;
     updateAim(e);
     if (e.button === 0) {
-      e.preventDefault(); // no text selection / focus stealing
+      e.preventDefault();
       attack.down(nowSec());
       try {
-        container.setPointerCapture(e.pointerId); // keep the release even if the cursor leaves
-      } catch {
-        // ignore
-      }
+        container.setPointerCapture(e.pointerId);
+      } catch {}
     }
   };
   const onUp = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && e.button === 0 && attack.held) attack.up();
   };
-  const onContextMenu = (e: MouseEvent) => e.preventDefault(); // right button reserved for later
+  const onContextMenu = (e: MouseEvent) => e.preventDefault();
   const reset = () => attack.reset();
   const onVisibility = () => {
     if (document.hidden) reset();

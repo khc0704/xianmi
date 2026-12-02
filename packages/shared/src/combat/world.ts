@@ -1,7 +1,7 @@
 // Combat world API (contract owned by the director; internals owned by the combat engineer).
 // Pipeline, event order and tuning: docs/tech/combat-sim.md.
 import { MOVEMENT, createMovementState } from '../movement';
-import { clearIntent, type Actor, type Intent } from './actor';
+import { clearIntent, type Actor, type Intent, type TickContext } from './actor';
 import { ticksIntoAction, updateActor } from './actions';
 import { thinkEnemy } from './ai';
 import { toGroundShape } from './geometry';
@@ -184,18 +184,22 @@ export function stepCombat(
     if (a.action !== 'dead') (a.team === 'player' ? livingPlayers : livingEnemies).push(a);
   }
   for (const a of actors.values()) {
-    const raw = inputs.get(a.id);
     if (a.action === 'dead') clearIntent(a.intent);
-    else if (raw !== undefined) readIntent(raw, a.intent);
+    else if (inputs.has(a.id)) readIntent(inputs.get(a.id), a.intent);
     else if (a.team === 'enemy') {
       thinkEnemy(a, livingPlayers, livingEnemies, world.rng, now, a.intent);
     } else clearIntent(a.intent);
   }
 
-  for (const a of actors.values()) updateActor(a, a.intent, actors.values(), now, events);
-  for (const a of actors.values()) {
-    if (a.skill) resolveHits(a, actors.values(), world.rng, now, events);
-  }
+  const ctx: TickContext = {
+    now,
+    events,
+    actors,
+    rng: world.rng,
+    walkable: world.options.walkable,
+  };
+  for (const a of actors.values()) updateActor(a, ctx);
+  for (const a of actors.values()) if (a.skill) resolveHits(a, ctx);
 
   for (const a of actors.values()) {
     const corpseExpired = a.action === 'dead' && a.removeAtTick >= 0 && now >= a.removeAtTick;

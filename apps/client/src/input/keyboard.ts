@@ -1,6 +1,3 @@
-// Keyboard device: WASD / arrows to move, F to toggle flight, Q / E skills, Space dodge.
-// (Attack is the left mouse button, see mouse.ts.) Owner: gameplay engineer.
-// Internal to input/ — game code only sees `InputFrame` (see input.ts).
 import type { CombatButton } from '@xianmi/shared';
 import type { ButtonCounts, DeviceSample } from './device';
 
@@ -8,7 +5,6 @@ export type { DeviceSample } from './device';
 
 export interface KeyboardDevice {
   sample(): DeviceSample;
-  /** Forget held keys (window blur, tab hidden): avoids stuck movement. */
   reset(): void;
   dispose(): void;
 }
@@ -18,7 +14,6 @@ const RIGHT = ['KeyD', 'ArrowRight'];
 const UP = ['KeyW', 'ArrowUp'];
 const DOWN = ['KeyS', 'ArrowDown'];
 const FLIGHT = 'KeyF';
-/** Edge-triggered combat keys (auto-repeat ignored). */
 const COMBAT_KEYS: Record<string, CombatButton> = {
   KeyQ: 'skill1',
   KeyE: 'skill2',
@@ -37,7 +32,6 @@ function isTextEntry(target: EventTarget | null): boolean {
 }
 
 export function createKeyboard(target: Window = window): KeyboardDevice {
-  /** Held keys → press order, so the most recent of two opposite keys wins (no dead stop). */
   const held = new Map<string, number>();
   let order = 0;
   let flightPresses = 0;
@@ -45,7 +39,7 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
 
   const onDown = (e: KeyboardEvent) => {
     if (isTextEntry(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (GAME_KEYS.has(e.code)) e.preventDefault(); // arrows / space must not scroll anything
+    if (GAME_KEYS.has(e.code)) e.preventDefault();
     if (e.code === FLIGHT && !e.repeat) flightPresses++;
     const button = COMBAT_KEYS[e.code];
     if (button && !e.repeat) presses[button] = (presses[button] ?? 0) + 1;
@@ -64,7 +58,6 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
   target.addEventListener('blur', reset);
   document.addEventListener('visibilitychange', onVisibility);
 
-  /** -1, 0 or +1; when both directions are held the later press wins. */
   const axis = (neg: string[], pos: string[]) => {
     const n = Math.max(0, ...neg.map((k) => held.get(k) ?? 0));
     const p = Math.max(0, ...pos.map((k) => held.get(k) ?? 0));

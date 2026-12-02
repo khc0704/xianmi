@@ -1,17 +1,10 @@
-// Test-arena wave spawner (M1 combat slice). Owner: gameplay engineer. Pure (no DOM / three.js).
-// Inkling packs plus one stone golem per wave, placed 12–20 m from the player inside the flat
-// plateau (render/scenery.ts: clear within 25 m of the origin); a new wave follows a clear.
-// Client-side only for M1: in M2 the server owns spawning (server-authoritative).
 import type { EnemyKind } from '@xianmi/shared';
 
 export const ARENA = {
-  /** Spawns stay within this radius of the origin when the player is on the plateau. */
   radius: 21,
   minDistance: 12,
   maxDistance: 20,
-  /** Pack members scatter this far (m) around the pack centre. */
   packSpread: 2.6,
-  /** Minimum spacing between spawned enemies (m). */
   separation: 1.2,
   firstWaveDelay: 1.2,
   respawnDelay: 2.5,
@@ -25,7 +18,6 @@ export interface SpawnPlan {
   z: number;
 }
 
-/** Small seeded PRNG (client presentation only — the sim has its own seeded RNG). */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -37,7 +29,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** Keep a point within [min, max] of the player, moving it radially. */
 function clampToRing(px: number, pz: number, x: number, z: number) {
   let dx = x - px;
   let dz = z - pz;
@@ -51,7 +42,6 @@ function clampToRing(px: number, pz: number, x: number, z: number) {
   return { x: px + (dx / d) * target, z: pz + (dz / d) * target };
 }
 
-/** Pick a centre `dist` from the player, preferring directions that stay inside the arena. */
 function pickCentre(
   rng: () => number,
   px: number,
@@ -70,12 +60,10 @@ function pickCentre(
     const z = pz + Math.sin(angle) * dist;
     if (Math.hypot(x, z) <= inner) return { x, z, angle };
   }
-  // Player near (or beyond) the rim: aim back toward the middle of the arena.
   const angle = Math.atan2(-pz, -px);
   return { x: px + Math.cos(angle) * dist, z: pz + Math.sin(angle) * dist, angle };
 }
 
-/** Plan one wave around the player. Deterministic for a given RNG state. */
 export function planWave(rng: () => number, px: number, pz: number, wave: number): SpawnPlan[] {
   const plans: SpawnPlan[] = [];
   const inklings = Math.min(ARENA.inklingsMax, ARENA.inklingsBase + wave);
@@ -90,7 +78,8 @@ export function planWave(rng: () => number, px: number, pz: number, wave: number
   for (let p = 0; p < packs; p++) {
     const centre = pickCentre(rng, px, pz, lo + rng() * (hi - lo), firstAngle);
     firstAngle ??= centre.angle;
-    const count = p === packs - 1 ? inklings - Math.floor(inklings / packs) * p : Math.floor(inklings / packs);
+    const count =
+      p === packs - 1 ? inklings - Math.floor(inklings / packs) * p : Math.floor(inklings / packs);
     for (let i = 0; i < count; i++) {
       let spot = { x: centre.x, z: centre.z };
       for (let attempt = 0; attempt < 10; attempt++) {
@@ -103,13 +92,11 @@ export function planWave(rng: () => number, px: number, pz: number, wave: number
     }
   }
 
-  // The elite comes from a different side than the first pack.
   const g = pickCentre(rng, px, pz, 14 + rng() * 4, firstAngle);
   plans.push({ kind: 'stoneGolem', ...clampToRing(px, pz, g.x, g.z) });
   return plans;
 }
 
-/** Decides when the next wave spawns: shortly after start, then a fixed delay after each clear. */
 export class WaveSpawner {
   private readonly rng: () => number;
   private timer: number = ARENA.firstWaveDelay;
@@ -120,7 +107,6 @@ export class WaveSpawner {
     this.rng = mulberry32(seed);
   }
 
-  /** Call after each sim tick with the number of living enemies. Returns a wave when one is due. */
   update(dt: number, aliveEnemies: number, px: number, pz: number): SpawnPlan[] | null {
     if (!this.waiting) {
       if (aliveEnemies > 0) return null;

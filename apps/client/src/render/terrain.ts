@@ -139,7 +139,7 @@ function streamTSL(p: Vec2Node) {
   const dc = cos(a1)
     .mul(STREAM.wiggleA * STREAM.freqA)
     .add(cos(a2).mul(STREAM.wiggleB * STREAM.freqB));
-  const hw = sin(u.mul(STREAM.widthFreq).add(0.4)).mul(STREAM.widthVar).add(STREAM.halfWidth);
+  const hw = sin(u.mul(STREAM.widthFreq).add(STREAM.widthPhase)).mul(STREAM.widthVar).add(STREAM.halfWidth);
   const s = v.sub(c);
   let sdf: FloatNode = abs(s).sub(hw).div(sqrt(dc.mul(dc).add(1)));
   sdf = max(sdf, max(float(STREAM.uMin).sub(u), u.sub(STREAM.uMax)));
@@ -156,7 +156,7 @@ function lakeTSL(p: Vec2Node): FloatNode {
 function rimTSL(p: Vec2Node): FloatNode {
   const th = atan(p.y, p.x);
   const north = max(float(0), sin(th).negate());
-  const base = float(66).sub(pow(north, float(1.4)).mul(24));
+  const base = float(66).sub(north.mul(north.sqrt()).mul(24));
   const wobble = sin(th.mul(3).add(0.7))
     .mul(2.6)
     .add(sin(th.mul(5).add(2.1)).mul(1.7))
