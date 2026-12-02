@@ -15,19 +15,19 @@ import {
   type Node,
 } from 'three/webgpu';
 import { abs, atan, float, floor, fract, length, max, min, mix, mod, select, sin, smoothstep, step, vec2 } from 'three/tsl';
-import { STREAM_DIR, rimDistance, streamCoords } from '@xianmi/shared';
+import { STREAM_DIR, isLand, rimDistance, streamCoords, waterDistance } from '@xianmi/shared';
 import { mergeGeometries, paint, place } from './geometry';
 import { colorUniform } from './materials';
 import { worldColor } from './palette';
-import { createSurfaceMaterial } from './surfaces';
-import { surfaceNoiseAt } from './surfaces';
+import { createSurfaceMaterial, surfaceNoiseAt } from './surfaces';
 import { hash12 } from './tsl-utils';
 import { blob } from './flora';
+import { rng } from './random';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
 
-export const PLAZA = { radius: 12.5, ring: 1.55, stone: 1.35 } as const;
+export const PLAZA = { radius: 10, ring: 1.55, stone: 1.35 } as const;
 
 const CROSSING_U = -6;
 const crossing = (() => {
@@ -207,6 +207,7 @@ interface Placement {
   x: number;
   z: number;
   yaw: number;
+  scale?: number;
 }
 
 export interface CourtyardLayout {
@@ -214,6 +215,8 @@ export interface CourtyardLayout {
   gates: Placement[];
   pavilions: Placement[];
   steppingStones: Placement[];
+  shrubs: Placement[];
+  boulders: Placement[];
 }
 
 export function planCourtyard(): CourtyardLayout {
@@ -233,8 +236,27 @@ export function planCourtyard(): CourtyardLayout {
       yaw: i * 1.3,
     });
   }
+  const dry = (x: number, z: number, margin: number) => isLand(x, z, 2) && waterDistance(x, z) > margin;
+  for (const [th0, step] of [[-0.35, -0.12], [0.3, 0.12], [Math.PI + 0.35, 0.12], [Math.PI - 0.3, -0.12]] as const) {
+    let th = th0;
+    for (let k = 0; k < 12 && !dry(Math.cos(th) * 11.6, Math.sin(th) * 11.6, 2.2); k++) th += step;
+    lanterns.push({ x: Math.cos(th) * 11.6, z: Math.sin(th) * 11.6, yaw: -th });
+  }
+  const shrubs: Placement[] = [];
+  const boulders: Placement[] = [];
+  const r = rng(0xc0a7);
+  for (let i = 0; i < 40 && shrubs.length + boulders.length < 16; i++) {
+    const th = r() * Math.PI * 2;
+    const d = 12.8 + r() * 4.5;
+    const x = Math.cos(th) * d;
+    const z = Math.sin(th) * d;
+    if (!dry(x, z, 1.8) || lanterns.some((l) => Math.hypot(l.x - x, l.z - z) < 2)) continue;
+    (r() < 0.6 ? shrubs : boulders).push({ x, z, yaw: r() * 6.28, scale: 0.6 + r() * 0.6 });
+  }
   return {
     lanterns,
+    shrubs,
+    boulders,
     gates: [{ x: pathX(gz), z: gz, yaw: Math.atan(PATH_SLOPE) }],
     pavilions: [{ x: pathX(pz), z: pz, yaw: Math.atan(PATH_SLOPE) }],
     steppingStones,
@@ -247,9 +269,10 @@ function instancedKit(parts: BufferGeometry[], material: Material, list: Placeme
   const m = new Matrix4();
   const q = new Quaternion();
   const one = new Vector3(1, 1, 1);
+  const scale = new Vector3();
   list.forEach((pl, i) => {
     q.setFromEuler(new Euler(0, pl.yaw, 0));
-    mesh.setMatrixAt(i, m.compose(new Vector3(pl.x, 0, pl.z), q, one));
+    mesh.setMatrixAt(i, m.compose(new Vector3(pl.x, 0, pl.z), q, scale.copy(one).multiplyScalar(pl.scale ?? 1)));
   });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.computeBoundingSphere();
@@ -301,11 +324,29 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
   const stones = instancedKit([paint(slab, 0)], rock, layout.steppingStones, 'stepping-stones');
   if (stones) meshes.push(stones);
 
+  const foliage = createSurfaceMaterial('foliage', { name: 'shrubs', scale: 2.5 });
+  const shrubParts: BufferGeometry[] = [];
+  const sr = rng(0x5b);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + sr();
+    const d = i === 0 ? 0 : 0.35 + sr() * 0.3;
+    const b = blob(1, [0.55 + sr() * 0.2, 0.45 + sr() * 0.2, 0.55 + sr() * 0.2], 0.5, i * 3.7, 1);
+    b.translate(Math.cos(a) * d, 0.35 + sr() * 0.25, Math.sin(a) * d);
+    shrubParts.push(paint(b, 0));
+  }
+  const shrubs = instancedKit(shrubParts, foliage, layout.shrubs, 'shrubs');
+  if (shrubs) meshes.push(shrubs);
+  const boulderRock = createSurfaceMaterial('rock', { name: 'boulders', scale: 1.2, moss: 0.6 });
+  const boulder = blob(1, [1.1, 0.75, 0.9], 0.8, 7.7, 2);
+  boulder.translate(0, 0.35, 0);
+  const boulders = instancedKit([paint(boulder, 0)], boulderRock, layout.boulders, 'boulders');
+  if (boulders) meshes.push(boulders);
+
   return {
     meshes,
     dispose: () => {
       for (const m of meshes) m.geometry.dispose();
-      for (const mat of [stone, roof, lacquer, gold, glow, rock]) mat.dispose();
+      for (const mat of [stone, roof, lacquer, gold, glow, rock, foliage, boulderRock]) mat.dispose();
     },
   };
 }

@@ -17,6 +17,7 @@ export interface InputFrame {
   device?: InputDevice;
   combat?: ButtonCounts;
   aim?: AimIntent;
+  zoom?: number;
 }
 
 export interface InputSource {
@@ -49,9 +50,11 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
       let flightPresses = 0;
       const combat: ButtonCounts = {};
       let aim: AimIntent | undefined;
+      let zoom = 0;
       for (const [name, s] of samples) {
         flightPresses += s.flightPresses;
         addCounts(combat, s.presses);
+        if (s.zoom) zoom += s.zoom;
         if (s.aim && (!aim || s.aim.kind === 'stick')) aim = s.aim;
         const x = Number.isFinite(s.moveX) ? s.moveX : 0;
         const y = Number.isFinite(s.moveY) ? s.moveY : 0;
@@ -74,6 +77,7 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
         device,
         combat,
         aim,
+        zoom: zoom || undefined,
       };
     },
     setFlightActive: (active) => touch?.setFlightActive(active),

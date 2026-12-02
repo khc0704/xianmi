@@ -1,6 +1,6 @@
 // Cultivator (修士) model: skinned body in white / azure robes with gold trim, hair crown, sword + scabbard.
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §4.
-import { LatheGeometry, Vector2, type BufferGeometry, type MeshStandardNodeMaterial, type Vector3 } from 'three/webgpu';
+import { LatheGeometry, Quaternion, TorusGeometry, Vector2, Vector3, type BufferGeometry, type MeshStandardNodeMaterial } from 'three/webgpu';
 import { float, mix, smoothstep } from 'three/tsl';
 import {
   ellipsoid,
@@ -87,7 +87,7 @@ export const CULTIVATOR_BONES: BoneDef[] = [
 export const HAND_SOCKET: Vec3 = [0, -0.075, 0.01];
 /** Hilt position + blade direction of the sheathed sword, in chest space (relative to the chest joint). */
 export const BACK_SOCKET = { at: [-0.15, 0.24, -0.15] as Vec3, dir: [0.42, -0.9, -0.02] as Vec3 };
-export const BLADE = { base: 0.12, tip: 0.93 };
+export const BLADE = { base: 0.32, tip: 0.93 };
 
 const S = {
   robe: { color: '#eef1f2', rough: 0.72, aux: 1 },
@@ -117,6 +117,15 @@ function lapel(p: Vector3, n: Vector3, base: Surface): Surface {
   if (Math.abs(d) < 0.011) return S.gold;
   if (d > 0.011 && d < 0.045) return S.azure;
   return base;
+}
+
+function ring(at: Vec3, toward: Vec3, radius: number, thickness: number): BufferGeometry {
+  const g = new TorusGeometry(radius, thickness, 6, 20);
+  g.deleteAttribute('uv');
+  const axis = new Vector3(toward[0] - at[0], toward[1] - at[1], toward[2] - at[2]).normalize();
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), axis));
+  g.translate(at[0], at[1], at[2]);
+  return g;
 }
 
 function torso(): BufferGeometry[] {
@@ -253,9 +262,8 @@ function arm(side: 1 | -1): BufferGeometry[] {
   const hand = L ? B.HAND_L : B.HAND_R;
   const parts: BufferGeometry[] = [];
   parts.push(skinBy(paint(limb(sh, el, 0.058, 0.056, 12), S.robe), (p) => [[upper, 1 - smoothstepN(el[1] + 0.06, el[1] - 0.02, p.y)], [fore, smoothstepN(el[1] + 0.06, el[1] - 0.02, p.y)]]));
-  const cuffA: Vec3 = [wr[0] + side * 0.01, wr[1] + 0.01, wr[2] + 0.01];
-  const cuffB: Vec3 = [el[0] + (cuffA[0] - el[0]) * 0.93, el[1] + 0.02 + (cuffA[1] - el[1] - 0.02) * 0.93, el[2] + (cuffA[2] - el[2]) * 0.93];
-  parts.push(skinRigid(paint(limb(cuffB, cuffA, 0.104, 0.108, 16), S.gold), fore));
+  const cuffA: Vec3 = [wr[0] + side * 0.01, wr[1] + 0.012, wr[2] + 0.01];
+  parts.push(skinRigid(paint(ring(cuffA, el, 0.104, 0.009), S.gold), fore));
   const sleeve = joinPlain([
     limb([el[0], el[1] + 0.02, el[2]], [wr[0] + side * 0.01, wr[1] + 0.01, wr[2] + 0.01], 0.06, 0.105, 14),
     ellipsoid([0.075, 0.14, 0.095], [wr[0] + side * 0.012, wr[1] + 0.02, wr[2] - 0.035], [0.12, 0, 0], 14, 10),
@@ -300,7 +308,6 @@ export function cultivatorBodyGeometry(): BufferGeometry {
 /** Sword along +Y with the grip centre at the origin. */
 export function swordGeometry(): BufferGeometry {
   const blade = limb([0, BLADE.base - 0.03, 0], [0, BLADE.tip + 0.015, 0], 0.021, 0.0015, 4);
-  blade.rotateY(Math.PI / 4);
   blade.scale(1, 1, 0.22);
   paintBy(blade, (p) => (Math.abs(p.x) > 0.012 ? S.edge : S.blade));
   return mergeParts([

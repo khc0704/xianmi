@@ -155,6 +155,7 @@ function heroStations(): Omit<Station, 'visual' | 'tag'>[] {
   hero(1.5, 2.2, '斬 basic2', combo('sword.basic2'));
   hero(4.5, 2.2, '突刺 basic3', combo('sword.basic3'));
   hero(7.5, 2.2, '御劍 flying', constant({ flying: true, speed01: 0.6 }, (t, a) => setAction(a, 'move', t)));
+  list[list.length - 1]!.pos.y = 0.8;
   hero(-7.5, -2.2, '驚雷步 dashSlash', combo('thunder.dashSlash'));
   hero(-4.5, -2.2, '天雷引 heavenCall', combo('thunder.heavenCall'));
   hero(-1.5, -2.2, 'dodge', sequence(cast('move.dodge'), [0.6, idle]));
@@ -178,7 +179,7 @@ function singleStation(): Omit<Station, 'visual' | 'tag'> {
   };
   return {
     kind,
-    pos: new Vector3(0, 0, 0),
+    pos: new Vector3(0, patch.flying ? num('alt', 0.8) : 0, 0),
     yaw: (num('yaw', 0) * Math.PI) / 180,
     label: '',
     script: (t, a) => {
@@ -362,7 +363,8 @@ async function main(): Promise<void> {
   const freeze = q.get('freeze') === '1';
   let last = performance.now();
   let frame = 0;
-  let baseline = -1;
+  const measure = q.get('measure') === '1';
+  let baseline = 0;
   let enemyCalls = 0;
   let fpsFrames = 0;
   let fpsTime = 0;
@@ -380,16 +382,16 @@ async function main(): Promise<void> {
       fpsTime = 0;
     }
     if (!freeze) step(dt);
-    const measuring = frame === 8;
+    const measuring = measure && frame === 8;
     if (measuring) for (const s of stations) s.visual.root.visible = false;
     gfx.render();
     const info = gfx.renderer.info.render;
     if (measuring) {
       baseline = info.drawCalls;
       for (const s of stations) s.visual.root.visible = true;
-    } else if (frame === 9) {
+    } else if (measure && frame === 9) {
       enemyCalls = info.drawCalls - baseline;
-      console.info(`[enemies-lab] enemies=${stations.length} enemyDrawCalls=${enemyCalls} total=${info.drawCalls}`);
+      console.info(`[enemies-lab] creatures=${stations.length} drawCalls=${enemyCalls} total=${info.drawCalls}`);
     }
     if (showTags) {
       for (const s of stations) {

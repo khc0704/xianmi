@@ -1,5 +1,6 @@
 import type { CombatButton } from '@xianmi/shared';
 import { EdgeLatch } from './sim-clock';
+import type { AimIntent } from '../input/device';
 
 export const COMBAT_SLOTS: readonly CombatButton[] = ['attack', 'skill1', 'skill2', 'dodge'];
 
@@ -52,4 +53,33 @@ export function aimToward(
   const d = Math.hypot(dx, dz);
   if (!(d > deadRadius) || !Number.isFinite(d)) return { x: 0, z: 0 };
   return { x: dx / d, z: dz / d };
+}
+
+const POINTER_LOOK_INNER = 0.12;
+const POINTER_LOOK_OUTER = 0.85;
+
+export function aimLookAhead(
+  aim: AimIntent | undefined,
+  aspect: number,
+  yaw: number,
+): { x: number; z: number } {
+  if (!aim) return { x: 0, z: 0 };
+  let sx: number;
+  let sy: number;
+  let strength: number;
+  if (aim.kind === 'stick') {
+    sx = aim.x;
+    sy = aim.y;
+    strength = Math.min(1, Math.hypot(sx, sy));
+  } else {
+    sx = aim.ndcX * (Number.isFinite(aspect) && aspect > 0 ? aspect : 1);
+    sy = aim.ndcY;
+    const t = (Math.hypot(sx, sy) - POINTER_LOOK_INNER) / (POINTER_LOOK_OUTER - POINTER_LOOK_INNER);
+    const u = Math.min(1, Math.max(0, t));
+    strength = u * u * (3 - 2 * u);
+  }
+  const len = Math.hypot(sx, sy);
+  if (!(len > 1e-6) || !(strength > 0)) return { x: 0, z: 0 };
+  const d = screenToWorld(sx / len, sy / len, yaw);
+  return { x: d.x * strength, z: d.z * strength };
 }

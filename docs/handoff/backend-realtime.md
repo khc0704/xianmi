@@ -19,19 +19,24 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 ## 已完成
 
 - M2 第一部分（前任）：移動權威、預測/校正、內插、AOI、限流、續連、壓測。
-- 協議 v2（進行中檢查點）：`messages.ts`（輸入加 `ax/az/b/vt`、`CombatView`、`SelfView`、`NetEvent`、
-  覆蓋檢查）、`replication.ts`（sim view / 事件 ↔ 線上格式、量化）、`validate.ts`、`codec.ts`（tuple 打包、
-  view 與事件片段快取）。協議測試 71 個通過。
+- 協議 v2：`messages.ts`（輸入加 `ax/az/b/vt`、`CombatView`、`SelfView`、`NetEvent`、覆蓋檢查）、
+  `replication.ts`（sim view / 事件 ↔ 線上格式、量化）、`validate.ts`、`codec.ts`（tuple 打包、片段快取）。
+- 伺服器戰鬥權威（檢查點，測試全綠）：`zone-room.ts` 改為持有 `CombatWorld`（seed、idPrefix=房間 id、
+  walkable、pvp）；`Replica`/`Player`；死亡後 `respawnSeconds` 於安全點重生；斷線 `detach`（角色留在世界，
+  寬限期到才 `leave`）、續連 `attach`；`spawner.ts` + `zones.ts`（青雲台 7 個刷怪區）；`event-log.ts`
+  （事件依 AOI 路由、每位觀察者只送一次）；viewTick 依連線 RTT/jitter 夾限並記 strike；輸入速率 strike；
+  飛行 leash（`WORLD_RADIUS`）；gateway 以 ws ping 量 RTT；`/metrics` 加 sim/net/rtt 分位數。
+- 測試：`zone-room.test.ts`（32）、`spawner.test.ts`（4）、`input-queue.test.ts`、`server.test.ts`
+  （含兩個 ws 客戶端打怪、雙方收到 hit 事件）。
 
 ## 進行中
 
-- 伺服器：`ZoneRoom` 改跑戰鬥世界、刷怪、重生、斷線保留角色。
+- 客戶端網路層（`apps/client/src/net/**`）：戰鬥感知預測、遠端戰鬥 view 內插、事件串流。
 
 ## 下一步
 
-1. 伺服器測試、整合測試。
-2. 客戶端網路層：戰鬥感知的移動預測、遠端戰鬥 view 內插、事件串流。
-3. 壓測、文件。
+1. 客戶端網路層與測試。
+2. 壓測（bot 打怪放技能），文件（netcode.md、server.md）。
 
 ## 注意事項
 

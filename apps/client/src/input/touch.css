@@ -1,8 +1,8 @@
 .xm-touch {
-  --xm-stick: clamp(108px, 30vmin, 148px);
-  --xm-atk: clamp(80px, 24vmin, 112px);
-  --xm-sm: clamp(54px, 15.5vmin, 72px);
-  --xm-fly: clamp(56px, 16vmin, 76px);
+  --xm-stick: clamp(112px, 31vmin, 150px);
+  --xm-atk: clamp(84px, 25vmin, 114px);
+  --xm-sm: clamp(56px, 16vmin, 72px);
+  --xm-fly: clamp(54px, 15vmin, 70px);
   --xm-r1: calc(var(--xm-atk) / 2 + var(--xm-sm) / 2 + 12px);
   --xm-r2: calc(var(--xm-r1) + var(--xm-sm) / 2 + var(--xm-fly) / 2 + 10px);
   position: absolute;
@@ -14,6 +14,7 @@
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  font-family: var(--xm-font-ui);
 }
 
 .xm-stick-zone {
@@ -33,7 +34,7 @@
   width: var(--xm-stick);
   height: var(--xm-stick);
   pointer-events: none;
-  opacity: 0.6;
+  opacity: 0.72;
   transition: opacity 160ms ease-out;
   will-change: transform;
 }
@@ -46,63 +47,57 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(9, 38, 44, 0.16) 0 48%,
-    rgba(9, 38, 44, 0.46) 70%,
-    rgba(5, 22, 27, 0.66) 100%
-  );
-  box-shadow:
-    inset 0 0 0 1.5px rgba(233, 196, 106, 0.9),
-    inset 0 0 0 4px rgba(5, 22, 27, 0.55),
-    inset 0 0 0 5px rgba(95, 208, 168, 0.5),
-    0 2px 12px rgba(4, 14, 20, 0.3);
-}
-.xm-stick-base::before,
-.xm-stick-base::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  width: 34%;
-  height: 17%;
-  background: var(--xm-cloud) center / contain no-repeat;
-  filter: drop-shadow(0 1px 1px rgba(5, 22, 27, 0.8));
+  background: url('../ui/art/joystick-ring.svg') center / 100% 100% no-repeat;
+  filter: drop-shadow(0 3px 8px rgba(3, 10, 14, 0.35));
 }
 .xm-stick-base::before {
-  top: -6%;
-  transform: translateX(-50%);
+  content: '';
+  position: absolute;
+  inset: 24%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(95, 208, 168, 0.18), transparent 70%);
+  opacity: 0;
+  transition: opacity 160ms;
 }
-.xm-stick-base::after {
-  bottom: -6%;
-  transform: translateX(-50%) scaleY(-1);
+.xm-stick.is-active .xm-stick-base::before {
+  opacity: 1;
 }
 
 .xm-stick-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 42%;
-  height: 42%;
+  width: 40%;
+  height: 40%;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(
-    circle at 38% 32%,
-    #d4fbe9 0%,
-    var(--xm-jade) 30%,
-    var(--xm-jade-lo) 64%,
-    #0d3b33 100%
-  );
+  background:
+    radial-gradient(38% 26% at 38% 28%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle at 60% 78%, rgba(160, 255, 220, 0.45), transparent 40%),
+    radial-gradient(circle at 42% 36%, #b6f3da 0%, var(--xm-jade) 26%, var(--xm-jade-700) 62%, #062c22 100%);
   box-shadow:
-    0 0 0 2px var(--xm-gold),
-    0 0 0 3.5px rgba(5, 22, 27, 0.8),
-    0 0 12px rgba(95, 208, 168, 0.5);
+    0 0 0 1px rgba(28, 16, 3, 0.9),
+    0 0 0 3px var(--xm-gold-300),
+    0 0 0 4px rgba(28, 16, 3, 0.85),
+    0 4px 10px rgba(3, 10, 14, 0.45),
+    inset 0 -3px 6px rgba(0, 30, 20, 0.5);
   will-change: transform;
+}
+.xm-stick-knob::after {
+  content: '';
+  position: absolute;
+  inset: 22% 16%;
+  background: var(--xm-art-cloud) center / contain no-repeat;
+  opacity: 0.28;
+  mix-blend-mode: soft-light;
 }
 .xm-stick.is-active .xm-stick-knob {
   box-shadow:
-    0 0 0 2px var(--xm-gold-hi),
-    0 0 0 3.5px rgba(5, 22, 27, 0.8),
-    0 0 18px rgba(95, 208, 168, 0.85);
+    0 0 0 1px rgba(28, 16, 3, 0.9),
+    0 0 0 3px var(--xm-gold-100),
+    0 0 0 4px rgba(28, 16, 3, 0.85),
+    0 0 20px rgba(95, 208, 168, 0.9),
+    inset 0 -3px 6px rgba(0, 30, 20, 0.5);
 }
 
 .xm-actions {
@@ -112,6 +107,17 @@
   width: 0;
   height: 0;
 }
+.xm-actions::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--xm-r1) * 2 + var(--xm-sm) * 1.6);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(5, 20, 25, 0.42), rgba(5, 20, 25, 0) 68%);
+}
 
 .xm-act,
 .xm-flight {
@@ -119,7 +125,9 @@
   --dy: 0px;
   --size: var(--xm-sm);
   --glow: var(--xm-thunder);
-  --core: var(--xm-thunder-core);
+  --core: #f4f6ff;
+  --tone: #93abff;
+  --deep: rgba(26, 34, 120, 0.55);
   position: absolute;
   left: 0;
   top: 0;
@@ -146,13 +154,15 @@
 }
 .xm-act.is-pressed,
 .xm-flight.is-pressed {
-  transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.9);
+  transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.92);
 }
 
 .xm-act-attack {
   --size: var(--xm-atk);
-  --glow: var(--xm-crit);
-  --core: #fff8e6;
+  --glow: #ffc96a;
+  --core: #fffaf0;
+  --tone: #f2c869;
+  --deep: rgba(120, 70, 10, 0.5);
 }
 .xm-act-attack::before {
   inset: -14px;
@@ -161,6 +171,8 @@
   --dx: calc(var(--xm-r1) * -1);
   --glow: var(--xm-wind);
   --core: #f2fffa;
+  --tone: #7fdcb8;
+  --deep: rgba(8, 80, 60, 0.55);
 }
 .xm-act-skill1 {
   --dx: calc(var(--xm-r1) * -0.7071);
@@ -184,130 +196,116 @@
 }
 .xm-rim {
   inset: 0;
-  background: conic-gradient(
-    from 210deg,
-    var(--xm-gold-hi),
-    #b8892f 18%,
-    #f4d68a 32%,
-    #7d5a1f 50%,
-    var(--xm-gold) 68%,
-    var(--xm-gold-lo) 84%,
-    var(--xm-gold-hi)
-  );
+  background: var(--xm-engrave), var(--xm-metal-gold-ring);
   box-shadow:
-    0 0 0 1px rgba(5, 22, 27, 0.7),
-    0 3px 10px rgba(4, 14, 20, 0.45);
+    0 0 0 1px rgba(28, 16, 3, 0.95),
+    0 4px 10px rgba(3, 10, 14, 0.45),
+    inset 0 1px 1px rgba(255, 250, 230, 0.8),
+    inset 0 -1px 2px rgba(40, 20, 0, 0.5);
+}
+.xm-rim::after {
+  content: '';
+  position: absolute;
+  inset: 6.5%;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgba(28, 16, 3, 0.85),
+    inset 0 0 0 1px rgba(255, 240, 200, 0.55);
 }
 .xm-face {
-  inset: 8%;
+  inset: 10%;
   display: grid;
   place-items: center;
+  overflow: hidden;
   color: var(--core);
-  background: radial-gradient(
-    circle at 50% 32%,
-    rgba(34, 98, 104, 0.95),
-    rgba(8, 34, 40, 0.96) 62%,
-    rgba(3, 16, 20, 0.98)
-  );
+  background:
+    radial-gradient(110% 55% at 50% -6%, rgba(255, 255, 255, 0.24), transparent 60%),
+    radial-gradient(circle at 50% 56%, color-mix(in srgb, var(--glow) 28%, transparent), transparent 62%),
+    radial-gradient(circle at 50% 36%, #1f575e, #0b2a30 62%, #03121a);
   box-shadow:
-    inset 0 0 0 1.5px rgba(95, 208, 168, 0.6),
-    inset 0 -8px 14px rgba(0, 0, 0, 0.35);
+    0 0 0 1.5px rgba(28, 16, 3, 0.95),
+    inset 0 0 0 1.5px rgba(5, 20, 25, 0.9),
+    inset 0 0 0 2.5px rgba(111, 220, 180, 0.55),
+    inset 0 -10px 16px rgba(0, 0, 0, 0.35);
 }
-.xm-icon {
-  width: 60%;
-  height: 60%;
-  filter: drop-shadow(0 0 2px var(--glow)) drop-shadow(0 0 7px var(--glow));
+.xm-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 250, 230, 0.75) 50%, transparent 65%);
+  transform: translateX(-120%);
+}
+.xm-act .xm-icon {
+  --icon-tone: var(--tone);
+  --icon-deep: var(--deep);
+  width: 66%;
+  height: 66%;
+  filter: drop-shadow(0 0 1.5px var(--glow)) drop-shadow(0 0 6px var(--glow));
+  transition: filter 200ms;
 }
 .xm-act-attack .xm-icon {
-  width: 56%;
-  height: 56%;
+  width: 62%;
+  height: 62%;
 }
 .xm-act.is-pressed .xm-face {
-  background: radial-gradient(
-    circle at 50% 40%,
-    rgba(60, 140, 140, 0.95),
-    rgba(12, 48, 54, 0.96) 62%,
-    rgba(3, 16, 20, 0.98)
-  );
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--glow) 45%, transparent), transparent 70%),
+    radial-gradient(circle at 50% 40%, #2b6f74, #0e353b 62%, #03121a);
 }
 
 .xm-cd {
-  inset: 8%;
+  inset: 10%;
   opacity: 0;
-  background: conic-gradient(rgba(3, 12, 16, 0.74) calc(var(--cd, 0) * 360deg), transparent 0);
+  background: conic-gradient(
+    transparent 0 calc((1 - var(--cd, 0)) * 360deg),
+    rgba(255, 236, 190, 0.9) 0 calc((1 - var(--cd, 0)) * 360deg + 2.5deg),
+    rgba(3, 12, 16, 0.76) 0
+  );
 }
 .xm-act.is-cooling .xm-cd {
   opacity: 1;
 }
 .xm-act.is-cooling .xm-icon {
-  filter: saturate(0.4) brightness(0.8);
+  filter: saturate(0.25) brightness(0.62);
 }
 .xm-cd-text {
   position: absolute;
-  font: 800 calc(var(--size) * 0.32) / 1 var(--xm-font-num);
-  color: #fff;
-  -webkit-text-stroke: 3px var(--xm-outline);
+  font: 900 calc(var(--size) * 0.34) / 1 var(--xm-font-num);
+  font-variant-numeric: lining-nums;
+  color: #fffaf0;
+  -webkit-text-stroke: 3px rgba(4, 10, 14, 0.92);
   paint-order: stroke fill;
+  text-shadow: 0 0 8px rgba(4, 10, 14, 0.7);
   pointer-events: none;
 }
 .xm-act.is-ready .xm-rim {
-  animation: xm-ready 420ms ease-out;
+  animation: xm-ready 760ms var(--xm-ease-out);
+}
+.xm-act.is-ready .xm-face::after {
+  animation: xm-glint 620ms ease-out 60ms;
 }
 @keyframes xm-ready {
   0% {
-    box-shadow:
-      0 0 0 1px rgba(5, 22, 27, 0.7),
-      0 0 0 0 rgba(255, 210, 122, 0);
+    filter: drop-shadow(0 0 0 rgba(255, 214, 120, 0));
   }
-  40% {
-    box-shadow:
-      0 0 0 1px rgba(5, 22, 27, 0.7),
-      0 0 14px 4px rgba(255, 210, 122, 0.85);
+  30% {
+    filter: drop-shadow(0 0 12px rgba(255, 214, 120, 0.95));
   }
   100% {
-    box-shadow:
-      0 0 0 1px rgba(5, 22, 27, 0.7),
-      0 0 0 0 rgba(255, 210, 122, 0);
+    filter: drop-shadow(0 0 0 rgba(255, 214, 120, 0));
+  }
+}
+@keyframes xm-glint {
+  to {
+    transform: translateX(120%);
   }
 }
 
 .xm-actions.is-combat-disabled .xm-act {
-  opacity: 0.45;
-  filter: grayscale(0.75);
+  opacity: 0.5;
+  filter: grayscale(0.8) brightness(0.85);
 }
 
-.xm-seal {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.06em;
-  padding: 0.24em 0.22em;
-  font-family: var(--xm-font-title);
-  font-size: calc(var(--size) * 0.22);
-  font-weight: 700;
-  line-height: 1;
-  color: var(--xm-gold-hi);
-  text-shadow: 0 1px 0 rgba(5, 22, 27, 0.85);
-  background: linear-gradient(160deg, #3fb090, var(--xm-jade-lo) 55%, #0f4c40);
-  border-radius: 5px;
-  box-shadow:
-    0 0 0 1.5px var(--xm-gold),
-    0 0 0 3px rgba(5, 22, 27, 0.85),
-    0 0 0 4px rgba(233, 196, 106, 0.55),
-    0 3px 10px rgba(4, 14, 20, 0.45);
-  transition:
-    background 150ms,
-    color 150ms,
-    box-shadow 150ms;
-}
-.xm-flight.is-airborne .xm-seal {
-  color: #0d3b33;
-  text-shadow: 0 1px 0 rgba(255, 240, 184, 0.6);
-  background: linear-gradient(160deg, var(--xm-gold-hi), var(--xm-gold) 55%, var(--xm-gold-lo));
-  box-shadow:
-    0 0 0 1.5px var(--xm-jade),
-    0 0 0 3px rgba(5, 22, 27, 0.85),
-    0 0 0 4px rgba(95, 208, 168, 0.6),
-    0 0 16px rgba(255, 210, 122, 0.7);
+.xm-flight .xm-seal {
+  font-size: calc(var(--size) * 0.25);
 }

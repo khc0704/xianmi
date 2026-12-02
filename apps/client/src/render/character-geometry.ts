@@ -20,9 +20,7 @@ export interface Surface {
   color: string | Color;
   rough: number;
   metal?: number;
-  /** Emissive mask 0..1 (glow colour comes from the material). */
   glow?: number;
-  /** Free per-kind channel (moss allowance, cloth sway weight …). */
   aux?: number;
 }
 
@@ -34,7 +32,6 @@ function hash3(x: number, y: number, z: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Smooth 3D value noise in [0, 1]. */
 export function noise3(x: number, y: number, z: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -51,10 +48,6 @@ export function noise3(x: number, y: number, z: number): number {
     w,
   );
 }
-
-// ---------------------------------------------------------------------------------------------
-// Surface + skin attributes
-// ---------------------------------------------------------------------------------------------
 
 export function paintBy(geo: BufferGeometry, fn: (p: Vector3, n: Vector3) => Surface): BufferGeometry {
   const pos = geo.getAttribute('position');
@@ -103,7 +96,6 @@ export function skinBy(geo: BufferGeometry, fn: (p: Vector3) => Influences): Buf
 
 export const skinRigid = (geo: BufferGeometry, bone: number): BufferGeometry => skinBy(geo, () => [[bone, 1]]);
 
-/** Smooth blend from bone `a` to bone `b` as `t` goes from `t0` to `t1`. */
 export function blend(a: number, b: number, t: number, t0: number, t1: number): Influences {
   const u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
   const s = u * u * (3 - 2 * u);
@@ -113,7 +105,6 @@ export function blend(a: number, b: number, t: number, t0: number, t1: number): 
   ];
 }
 
-/** Blend along the segment from `from` to `to` (projected parameter), bone `a` near `from`, `b` near `to`. */
 export function skinAlong(geo: BufferGeometry, from: Vec3, to: Vec3, a: number, b: number, t0 = 0.85, t1 = 1.05) {
   const A = v3(from);
   const d = v3(to).sub(A);
@@ -131,7 +122,6 @@ const ATTRS = [
   ['skinWeight', 4, Float32Array],
 ] as const;
 
-/** Merge painted + skinned parts into one indexed geometry (one draw call). */
 export function mergeParts(parts: BufferGeometry[]): BufferGeometry {
   let vCount = 0;
   let iCount = 0;
@@ -168,13 +158,8 @@ export function mergeParts(parts: BufferGeometry[]): BufferGeometry {
   return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Primitives (all return geometry with position + normal, no uv)
-// ---------------------------------------------------------------------------------------------
-
 const Y = new Vector3(0, 1, 0);
 
-/** Rotate a +Y-aligned geometry so +Y points from `a` to `b`, then move its origin to `a`. */
 function alignY(geo: BufferGeometry, a: Vector3, b: Vector3): BufferGeometry {
   const dir = b.clone().sub(a).normalize();
   geo.applyQuaternion(new Quaternion().setFromUnitVectors(Y, dir));
@@ -193,7 +178,6 @@ export function ellipsoid(radii: Vec3, at: Vec3, rot: Vec3 = [0, 0, 0], w = 16, 
   return g;
 }
 
-/** Closed tapered capsule from `a` (radius r0) to `b` (radius r1). */
 export function limb(a: Vec3 | Vector3, b: Vec3 | Vector3, r0: number, r1: number, radial = 10): BufferGeometry {
   const A = v3(a);
   const B = v3(b);
@@ -215,7 +199,6 @@ export function limb(a: Vec3 | Vector3, b: Vec3 | Vector3, r0: number, r1: numbe
   return alignY(g, A, B);
 }
 
-/** Tapered tube along a Catmull-Rom curve, closed with a cap sphere at the start. */
 export function tube(points: (Vec3 | Vector3)[], r0: number, r1: number, radial = 7, segs = 10): BufferGeometry {
   const curve = new CatmullRomCurve3(points.map(v3));
   const pos: number[] = [];
@@ -257,7 +240,6 @@ export function tube(points: (Vec3 | Vector3)[], r0: number, r1: number, radial 
   return joinPlain([g, capG]);
 }
 
-/** Merge position + normal only (for building a part from primitives before painting). */
 export function joinPlain(geos: BufferGeometry[]): BufferGeometry {
   let v = 0;
   let ic = 0;
@@ -286,7 +268,6 @@ export function joinPlain(geos: BufferGeometry[]): BufferGeometry {
   return out;
 }
 
-/** Faceted boulder: icosahedron with positional noise (non-indexed, stays watertight). */
 export function rock(radius: number, scale: Vec3, roughness: number, seed: number, at: Vec3 = [0, 0, 0], rot: Vec3 = [0, 0, 0], detail = 1) {
   const geo = new IcosahedronGeometry(radius, detail);
   geo.deleteAttribute('uv');
@@ -309,7 +290,6 @@ export function rock(radius: number, scale: Vec3, roughness: number, seed: numbe
   return geo;
 }
 
-/** Average normals of coincident vertices (lathe / sphere seams) so smooth bodies show no crease. */
 export function weldNormals(geo: BufferGeometry): BufferGeometry {
   const pos = geo.getAttribute('position');
   const nrm = geo.getAttribute('normal');
@@ -333,7 +313,6 @@ export function weldNormals(geo: BufferGeometry): BufferGeometry {
   return geo;
 }
 
-/** Displace vertices along their normals by `fn(p)` metres, then recompute + weld normals. */
 export function displace(geo: BufferGeometry, fn: (p: Vector3, n: Vector3) => number): BufferGeometry {
   const pos = geo.getAttribute('position');
   const nrm = geo.getAttribute('normal');

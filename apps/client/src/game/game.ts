@@ -32,7 +32,13 @@ import { createScreenFlash, type ScreenFlash } from '../ui/screen-flash';
 import { t } from '../ui/strings';
 import { PLAYER_SPAWN, WaveSpawner } from './arena';
 import type { CameraHint, FollowCamera } from './camera';
-import { COMBAT_SLOTS, CombatButtonLatch, aimToward, screenToWorld } from './combat-input';
+import {
+  COMBAT_SLOTS,
+  CombatButtonLatch,
+  aimLookAhead,
+  aimToward,
+  screenToWorld,
+} from './combat-input';
 import { combatTexts } from './combat-text';
 import { installDevHook, type GameStats } from './dev-hook';
 import { BODY_HEIGHT, EntityPresenter } from './entities';
@@ -58,6 +64,7 @@ const BAR_LIFT = 0.35;
 const TEXT_LIFT = 0.15;
 const MUTE_STORAGE_KEY = 'xianmi.muted';
 const UI_MAX_DT = 0.1;
+const ENGAGE_RADIUS = 10;
 
 type Aim =
   | { kind: 'none' }
@@ -180,7 +187,7 @@ export class Game {
       this.viewWidth = w;
       this.viewHeight = h;
       gfx.resize(w, h);
-      camera.setAspect(w / h);
+      camera.setViewport(w, h);
     };
     const onVisibility = () => {
       this.paused = document.hidden;
@@ -266,6 +273,11 @@ export class Game {
     this.moveX = move.x;
     this.moveZ = move.z;
 
+    if (f.zoom) this.deps.camera.zoomBy(f.zoom);
+    const look = aimLookAhead(f.aim, this.viewWidth / this.viewHeight, yaw);
+    this.cameraHint.aimX = look.x;
+    this.cameraHint.aimZ = look.z;
+
     const aim = f.aim;
     if (!aim) this.aim = { kind: 'none' };
     else if (aim.kind === 'stick') {
@@ -345,11 +357,23 @@ export class Game {
 
   private updateArena(events: readonly CombatEvent[]): void {
     const world = this.world;
-    let alive = 0;
-    for (const v of getEntities(world)) if (v.team === 'enemy' && v.action !== 'dead') alive++;
-    this.stats.aliveEnemies = alive;
-
     const player = getEntity(world, this.playerId);
+    const playerUp = player !== undefined && player.action !== 'dead';
+    let alive = 0;
+    let engaged = false;
+    for (const v of getEntities(world)) {
+      if (v.team !== 'enemy' || v.action === 'dead') continue;
+      alive++;
+      if (
+        playerUp &&
+        Math.hypot(v.movement.x - player.movement.x, v.movement.z - player.movement.z) <=
+          ENGAGE_RADIUS
+      )
+        engaged = true;
+    }
+    this.stats.aliveEnemies = alive;
+    this.cameraHint.combat01 = engaged ? 1 : 0;
+
     const spawner = this.spawner;
     const plan = spawner?.update(
       MOVEMENT_DT,
@@ -508,6 +532,10 @@ export class Game {
         press: (slot: CombatButton, count: number) => this.buttons.press({ [slot]: count }),
         inject: (events) => this.injected.push(...events),
         muted: () => this.sfx.muted,
+        project: (x, y, z) => {
+          const out = { x: 0, y: 0 };
+          return this.project(x, y, z, out) ? out : undefined;
+        },
         screenOf: (id) => {
           const p = this.presenter.positionOf(id);
           const out = { x: 0, y: 0 };

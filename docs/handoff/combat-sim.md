@@ -1,4 +1,4 @@
-# 交接：劍 × 雷戰鬥模擬、怪物 AI（戰鬥 #1，M1 + M3 PvP 地基）
+# 交接：劍 × 雷戰鬥模擬、怪物 AI（戰鬥 #1，M1、M3 PvP 地基、M2 挂機）
 
 > 接手者先讀本檔，再讀 `docs/combat.md`（規格）與 `docs/tech/combat-sim.md`（流程、事件順序、數值表、
 > AI、可走範圍、表現層須知）。
@@ -40,6 +40,18 @@
   全專案 `pnpm test` 287 個全過；`pnpm --filter @xianmi/shared typecheck` 乾淨。
 - 細節（定義、取捨、數值、效能表）見技術說明 §11、§12、§13、§14。
 
+## 已完成（M2 挂機自動戰鬥，總監 2026-12-02 指派）
+
+- `autoplay.ts`（控制器 `createAutoplay`）、`autoplay-kit.ts`（技能組資料 `SWORD_THUNDER_AUTOPLAY`）、
+  `autoplay-predict.ts`（位移表、命中預測、逃生軌跡）；`index.ts` 匯出。設計見技術說明 §15。
+- 測試 `autoplay.test.ts` 14 個；`perf.test.ts` 加自動戰鬥案例（100 怪物：穩定約 27 µs/次）。
+- 狀態：完成，待總監驗收。
+
+## 進行中：總監追加（硬停 00:50 UTC）
+
+1. 實體分離：玩家與怪物不再重疊（半徑、怪物讓玩家、每 tick 推力上限、遵守可走範圍），golden 要刻意重錄。
+2. 自動鎖定放寬：沒有瞄準輸入時，6 m 內任意方向最近的敵人（偏好面向錐形），寫進技術說明。
+
 ## 下一步
 
 1. 後端接上伺服器權威戰鬥時：快照 tick 要對應戰鬥 tick（見注意事項），並把客戶端的 `viewTick`
@@ -67,3 +79,6 @@
 - 歷史在清理階段寫入；`resolveHits` 讀的是「之前 tick」的紀錄，本 tick 的狀態直接用 actor 當下值。
   改流程順序時要保持這點，不然 golden / lagcomp 測試會壞。
 - 麻痺遞減只在 `applyCrowdControl` 回傳 true（真的生效或延長）時計次。
+- 自動戰鬥只能讀 `AutoplayWorld`（tick、entities、options）＋公開資料；不可讀 `actors` / `rng`（有 Proxy 測試）。
+  改技能資料（前搖、無敵幀、位移）會直接改變閃避時機，`autoplay.test.ts` 的腳本重砸/橫掃案例會抓到。
+- 自動戰鬥的效能數字要跑 900 tick 看穩定狀態；300 tick 的平均大多是 JIT 暖機。

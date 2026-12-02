@@ -480,19 +480,32 @@ describe('aim', () => {
     return ofType(ev, 'skillStart')[0]!;
   };
 
-  it('auto-targets the nearest enemy in the forward cone, ignoring closer ones behind or wide', () => {
+  it('prefers the facing cone over enemies elsewhere that are not much closer', () => {
     const { w, p } = setup();
-    spawnEnemy(w, 'inkling', 0, -2);
+    spawnEnemy(w, 'inkling', 0, -3);
     spawnEnemy(w, 'inkling', 5, 1);
     spawnEnemy(w, 'inkling', 3, 6);
     spawnEnemy(w, 'inkling', 2, 4);
-    const start = dashFacing(w, p);
-    expect(start.facing).toBeCloseTo(Math.atan2(2, 4), 12);
+    expect(dashFacing(w, p).facing).toBeCloseTo(Math.atan2(2, 4), 12);
   });
 
-  it('falls back to facing when nothing is in the cone', () => {
+  it('takes a much closer enemy behind or to the side', () => {
     const { w, p } = setup();
+    spawnEnemy(w, 'inkling', 2, 4);
     spawnEnemy(w, 'inkling', 0, -2);
+    expect(dashFacing(w, p).facing).toBeCloseTo(Math.PI, 12);
+  });
+
+  it('acquires an enemy in any direction within 6 m when the cone is empty', () => {
+    const { w, p } = setup();
+    spawnEnemy(w, 'inkling', -5.5, 0);
+    expect(dashFacing(w, p).facing).toBeCloseTo(-Math.PI / 2, 12);
+  });
+
+  it('falls back to facing when nothing is in the cone within 9 m or elsewhere within 6 m', () => {
+    const { w, p } = setup();
+    spawnEnemy(w, 'inkling', 0, -7);
+    spawnEnemy(w, 'inkling', 6.5, 0);
     spawnEnemy(w, 'inkling', 0, 20);
     expect(dashFacing(w, p).facing).toBe(0);
   });

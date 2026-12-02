@@ -3,6 +3,7 @@
 import { Group, Mesh, Vector3, Vector4, type BufferGeometry, type MeshBasicNodeMaterial, type MeshStandardNodeMaterial } from 'three/webgpu';
 import { float, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';
+import { renderState } from './context';
 import {
   blend,
   ellipsoid,
@@ -270,6 +271,7 @@ export function createInkling(): CharacterVisual {
   root.name = 'inkling';
   const rig = new Rig(a.body, a.bodyMat, BONES, new Sphere(new Vector3(0, 0.45, 0.05), 1.1));
   rig.mesh.scale.setScalar(0.94 + seed * 0.12);
+  rig.mesh.castShadow = renderState.tier === 'high';
   const fxData = new Vector4(0, 0, 0, seed);
   const glowData = new Vector4(1, 1, 0, 0);
   rig.mesh.userData[FX_KEY] = fxData;

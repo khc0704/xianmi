@@ -1,0 +1,50 @@
+# 素材清冊與管線
+
+> 最後更新：2026-12-02。所有第三方素材都記在這裡；沒有登記的素材不准進 repo。
+
+## 規則
+
+1. **只用免費且可商用的素材**（監製：沒有美術預算）。首選 **CC0**（Poly Haven、ambientCG），不需署名也可修改；CC-BY 可用但必須在本表與遊戲內「製作名單」署名；**不用** CC-BY-NC、CC-BY-SA、「僅限個人使用」或授權不明的素材。
+2. 每個素材登記：類型、檔案、作者、授權、來源網址。
+3. 原始檔不進 repo，只放處理後的網頁版本（`apps/client/public/assets/`）。
+4. 預算（M1）：整包素材 ≤ 30 MB；單一模型 ≤ 300 KB、約 1 萬面以內；地表材質 1K；模型貼圖 512。
+
+## 處理管線（可重現）
+
+- 材質：Poly Haven 1K JPG（diff / nor_gl / arm）→ WebP（品質 82 / 90 / 85）。`arm` = R 環境光遮蔽、G 粗糙度、B 金屬度，對應 three.js 的 `aoMap`、`roughnessMap`、`metalnessMap`。法線貼圖是 OpenGL 方向（+Y）。
+- 模型：Poly Haven 1K glTF → `gltf-transform optimize <in>.gltf <out>.glb --texture-compress webp --texture-size 512 --compress meshopt --simplify true --simplify-ratio <約 1 萬面 / 原面數> --simplify-error 0.002`（`@gltf-transform/cli@4`，只在處理時用 npx 執行，不是專案相依）。
+- 載入：`GLTFLoader` + `MeshoptDecoder`（three.js 內附 addon）。three 的 addon 會匯入裸 `three`，所以 `apps/client/vite.config.ts` 把 `three` 別名到 `three/webgpu`，避免載入兩份 three.js。
+- 天空光照：Poly Haven 1K `.hdr`，用於環境光（IBL），不直接當背景。
+
+## 清冊
+
+| 類型 | 素材 | 檔案（`apps/client/public/assets/`） | 作者 | 授權 | 來源 |
+|---|---|---|---|---|---|
+| 材質 | Leafy Grass | `textures/leafy_grass/{diff,nor,arm}.webp` | Charlotte Baglioni | CC0 | https://polyhaven.com/a/leafy_grass |
+| 材質 | Aerial Grass Rock | `textures/aerial_grass_rock/{diff,nor,arm}.webp` | Rob Tuytel | CC0 | https://polyhaven.com/a/aerial_grass_rock |
+| 材質 | Grass Path 2 | `textures/grass_path_2/{diff,nor,arm}.webp` | Rob Tuytel | CC0 | https://polyhaven.com/a/grass_path_2 |
+| 材質 | Rocky Terrain 02 | `textures/rocky_terrain_02/{diff,nor,arm}.webp` | Amal Kumar | CC0 | https://polyhaven.com/a/rocky_terrain_02 |
+| 材質 | Monastery Stone Floor | `textures/monastery_stone_floor/{diff,nor,arm}.webp` | Amal Kumar | CC0 | https://polyhaven.com/a/monastery_stone_floor |
+| 材質 | Marble 01 | `textures/marble_01/{diff,nor,arm}.webp` | Rob Tuytel | CC0 | https://polyhaven.com/a/marble_01 |
+| 材質 | Japanese Stone Wall | `textures/japanese_stone_wall/{diff,nor,arm}.webp` | Rico Cilliers, Charlotte Baglioni, Dario Barresi | CC0 | https://polyhaven.com/a/japanese_stone_wall |
+| 材質 | Rock Face 03 | `textures/rock_face_03/{diff,nor,arm}.webp` | Dario Barresi, Rico Cilliers | CC0 | https://polyhaven.com/a/rock_face_03 |
+| 材質 | Mossy Rock | `textures/mossy_rock/{diff,nor,arm}.webp` | Rob Tuytel | CC0 | https://polyhaven.com/a/mossy_rock |
+| 材質 | Grey Roof Tiles 02 | `textures/grey_roof_tiles_02/{diff,nor,arm}.webp` | Rob Tuytel | CC0 | https://polyhaven.com/a/grey_roof_tiles_02 |
+| 材質 | Dark Wooden Planks | `textures/dark_wooden_planks/{diff,nor,arm}.webp` | Amal Kumar | CC0 | https://polyhaven.com/a/dark_wooden_planks |
+| 天空光照 | Kloofendal 48d Partly Cloudy (Pure Sky) | `hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr` | Greg Zaal, Jarod Guest | CC0 | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky |
+| 天空光照 | Kloppenheim 06 (Pure Sky) | `hdri/kloppenheim_06_puresky_1k.hdr` | Greg Zaal, Jarod Guest | CC0 | https://polyhaven.com/a/kloppenheim_06_puresky |
+| 模型 | Rock Moss Set 01 | `models/rock_moss_set_01.glb` | Kless Gyzen | CC0 | https://polyhaven.com/a/rock_moss_set_01 |
+| 模型 | Rock Moss Set 02 | `models/rock_moss_set_02.glb` | Kless Gyzen | CC0 | https://polyhaven.com/a/rock_moss_set_02 |
+| 模型 | Rock 07 | `models/rock_07.glb` | Jenelle van Heerden | CC0 | https://polyhaven.com/a/rock_07 |
+| 模型 | Rock 09 | `models/rock_09.glb` | Jenelle van Heerden | CC0 | https://polyhaven.com/a/rock_09 |
+| 模型 | Stone 01 | `models/stone_01.glb` | Dario Barresi, Rico Cilliers | CC0 | https://polyhaven.com/a/stone_01 |
+| 模型 | Rock Face 01 | `models/rock_face_01.glb` | Dario Barresi | CC0 | https://polyhaven.com/a/rock_face_01 |
+| 模型 | Shrub 03 | `models/shrub_03.glb` | Rico Cilliers | CC0 | https://polyhaven.com/a/shrub_03 |
+| 模型 | Shrub 04 | `models/shrub_04.glb` | Rico Cilliers | CC0 | https://polyhaven.com/a/shrub_04 |
+| 模型 | Fern 02 | `models/fern_02.glb` | Rob Tuytel, Rico Cilliers | CC0 | https://polyhaven.com/a/fern_02 |
+| 模型 | Wooden Lantern 01 | `models/wooden_lantern_01.glb` | James Ray Cock | CC0 | https://polyhaven.com/a/wooden_lantern_01 |
+| 模型 | Stone Fire Pit | `models/stone_fire_pit.glb` | Sebastian Platen | CC0 | https://polyhaven.com/a/stone_fire_pit |
+| 模型 | Chinese Tea Table | `models/chinese_tea_table.glb` | Kirill Sannikov | CC0 | https://polyhaven.com/a/chinese_tea_table |
+| 模型 | Chinese Stool | `models/chinese_stool.glb` | Kirill Sannikov | CC0 | https://polyhaven.com/a/chinese_stool |
+| 模型 | Ceramic Vase 01 | `models/ceramic_vase_01.glb` | James Ray Cock | CC0 | https://polyhaven.com/a/ceramic_vase_01 |
+| 模型 | Tree Stump 01 | `models/tree_stump_01.glb` | Rob Tuytel | CC0 | https://polyhaven.com/a/tree_stump_01 |

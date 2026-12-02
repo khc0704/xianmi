@@ -10,6 +10,7 @@ import { isInvulnerable, placeHitbox, resolveHits } from './hits';
 import { isHostile, pvpModeOf } from './hostility';
 import { BUTTONS_BY_PRIORITY, readIntent } from './input';
 import { createRng, rngIntInclusive, type Rng } from './rng';
+import { separateBodies } from './separation';
 import { skillPhaseAt } from './skills';
 import { COMBAT, ENTITY_STATS } from './stats';
 import type {
@@ -209,6 +210,7 @@ export function stepCombat(
     pvp: pvpModeOf(world.options),
   };
   for (const a of actors.values()) updateActor(a, ctx);
+  separateBodies(livingPlayers, livingEnemies, ctx.walkable);
   for (const a of actors.values()) if (a.skill) resolveHits(a, ctx);
 
   for (const a of actors.values()) {

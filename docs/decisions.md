@@ -29,3 +29,6 @@
 | D-023 | 2026-12-02 | 挂機（自動戰鬥）由共用模擬中的自動操作控制器產生輸入，伺服器執行同一份 | 腳本與外掛無法比官方挂機更有效率；與 D-011 一致 |
 | D-024 | 2026-12-02 | 核准 UI 字體：`@fontsource/lxgw-wenkai-tc`（楷書）、`@fontsource/noto-serif-tc`（宋體，標題與數字）；書法字體（志莽行書 / 馬善政 / 龍藏）僅用於大標題且須確認繁體字形 | 原 UI 用系統字體顯得廉價；fontsource 依 unicode-range 分段，只下載用到的字 |
 | D-025 | 2026-12-02 | 新增專職 UI 視覺設計師；UI 以手繪 SVG + CSS + 網頁字體打造，不依賴手繪貼圖 | 監製認為原 UI 太醜；團隊沒有手繪美術，SVG 可做出精緻紋飾 |
+| D-026 | 2026-12-02 | 第三方素材只用免費可商用授權，首選 CC0（Poly Haven、ambientCG）；CC-BY 須署名；禁用 NC / SA / 授權不明；全部登記於 `docs/assets.md` | 監製授權搜尋下載素材但沒有預算；CC0 無署名與衍生限制，最安全 |
+| D-027 | 2026-12-02 | 素材處理：材質轉 WebP、模型以 gltf-transform 減面 + meshopt 壓縮成 GLB；Vite 將裸 `three` 別名到 `three/webgpu` 以使用 GLTFLoader 等 addon | 原始素材 60 MB → 約 12 MB；meshopt 解碼器隨 three.js 附帶，不增加相依；別名避免載入兩份 three.js |
+| D-028 | 2026-12-02 | 雲端開發改用專案專屬環境 `xianmi`，開放 Poly Haven、ambientCG、OpenGameArt、GitHub raw | 監製同意下載免費素材；預設環境維持不變 |

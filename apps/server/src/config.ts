@@ -41,9 +41,11 @@ export interface ServerConfig {
   spawnZ: number;
   spawnRadius: number;
   respawnSeconds: number;
+  worldRadius: number;
   pvpMode?: PvpMode;
   combatSeed?: number;
   lagCompInterpMs: number;
+  lagCompInterpMaxMs: number;
   lagCompToleranceMs: number;
   rttProbeMs: number;
 
@@ -95,7 +97,9 @@ export const DEFAULT_CONFIG: ServerConfig = {
   spawnZ: 0,
   spawnRadius: 8,
   respawnSeconds: 5,
-  lagCompInterpMs: 200,
+  worldRadius: 400,
+  lagCompInterpMs: 100,
+  lagCompInterpMaxMs: 250,
   lagCompToleranceMs: 50,
   rttProbeMs: 2_000,
 
@@ -148,9 +152,11 @@ export function loadConfig(env: Env = process.env, overrides: Partial<ServerConf
     spawnZ: num(env, 'SPAWN_Z', d.spawnZ, -1e6, 1e6),
     spawnRadius: num(env, 'SPAWN_RADIUS', d.spawnRadius, 0, 1e6),
     respawnSeconds: num(env, 'RESPAWN_SECONDS', d.respawnSeconds, 0, 3600),
+    worldRadius: num(env, 'WORLD_RADIUS', d.worldRadius, 10, 1e6),
     pvpMode: pvpMode(env, 'PVP_MODE'),
     combatSeed: optionalInt(env, 'COMBAT_SEED', 0, 0xffffffff),
     lagCompInterpMs: num(env, 'LAGCOMP_INTERP_MS', d.lagCompInterpMs, 0, 1000),
+    lagCompInterpMaxMs: num(env, 'LAGCOMP_INTERP_MAX_MS', d.lagCompInterpMaxMs, 0, 1000),
     lagCompToleranceMs: num(env, 'LAGCOMP_TOLERANCE_MS', d.lagCompToleranceMs, 0, 1000),
     rttProbeMs: int(env, 'RTT_PROBE_MS', d.rttProbeMs, 100, 600_000),
 

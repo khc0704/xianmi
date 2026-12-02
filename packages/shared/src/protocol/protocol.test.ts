@@ -350,7 +350,7 @@ describe('combat input on the wire', () => {
       pressed: { attack: true, dodge: true },
       viewTick: 1234.7,
     });
-    expect(msg).toEqual({ t: 'input', seq: 4, mx: 64, mz: 0, fl: false, ax: 76, az: -102, b: 0b1001, vt: 1234 });
+    expect(msg).toEqual({ t: 'input', seq: 4, mx: 64, mz: 0, fl: false, ax: 95, az: -127, b: 0b1001, vt: 1234 });
     expect(encodeInput(5, { move: { moveX: 0, moveZ: 0, toggleFlight: false }, aimX: 0, aimZ: 0, pressed: {} })).toEqual({
       t: 'input',
       seq: 5,

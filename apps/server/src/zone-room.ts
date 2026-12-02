@@ -17,6 +17,7 @@ import {
   type EnemyKind,
   type EntityId,
   type EntityKind,
+  type MovementInput,
   type MovementState,
   type PvpMode,
   type Team,
@@ -55,7 +56,8 @@ export interface ClientSink {
 }
 
 export interface LagCompOptions {
-  interpAllowanceMs: number;
+  interpMs: number;
+  interpMaxMs: number;
   toleranceMs: number;
 }
 
@@ -76,6 +78,7 @@ export interface ZoneRoomOptions {
   isLand?: (x: number, z: number) => boolean;
   pvp?: CombatWorldOptions['pvp'];
   respawnSeconds: number;
+  worldRadius?: number;
   spawner?: Omit<SpawnerOptions, 'tickRate'>;
   lagComp?: LagCompOptions;
   random?: () => number;
@@ -91,7 +94,7 @@ const HANDLE_QUARANTINE_TICKS = 300;
 const EVENT_KEEP_TICKS = TICK_RATE;
 const RESPAWN_ENEMY_CLEARANCE = 10;
 const RESPAWN_ATTEMPTS = 16;
-const DEFAULT_LAG_COMP: LagCompOptions = { interpAllowanceMs: 200, toleranceMs: 50 };
+const DEFAULT_LAG_COMP: LagCompOptions = { interpMs: 100, interpMaxMs: 250, toleranceMs: 50 };
 const QUEUE_SLACK_TICKS = 2;
 const UNMEASURED_RTT_MS = 1000;
 const VIEW_FUTURE_SLACK_TICKS = 3;
@@ -151,6 +154,7 @@ export class Player extends Replica {
   removed = false;
   respawnAtTick = -1;
   rttMs: number | undefined;
+  jitterMs = 0;
   rateWindowStart: number;
   rateCount = 0;
   lastViewStrikeTick = Number.NEGATIVE_INFINITY;
@@ -185,6 +189,7 @@ export class Player extends Replica {
     this.lastSnapTick = tick;
     this.lastEventTick = tick;
     this.rttMs = undefined;
+    this.jitterMs = 0;
     this.rateWindowStart = tick;
     this.rateCount = 0;
   }
@@ -213,6 +218,11 @@ class HandleAllocator {
   release(h: number, tick: number): void {
     this.freed.push({ h, tick });
   }
+}
+
+export interface JoinOptions {
+  faction?: string;
+  at?: { x: number; z: number };
 }
 
 export interface QueueResult {
@@ -301,6 +311,10 @@ export class ZoneRoom {
     return getEntity(this.world, id);
   }
 
+  replica(id: EntityId): Replica | undefined {
+    return this.replicas.get(id);
+  }
+
   allPlayers(): IterableIterator<Player> {
     return this.players.values();
   }
@@ -315,11 +329,12 @@ export class ZoneRoom {
     return this.spawner?.aliveIn(regionId);
   }
 
-  join(id: string, name: string, sink: ClientSink, faction?: string): Player | undefined {
+  join(id: string, name: string, sink: ClientSink, opts: JoinOptions = {}): Player | undefined {
     if (this.full || this.players.has(id)) return undefined;
     const handle = this.handles.alloc(this.tick);
     if (handle === undefined) return undefined;
-    const at = this.safeSpawnPoint();
+    const faction = opts.faction;
+    const at = opts.at ?? this.safeSpawnPoint();
     spawnPlayer(this.world, { id, x: at.x, z: at.z, ...(faction !== undefined ? { faction } : {}) });
     const live = getEntity(this.world, id)!;
     const p = new Player(id, handle, name, faction, live, this.tick, sink, handle % this.opts.ticksPerSnapshot, this.opts.inputQueue);
@@ -402,8 +417,11 @@ export class ZoneRoom {
   }
 
   private expectedViewLag(p: Player): number {
+    const lc = this.lagComp;
     const rtt = p.rttMs ?? UNMEASURED_RTT_MS;
-    return Math.ceil((rtt + this.lagComp.interpAllowanceMs + this.lagComp.toleranceMs) / TICK_MS) + QUEUE_SLACK_TICKS;
+    const snapshotIntervalMs = this.opts.ticksPerSnapshot * TICK_MS;
+    const interp = Math.min(lc.interpMaxMs, Math.max(lc.interpMs, snapshotIntervalMs + 2 * p.jitterMs));
+    return Math.ceil((rtt + interp + lc.toleranceMs) / TICK_MS) + QUEUE_SLACK_TICKS;
   }
 
   step(): void {
@@ -433,7 +451,7 @@ export class ZoneRoom {
 
   private combatInput(p: Player, d: DecodedInput, tick: number): CombatInput {
     const input: CombatInput = {
-      move: d.move,
+      move: this.leashed(p, d.move),
       aimX: d.aimX,
       aimZ: d.aimZ,
       pressed: d.buttons === NO_BUTTONS ? NO_PRESS : pressedFromBits(d.buttons),
@@ -448,6 +466,18 @@ export class ZoneRoom {
       input.viewTick = Math.min(vt, tick) - this.tickOffset;
     }
     return input;
+  }
+
+  private leashed(p: Player, move: MovementInput): MovementInput {
+    const limit = this.opts.worldRadius;
+    if (limit === undefined) return move;
+    const { x, z } = p.state;
+    const dx = x - this.opts.spawn.x;
+    const dz = z - this.opts.spawn.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= limit) return move;
+    this.opts.counters?.inc('sim.leash');
+    return { moveX: -dx / d, moveZ: -dz / d, toggleFlight: move.toggleFlight };
   }
 
   private addReplica(r: Replica): void {

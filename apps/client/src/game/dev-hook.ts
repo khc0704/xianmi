@@ -32,6 +32,7 @@ export interface DevAccess {
   inject(events: CombatEvent[]): void;
   muted(): boolean;
   screenOf(id: EntityId): { x: number; y: number } | undefined;
+  project(x: number, y: number, z: number): { x: number; y: number } | undefined;
 }
 
 export type FakeKind =
@@ -70,6 +71,8 @@ export interface XianmiDebugHook {
   fake(kind: FakeKind, target?: EntityId): EntityId | undefined;
   inject(events: CombatEvent[]): void;
   screenOf(id: EntityId): { x: number; y: number } | undefined;
+  project(x: number, y: number, z: number): { x: number; y: number } | undefined;
+  readonly cameraZoom: number;
 }
 
 type DebugWindow = { __xianmi?: XianmiDebugHook };
@@ -227,6 +230,10 @@ export function installDevHook(access: DevAccess): () => void {
     },
     inject: (events) => access.inject(events),
     screenOf: (id) => access.screenOf(id),
+    project: (x, y, z) => access.project(x, y, z),
+    get cameraZoom() {
+      return camera.zoom;
+    },
   };
   (window as unknown as DebugWindow).__xianmi = hook;
   return () => {

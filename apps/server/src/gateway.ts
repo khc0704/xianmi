@@ -219,6 +219,7 @@ export class Connection implements ClientSink {
   private strikeCount = 0;
   private rttProbeSent = -1;
   rttMs: number | undefined;
+  jitterMs = 0;
   private readonly helloTimer: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -381,8 +382,17 @@ export class Connection implements ClientSink {
     if (data.readDoubleLE() !== this.rttProbeSent) return;
     const sample = Math.min(this.gw.now() - this.rttProbeSent, MAX_RTT_SAMPLE_MS);
     this.rttProbeSent = -1;
-    this.rttMs = this.rttMs === undefined ? sample : this.rttMs + (sample - this.rttMs) * RTT_SMOOTHING;
-    if (this.player) this.player.rttMs = this.rttMs;
+    if (this.rttMs === undefined) {
+      this.rttMs = sample;
+      this.jitterMs = sample / 4;
+    } else {
+      this.jitterMs += (Math.abs(sample - this.rttMs) - this.jitterMs) * RTT_SMOOTHING;
+      this.rttMs += (sample - this.rttMs) * RTT_SMOOTHING;
+    }
+    if (this.player) {
+      this.player.rttMs = this.rttMs;
+      this.player.jitterMs = this.jitterMs;
+    }
     this.gw.deps.metrics.rttMs.add(sample);
   }
 

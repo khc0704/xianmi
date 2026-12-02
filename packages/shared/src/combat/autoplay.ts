@@ -132,6 +132,7 @@ interface DirectionChoice {
   safe: boolean;
 }
 
+const scratchThreats: Threat[] = [];
 const tally: HitTally = { hits: 0, markedHits: 0, maxEliteMarks: -1, hitsTarget: false };
 
 export function createAutoplay(options: AutoplayOptions): Autoplay {
@@ -328,6 +329,10 @@ function readThreat(
     coversMe: circleHitsShape(shape, x, z, reach),
     awayX,
     awayZ,
+    boundRadius:
+      shape.kind === 'rect'
+        ? length((shape.front - shape.back) / 2, shape.width / 2)
+        : shape.radius,
   };
 }
 
@@ -442,6 +447,15 @@ function bestDirection(
   let bestScore = Infinity;
   const r = sense.radius + TUNING.threatMargin + TUNING.geometricMargin;
   const horizon = urgent.lastHit + TUNING.threatWindowTicks;
+  const relevant = scratchThreats;
+  relevant.length = 0;
+  for (const t of sense.threats) {
+    if (t.firstHit > horizon) break;
+    const reach = traj.reach + r + t.boundRadius;
+    const bx = t.shape.x - traj.startX;
+    const bz = t.shape.z - traj.startZ;
+    if (bx * bx + bz * bz <= reach * reach) relevant.push(t);
+  }
   for (const [dx, dz] of DIRECTIONS) {
     const ex = traj.startX + dx * traj.reach;
     const ez = traj.startZ + dz * traj.reach;
@@ -449,8 +463,7 @@ function bestDirection(
     const onGround = onWalkable(sense, ex, ez);
     let safe = true;
     let clean = true;
-    for (const t of sense.threats) {
-      if (t.firstHit > horizon) break;
+    for (const t of relevant) {
       if (!trajectoryClears(t, traj, dx, dz, r, true)) {
         safe = false;
         break;

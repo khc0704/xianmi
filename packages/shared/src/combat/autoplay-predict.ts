@@ -35,6 +35,7 @@ export interface Threat {
   readonly coversMe: boolean;
   readonly awayX: number;
   readonly awayZ: number;
+  readonly boundRadius: number;
 }
 
 export interface Trajectory {

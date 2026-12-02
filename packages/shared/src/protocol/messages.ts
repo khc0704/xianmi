@@ -325,8 +325,7 @@ export function encodeInput(seq: number, input: ClientInput): InputMsg {
     mz: quantizeAxis(input.move.moveZ),
     fl: input.move.toggleFlight === true,
   };
-  const ax = quantizeAim(input.aimX);
-  const az = quantizeAim(input.aimZ);
+  const [ax, az] = quantizeAim(input.aimX, input.aimZ);
   if (ax !== 0 || az !== 0) {
     msg.ax = ax;
     msg.az = az;
@@ -374,10 +373,13 @@ function quantizeAxis(v: number): number {
   return withoutNegativeZero(Math.round(clamped * LIMITS.axisSteps));
 }
 
-function quantizeAim(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  const clamped = v < -1 ? -1 : v > 1 ? 1 : v;
-  return withoutNegativeZero(Math.round(clamped * LIMITS.aimSteps));
+function quantizeAim(x: number, z: number): [number, number] {
+  const fx = Number.isFinite(x) ? x : 0;
+  const fz = Number.isFinite(z) ? z : 0;
+  const largest = Math.max(Math.abs(fx), Math.abs(fz));
+  if (!(largest > 1e-6)) return [0, 0];
+  const steps = LIMITS.aimSteps / largest;
+  return [withoutNegativeZero(Math.round(fx * steps)), withoutNegativeZero(Math.round(fz * steps))];
 }
 
 export const VIEW_PRECISION = {

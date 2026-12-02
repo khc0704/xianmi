@@ -1,0 +1,218 @@
+.xm-skillbar {
+  position: absolute;
+  left: 50%;
+  bottom: var(--xm-dock-bottom);
+  z-index: 13;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family: var(--xm-font-ui);
+}
+.xm-skillbar::before {
+  content: '';
+  position: absolute;
+  left: -120px;
+  right: -120px;
+  bottom: calc(-1 * var(--xm-dock-bottom));
+  height: calc(var(--xm-slot) * 2.6 + var(--xm-dock-bottom));
+  z-index: -2;
+  background: radial-gradient(50% 72% at 50% 100%, rgba(5, 20, 25, 0.5), rgba(5, 20, 25, 0) 100%);
+}
+.xm-skillbar::after {
+  content: '';
+  position: absolute;
+  left: -46px;
+  right: -46px;
+  top: 50%;
+  height: 3px;
+  z-index: -1;
+  transform: translateY(-50%);
+  background:
+    linear-gradient(90deg, transparent, rgba(255, 242, 200, 0.95) 50%, transparent) center / 60% 1px
+      no-repeat,
+    linear-gradient(
+      90deg,
+      rgba(217, 168, 69, 0),
+      var(--xm-gold-500) 14%,
+      var(--xm-gold-300) 50%,
+      var(--xm-gold-500) 86%,
+      rgba(217, 168, 69, 0)
+    );
+  box-shadow: 0 1px 0 rgba(5, 11, 14, 0.7);
+}
+
+.xm-slot {
+  --glow: var(--xm-thunder);
+  --core: #f4f6ff;
+  --tone: #93abff;
+  --deep: rgba(26, 34, 120, 0.55);
+  position: relative;
+  flex: none;
+  width: var(--xm-slot);
+  height: var(--xm-slot);
+  transition:
+    opacity 220ms,
+    filter 220ms;
+}
+.xm-slot-attack {
+  --glow: #ffc96a;
+  --core: #fffaf0;
+  --tone: #f2c869;
+  --deep: rgba(120, 70, 10, 0.5);
+}
+.xm-slot-dodge {
+  --glow: var(--xm-wind);
+  --core: #f2fffa;
+  --tone: #7fdcb8;
+  --deep: rgba(8, 80, 60, 0.55);
+}
+
+.xm-slot-face,
+.xm-slot-cd {
+  position: absolute;
+  inset: 11.7%;
+  clip-path: polygon(30.2% 0, 69.8% 0, 100% 30.2%, 100% 69.8%, 69.8% 100%, 30.2% 100%, 0 69.8%, 0 30.2%);
+}
+.xm-slot-face {
+  display: grid;
+  place-items: center;
+  color: var(--core);
+  background:
+    radial-gradient(120% 55% at 50% -8%, rgba(255, 255, 255, 0.22), transparent 62%),
+    radial-gradient(circle at 50% 56%, color-mix(in srgb, var(--glow) 30%, transparent), transparent 62%),
+    radial-gradient(circle at 50% 38%, #1d5259, #0b2a30 62%, #03121a);
+}
+.xm-slot-face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 250, 230, 0.75) 50%,
+    transparent 65%
+  );
+  transform: translateX(-120%);
+}
+.xm-slot .xm-icon {
+  --icon-tone: var(--tone);
+  --icon-deep: var(--deep);
+  width: 70%;
+  height: 70%;
+  filter: drop-shadow(0 0 1.5px var(--glow)) drop-shadow(0 0 6px var(--glow));
+  transition: filter 200ms;
+}
+
+.xm-slot-cd {
+  opacity: 0;
+  background: conic-gradient(
+    transparent 0 calc((1 - var(--cd, 0)) * 360deg),
+    rgba(255, 236, 190, 0.9) 0 calc((1 - var(--cd, 0)) * 360deg + 2.5deg),
+    rgba(3, 12, 16, 0.76) 0
+  );
+}
+.xm-slot.is-cooling .xm-slot-cd {
+  opacity: 1;
+}
+.xm-slot.is-cooling .xm-icon {
+  filter: saturate(0.25) brightness(0.62);
+}
+
+.xm-slot-rim {
+  position: absolute;
+  inset: 0;
+  background: var(--xm-art-octagon) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55));
+}
+
+.xm-slot-cd-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 900 calc(var(--xm-slot) * 0.36) / 1 var(--xm-font-num);
+  font-variant-numeric: lining-nums;
+  color: #fffaf0;
+  -webkit-text-stroke: 3px rgba(4, 10, 14, 0.92);
+  paint-order: stroke fill;
+  text-shadow: 0 0 8px rgba(4, 10, 14, 0.7);
+}
+
+.xm-key {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 16px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  font: 700 10.5px/1 var(--xm-font-serif);
+  letter-spacing: 0.04em;
+  color: var(--xm-gold-100);
+  background: linear-gradient(180deg, #1c454c, #0a2026 60%, #061519);
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px var(--xm-gold-500),
+    0 0 0 2px rgba(5, 11, 14, 0.9),
+    0 2px 4px rgba(3, 10, 14, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+.xm-key-mouse {
+  width: 9px;
+  height: 12px;
+  fill: none;
+  stroke: var(--xm-gold-100);
+  stroke-width: 1.4;
+}
+.xm-key-mouse path {
+  fill: var(--xm-gold-300);
+  stroke: none;
+}
+
+.xm-slot.is-ready .xm-slot-rim {
+  animation: xm-slot-ready 760ms var(--xm-ease-out);
+}
+.xm-slot.is-ready .xm-slot-face::after {
+  animation: xm-slot-glint 620ms ease-out 60ms;
+}
+@keyframes xm-slot-ready {
+  0% {
+    filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 0 rgba(255, 214, 120, 0));
+  }
+  30% {
+    filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 10px rgba(255, 214, 120, 0.95));
+  }
+  100% {
+    filter: drop-shadow(0 2px 3px rgba(3, 10, 14, 0.55)) drop-shadow(0 0 0 rgba(255, 214, 120, 0));
+  }
+}
+@keyframes xm-slot-glint {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+.xm-skillbar.is-combat-disabled .xm-slot {
+  opacity: 0.6;
+  filter: grayscale(0.85) brightness(0.8);
+}
+
+.xm-slot-flight {
+  position: relative;
+  flex: none;
+  margin-left: 6px;
+}
+.xm-slot-flight .xm-seal {
+  font-size: 15px;
+}
+.xm-slot-flight .xm-key {
+  bottom: -10px;
+}

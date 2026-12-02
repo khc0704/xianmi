@@ -3,9 +3,11 @@ import { WebSocket } from 'ws';
 import {
   CloseCode,
   PROTOCOL_VERSION,
+  encodeInput,
   encodeMovementInput,
   jsonCodec,
   validateS2C,
+  type NetEvent,
   type S2CMessage,
   type WelcomeMsg,
 } from '@xianmi/shared/protocol';
@@ -112,7 +114,7 @@ class TestClient {
 
 describe('server integration', () => {
   it('two clients join the same line and see each other move', async () => {
-    const server = await boot();
+    const server = await boot({ resumeGraceMs: 0 });
     const a = await TestClient.join(server.url, '甲');
     const b = await TestClient.join(server.url, '乙');
     expect(a.welcome.id).toMatch(/^pl_[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -135,7 +137,7 @@ describe('server integration', () => {
       );
       expect(moved.vx).toBeGreaterThan(0);
       const own = await a.c.waitFor((m) => (m.t === 'snap' && m.ack >= 20 ? m : undefined), 4000);
-      expect(own.you.x).toBeGreaterThan(a.welcome.state.x + 3);
+      expect(own.you.state.x).toBeGreaterThan(a.welcome.state.x + 3);
     } finally {
       clearInterval(timer);
     }
@@ -166,11 +168,14 @@ describe('server integration', () => {
     }
     const moved = await first.c.waitFor((m) => (m.t === 'snap' && m.ack === 19 ? m : undefined));
     first.c.ws.terminate();
-    await expect.poll(() => server.world.playerCount).toBe(0);
+    await expect.poll(() => server.metrics.counters.get('player.leave')).toBe(1);
+    expect(server.world.playerCount).toBe(1);
+    expect(server.world.lines[0]!.get(first.welcome.id)!.attached).toBe(false);
 
     const again = await TestClient.join(server.url, 'other name', first.welcome.resume);
     expect(again.welcome.id).toBe(first.welcome.id);
-    expect(again.welcome.state.z).toBeGreaterThanOrEqual(moved.you.z);
+    expect(again.welcome.state.z).toBeGreaterThanOrEqual(moved.you.state.z);
+    expect(server.world.playerCount).toBe(1);
     expect(again.welcome.resume).not.toBe(first.welcome.resume);
     const third = await TestClient.join(server.url, 'x', first.welcome.resume);
     expect(third.welcome.id).not.toBe(first.welcome.id);
@@ -183,6 +188,71 @@ describe('server integration', () => {
     expect(second.welcome.id).toBe(first.welcome.id);
     expect((await first.c.waitClose()).code).toBe(CloseCode.Replaced);
     expect(server.world.playerCount).toBe(1);
+  });
+
+  it('a dropped character stays in the world for the grace period, then leaves', async () => {
+    const server = await boot({ resumeGraceMs: 200 });
+    const a = await TestClient.join(server.url, 'a');
+    const b = await TestClient.join(server.url, 'b');
+    await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === a.welcome.id) : undefined));
+    a.c.ws.terminate();
+    await expect.poll(() => server.world.lines[0]!.get(a.welcome.id)?.attached).toBe(false);
+    expect(b.c.messages.some((m) => m.t === 'leave')).toBe(false);
+    const left = await b.c.waitFor((m) => (m.t === 'leave' && m.hs.includes(a.welcome.h) ? m : undefined), 4000);
+    expect(left.hs).toEqual([a.welcome.h]);
+    expect(server.world.playerCount).toBe(1);
+  });
+
+  it('server-authoritative combat: one client hits an enemy and both clients receive the hit event', async () => {
+    const server = await boot({ pvpMode: undefined });
+    const a = await TestClient.join(server.url, '劍');
+    const b = await TestClient.join(server.url, '觀');
+    const room = server.world.lines[0]!;
+    const hero = room.get(a.welcome.id)!;
+    const enemy = room.spawnEnemyAt('inkling', hero.state.x + 1.6, hero.state.z);
+    const handle = room.replica(enemy)!.handle;
+    await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === enemy && e.kind === 'inkling') : undefined));
+
+    let seq = 0;
+    const timer = setInterval(() => {
+      const target = room.entity(enemy)?.movement;
+      const dx = (target?.x ?? hero.state.x + 1) - hero.state.x;
+      const dz = (target?.z ?? hero.state.z) - hero.state.z;
+      const far = Math.hypot(dx, dz) > 1.8;
+      const msg = encodeInput(seq++, {
+        move: far ? { moveX: dx, moveZ: dz, toggleFlight: false } : { moveX: 0, moveZ: 0, toggleFlight: false },
+        aimX: dx,
+        aimZ: dz,
+        pressed: far ? {} : { attack: true },
+        viewTick: Math.max(0, room.tick - 6),
+      });
+      a.c.send(jsonCodec.encode(msg));
+    }, 1000 / 30);
+    const isHit = (e: NetEvent) => e.type === 'hit' && e.attacker === a.welcome.h && e.target === handle;
+    try {
+      const hitA = await a.c.waitFor((m) => (m.t === 'snap' ? m.ev.find(isHit) : undefined), 5000);
+      const hitB = await b.c.waitFor((m) => (m.t === 'snap' ? m.ev.find(isHit) : undefined), 5000);
+      expect(hitB).toEqual(hitA);
+      const death = await b.c.waitFor(
+        (m) => (m.t === 'snap' ? m.ev.find((e) => e.type === 'death' && e.target === handle) : undefined),
+        8000,
+      );
+      expect(death.tick).toBeGreaterThanOrEqual(hitA.tick);
+    } finally {
+      clearInterval(timer);
+    }
+    const hpSeen = b.c.messages.flatMap((m) => (m.t === 'snap' ? m.cs.filter((c) => c.h === handle) : []));
+    expect(hpSeen.at(-1)!.hp).toBe(0);
+    expect(hero.rttMs).toBeGreaterThanOrEqual(0);
+    expect(a.c.invalid).toEqual([]);
+    expect(b.c.invalid).toEqual([]);
+  });
+
+  it('announces the PvP mode in the welcome', async () => {
+    const server = await boot({ pvpMode: 'duel' });
+    const { welcome } = await TestClient.join(server.url, '決');
+    expect(welcome.pvp).toBe('duel');
+    expect(server.world.lines[0]!.pvpMode).toBe('duel');
   });
 
   it('serves /healthz and /metrics on loopback', async () => {
@@ -229,10 +299,15 @@ describe('gateway abuse handling', () => {
       '{"t":"teleport","x":1,"z":2}',
       '[]',
       '{"t":"input","seq":"3","mx":0,"mz":0,"fl":false}',
+      '{"t":"input","seq":4,"mx":0,"mz":0,"fl":false,"b":16}',
+      '{"t":"input","seq":5,"mx":0,"mz":0,"fl":false,"ax":127}',
+      '{"t":"input","seq":6,"mx":0,"mz":0,"fl":false,"ax":0.5,"az":0}',
+      '{"t":"input","seq":7,"mx":0,"mz":0,"fl":false,"vt":-1}',
     ];
     for (const b of bad) c.send(b);
     expect((await c.waitClose()).code).toBe(CloseCode.PolicyViolation);
     expect(server.metrics.counters.get('conn.strike')).toBeGreaterThanOrEqual(6);
+    expect(server.metrics.counters.get('combat.hit')).toBe(0);
   });
 
   it('throttles a flood, then disconnects it', async () => {

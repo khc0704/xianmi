@@ -48,7 +48,7 @@ export function createContactShadows(strength: number, castShadows: boolean, ign
   material.polygonOffsetUnits = -2;
   const d = length(uv().sub(0.5).mul(2));
   material.colorNode = vec3(0.04, 0.06, 0.05);
-  material.opacityNode = pow(smoothstep(float(1), float(0.15), d), float(1.6)).mul(fade).mul(strength);
+  material.opacityNode = pow(float(1).sub(smoothstep(0.15, 1, d)), float(1.6)).mul(fade).mul(strength);
   applyTransparentMRT(material);
 
   const mesh = new InstancedMesh(geo, material, MAX_ACTORS);
@@ -77,7 +77,7 @@ export function createContactShadows(strength: number, castShadows: boolean, ign
     });
     if (!solid) return null;
     box.setFromObject(root, false).getSize(size);
-    const radius = Math.min(2.5, Math.max(0.35, Math.max(size.x, size.z) * 0.45));
+    const radius = Math.min(2.5, Math.max(0.75, Math.max(size.x, size.z) * 0.7));
     return { radius, checkedAt: clock };
   };
 

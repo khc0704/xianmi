@@ -75,10 +75,11 @@ export class World {
       isLand: zone.isLand,
       ...(c.pvpMode ? { pvp: { mode: c.pvpMode } } : {}),
       respawnSeconds: c.respawnSeconds,
+      worldRadius: c.worldRadius,
       ...(c.spawners && regions.length > 0
         ? { spawner: { regions, playerClearance: c.spawnPlayerClearance, monsterCap: c.monsterCap } }
         : {}),
-      lagComp: { interpAllowanceMs: c.lagCompInterpMs, toleranceMs: c.lagCompToleranceMs },
+      lagComp: { interpMs: c.lagCompInterpMs, interpMaxMs: c.lagCompInterpMaxMs, toleranceMs: c.lagCompToleranceMs },
       random: this.random,
       log: this.log.child({ zone: c.zoneId, line }),
       counters: this.metrics.counters,

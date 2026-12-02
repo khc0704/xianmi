@@ -26,6 +26,7 @@ import {
 } from 'three/tsl';
 import { colorUniform } from './materials';
 import { noiseTexture } from './textures';
+import { hash11 } from './tsl-utils';
 import { InstancePool, type VfxClock } from './vfx-pool';
 import { VFX_HEX, createVfxMaterial, setOverAdd } from './vfx-style';
 
@@ -108,6 +109,8 @@ export class DecalLayer {
   }
 }
 
+const GLYPH_CELLS = 24;
+
 function is(kind: F, k: number): Node<'bool'> {
   return abs(kind.sub(k)).lessThan(0.5);
 }
@@ -170,7 +173,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const rays = texture(nt, vec2(ang01.mul(13).add(seed.mul(1.3)), u.mul(0.5))).b;
   const scorchField = burstFront.mul(0.9).sub(u).add(spikes.sub(0.5).mul(0.25)).add(mottle.sub(0.5).mul(0.2));
   const scorchDisc = smoothstep(0, 0.12, scorchField);
-  const burstRim = band(u, burstFront.mul(0.9), 0.07).mul(float(1).sub(smoothstep(0.12, 0.55, age)));
+  const burstRim = band(u, burstFront.mul(0.9), min(float(0.07), float(0.2).div(R))).mul(float(1).sub(smoothstep(0.12, 0.55, age)));
   const burstA = max(scorchDisc.mul(fine.mul(0.35).add(0.35)), burstRim.mul(0.5)).mul(float(1).sub(smoothstep(0.5, 1, t01)));
   const burstRays = smoothstep(0.62, 0.8, rays)
     .mul(step(u, burstFront))
@@ -182,7 +185,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
     .add(core.mul(pow(burstRim, 3).mul(1.2)));
 
   const ringFront = easeOut(t01.mul(1.4));
-  const ringBand = band(u, ringFront.mul(0.95), ringFront.mul(0.05).add(0.03)).mul(spikes.mul(0.6).add(0.7));
+  const ringBand = band(u, ringFront.mul(0.95), ringFront.mul(0.25).add(0.18).div(R)).mul(spikes.mul(0.6).add(0.7));
   const ringFade = pow(float(1).sub(t01), 1.5);
   const ringEmit = glow.mul(ringBand.mul(1.2)).add(core.mul(pow(ringBand, 3).mul(0.8))).mul(ringFade);
   const ringA = ringBand.mul(0.4).mul(ringFade);
@@ -223,7 +226,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const portalFade = float(1).sub(smoothstep(0.55, 1, t01));
   const portalA = portalDisc.mul(arms.mul(0.45).add(0.5)).mul(smoothstep(1.05, 0.2, u)).mul(portalFade);
   const portalRim = band(u, portalR, 0.06).mul(portalFade);
-  const portalArms = smoothstep(0.58, 0.82, arms).mul(portalDisc).mul(portalFade).mul(0.7);
+  const portalArms = smoothstep(0.62, 0.85, arms).mul(portalDisc).mul(portalFade).mul(0.35);
   const portalEmit = glow.mul(portalRim.mul(1.4).add(portalArms)).add(core.mul(pow(portalRim, 3).mul(0.8)));
 
   const flashFall = clamp(float(1).sub(u), 0, 1);
@@ -242,13 +245,22 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const rings = max(max(band(u, 0.96, 0.012), band(u, 0.86, 0.009)), band(u, 0.52, 0.01));
   const tickF = fract(sa.mul(36 / TAU));
   const ticks = smoothstep(0.09, 0.03, min(tickF, float(1).sub(tickF))).mul(step(0.87, u)).mul(step(u, 0.95));
-  const glyphCell = floor(sa.mul(16 / TAU));
-  const glyphOn = step(0.45, texture(nt, vec2(glyphCell.mul(0.173).add(seed), seed.mul(0.31))).g);
-  const glyphs = glyphOn
-    .mul(smoothstep(0.1, 0.0, abs(u.sub(0.71)).sub(0.06)))
-    .mul(smoothstep(0.08, 0.2, fract(sa.mul(16 / TAU))))
-    .mul(smoothstep(0.92, 0.8, fract(sa.mul(16 / TAU))))
-    .mul(smoothstep(0.35, 0.6, texture(nt, local.mul(1.6).add(seed)).a));
+  const cellA = sa.mul(GLYPH_CELLS / TAU);
+  const cu = fract(cellA);
+  const cv = u.sub(0.64).div(0.15);
+  const bits = hash11(floor(cellA).add(seed.mul(97)));
+  const bit = (k: number): F => step(0.5, fract(bits.mul(2 ** k)));
+  const stroke = (d: F): F => smoothstep(0.09, 0.04, d);
+  const glyphInk = max(
+    max(stroke(abs(cu.sub(0.5))), stroke(abs(cv.sub(0.2))).mul(bit(1))),
+    max(max(stroke(abs(cv.sub(0.5))).mul(bit(2)), stroke(abs(cv.sub(0.82))).mul(bit(3))), stroke(abs(cu.sub(cv))).mul(bit(4))),
+  );
+  const glyphs = glyphInk
+    .mul(step(0, cv))
+    .mul(step(cv, 1))
+    .mul(step(0.18, cu))
+    .mul(step(cu, 0.82))
+    .mul(step(0.25, bits));
   let hexD: F = float(9);
   for (let k = 0; k < 6; k++) hexD = min(hexD, lineDist(sigilP, spin.negate().add((k * Math.PI) / 3), float(0.26)));
   const hex = smoothstep(0.014, 0.0, hexD).mul(step(u, 0.52));

@@ -15,6 +15,7 @@ async function main(): Promise<void> {
   const camera = new PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.1, 800);
   const gfx = await createRenderer({ container, quality, scene, camera });
   const scenery = q.get('scenery') === '0' ? null : buildScenery(scene, quality);
+  Object.assign(window, { __lookdev: { scene } });
   const ch = createCultivator();
   scene.add(ch.root);
   const [ax, az] = (q.get('at') ?? '0,0').split(',').map(Number);

@@ -272,9 +272,12 @@ export function createMatterSpriteMaterial(layer: SpriteLayer, clock: VfxClock, 
 
   const smokeField = float(1).sub(r.mul(1.05)).add(nBroad.sub(0.5).mul(0.9)).add(nFine.sub(0.5).mul(0.3));
   const smokeThr = t01.mul(0.55).add(0.04);
-  const smokeA = smoothstep(smokeThr, smokeThr.add(0.32), smokeField).mul(0.9);
+  const smokeA = smoothstep(smokeThr, smokeThr.add(0.5), smokeField).mul(0.82);
   const smokeShade = float(0.72).add(c.y.mul(0.5).add(0.5).mul(0.45)).add(nFine.sub(0.5).mul(0.25));
-  const smokeEmit = smoothstep(smokeThr.add(0.12), smokeThr.add(0.6), smokeField).mul(float(1).sub(t01));
+  const smokeEmit = smoothstep(0.8, 0.93, nFine)
+    .mul(smoothstep(smokeThr.add(0.1), smokeThr.add(0.45), smokeField))
+    .mul(float(1).sub(t01))
+    .mul(2.2);
 
   let chipD: F = float(-1);
   for (let i = 0; i < 5; i++) {

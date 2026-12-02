@@ -391,7 +391,7 @@ export class VfxSystem {
     const y = ctx.positionOf(caster)?.y ?? 0;
     const thunder = ELEMENT_LIGHT.thunder;
     const back = Math.atan2(-dirZ, -dirX);
-    this.fx.decal(DecalKind.Burst, x - dirX * 0.3, z - dirZ * 0.3, 1.1, this.rand() * 6.28, 0, 0.9, thunder, 1.1, 0.8, 0, from);
+    this.fx.decal(DecalKind.Burst, x - dirX * 0.3, z - dirZ * 0.3, 1.1, this.rand() * 6.28, 0, 0.9, thunder, 0.6, 0.8, 0, from);
     this.fx.flash(x, y + 0.9, z, 0.8, 1.8, 0.12, thunder, 1.6, from);
     this.fx.sparks(x, y + 0.4, z, back, 1.6, 7, 0.8, from, thunder);
   }

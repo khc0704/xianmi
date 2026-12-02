@@ -345,10 +345,10 @@ export class Recipes {
       sp.delay = this.r(0, 0.08);
       sp.life = this.r(0.8, 1.2);
       sp.size0 = 0.5 * size;
-      sp.size1 = 1.7 * size;
+      sp.size1 = 1.3 * size;
       sp.rot = this.rand() * TAU;
       sp.seed = this.rand();
-      sp.opacity = 0.5;
+      sp.opacity = 0.28;
       matter(sp, MATTER.dust, null, 0);
       L.emit(this.clock.now);
     }
@@ -455,7 +455,7 @@ export class Recipes {
     this.sparks(x, 0.3, z, 0, TAU, this.count(7, this.L.glow), 0.8 * scale, d, light);
     this.motes(x, 0.3, z, 0.8 * scale, this.count(3, this.L.glow), light, d + 0.05, 1.2);
     this.decal(DecalKind.Burst, x, z, 1.4 * scale, this.rand() * TAU, 0, 1.3, light, 1.0, 0.9, 0, d);
-    this.decal(DecalKind.Ring, x, z, 2.4 * scale, 0, 0, 0.32, light, 0.8, 0.8, 0, d);
+    if (scale >= 1.1) this.decal(DecalKind.Ring, x, z, 2.4 * scale, 0, 0, 0.32, light, 0.8, 0.8, 0, d);
   }
 
   private branch(
@@ -622,16 +622,16 @@ export class Recipes {
 
   heavenStrike(x: number, z: number, radius: number): void {
     this.bolt(x, z, 1.2, 0, false);
-    const nb = Math.max(2, Math.min(8, Math.round(6 * this.density)));
+    const nb = Math.max(2, Math.min(6, Math.round(4 * this.density)));
     const base = this.rand() * TAU;
     for (let i = 0; i < nb; i++) {
       const a = base + (i / nb) * TAU + this.r(-0.3, 0.3);
       const rr = radius * this.r(0.4, 0.92);
       this.bolt(x + Math.cos(a) * rr, z + Math.sin(a) * rr, this.r(0.8, 1.05), 0.03 + this.r(0, 0.14), true);
     }
-    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 1.0, 1, 0);
-    this.decal(DecalKind.Ring, x, z, radius * 1.45, 0, 0, 0.45, THUNDER, 1.0, 1, 0);
-    this.decal(DecalKind.Flash, x, z, radius * 1.15, 0, 0, 0.3, THUNDER, 0.45, 0, 0);
+    this.decal(DecalKind.Burst, x, z, radius * 1.1, this.rand() * TAU, 0, 1.8, THUNDER, 0.55, 1, 0);
+    this.decal(DecalKind.Ring, x, z, radius * 1.45, 0, 0, 0.45, THUNDER, 0.6, 1, 0);
+    this.decal(DecalKind.Flash, x, z, radius * 1.15, 0, 0, 0.3, THUNDER, 0.3, 0, 0);
     this.flash(x, 1.2, z, 1.8, 3.6, 0.16, THUNDER, 1.0);
     this.sparks(x, 0.6, z, 0, TAU, this.count(18, this.L.glow), 1.2, 0, THUNDER);
     this.motes(x, 0.3, z, radius * 0.8, this.count(10, this.L.glow), THUNDER, 0.1, 1.3);
@@ -775,7 +775,7 @@ export class Recipes {
       sp.rot = this.rand() * TAU;
       sp.seed = this.rand();
       sp.opacity = 0.85;
-      matter(sp, MATTER.miasma, MIASMA_LIGHT, 0.45);
+      matter(sp, MATTER.miasma, EMBER_LIGHT, 0.9);
       L.emit(this.clock.now);
     }
   }
@@ -856,6 +856,20 @@ export class Recipes {
     const mx = (ax + bx) * 0.5 + nx * mid;
     const mz = (az + bz) * 0.5 + nz * mid;
     const my = y + this.r(-0.15, 0.15);
+    resetStroke(st, StrokeStyle.Streak);
+    st.ax = ax;
+    st.ay = y;
+    st.az = az;
+    st.bx = bx;
+    st.by = y;
+    st.bz = bz;
+    st.life = 0.3;
+    st.widthA = first ? 0.3 : 0.85;
+    st.widthB = 0.85;
+    st.seed = this.rand();
+    st.intensity = 0.7;
+    lightUp(st, THUNDER);
+    this.L.strokes.emit(now);
     for (let i = 0; i < 2; i++) {
       resetStroke(st, StrokeStyle.Bolt);
       st.ax = i === 0 ? ax : mx;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createAutoplay } from './autoplay';
 import { actorOf, input } from './test-helpers';
 import type { CombatButton, CombatInput, CombatWorldOptions, EntityId } from './types';
 import {
@@ -102,5 +103,28 @@ describe('performance', () => {
       (t) => new Map(players.map((id, i) => [id, playerInput(t, i, 4 + (i % 9))])),
     );
     expect(avg).toBeLessThan(10);
+  });
+
+  it('autoplay decision with 100 enemies nearby', () => {
+    const { w, players } = arena({ players: 1, enemies: 100 });
+    const player = players[0]!;
+    const autoplay = createAutoplay({ anchor: { x: 0, z: 0 }, leashRadius: 15 });
+    const timings: number[] = [];
+    for (let t = 0; t < 900; t++) {
+      const t0 = performance.now();
+      const decided = autoplay.decide(w, player);
+      timings.push(performance.now() - t0);
+      stepCombat(w, new Map([[player, decided]]));
+    }
+    const avg = timings.reduce((a, b) => a + b, 0) / timings.length;
+    const steady = timings.slice(300).reduce((a, b) => a + b, 0) / (timings.length - 300);
+    const sorted = [...timings].sort((a, b) => a - b);
+    const p99 = sorted[Math.floor(sorted.length * 0.99)]!;
+    console.log(
+      `[combat perf] autoplay, 100 enemies: avg ${(avg * 1000).toFixed(1)} µs/decision, ` +
+        `steady ${(steady * 1000).toFixed(1)} µs, p99 ${(p99 * 1000).toFixed(1)} µs, ` +
+        `worst ${(sorted[sorted.length - 1]! * 1000).toFixed(1)} µs`,
+    );
+    expect(avg).toBeLessThan(1);
   });
 });

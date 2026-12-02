@@ -13,6 +13,7 @@ export interface DeviceSample {
   flightPresses: number;
   presses?: ButtonCounts;
   aim?: AimIntent;
+  zoom?: number;
 }
 
 export function addCounts(into: ButtonCounts, from: ButtonCounts | undefined): void {

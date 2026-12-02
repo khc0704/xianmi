@@ -176,11 +176,12 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
 
   const boltHot = float(1).sub(smoothstep(0.2, 0.65, t01));
   const boltCore = smoothstep(0.14, 0.02, dist);
-  const boltHalo = exp(dist.mul(dist).mul(-6)).mul(float(1).sub(smoothstep(0.8, 1, dist)));
+  const boltHalo = exp(dist.mul(dist).mul(-3.5)).mul(float(1).sub(smoothstep(0.8, 1, dist)));
   const boltTail = boltCore.mul(float(1).sub(t01)).mul(0.35);
-  const boltEmit = glow
-    .mul(boltHalo.mul(1.3).mul(boltHot).add(boltTail))
-    .add(core.mul(boltCore.mul(1.8).mul(boltHot)))
+  const deepGlow = mix(glow, glow.mul(glow), 0.5);
+  const boltEmit = deepGlow
+    .mul(boltHalo.mul(1.4).mul(boltHot).add(boltTail))
+    .add(core.mul(boltCore.mul(1.5).mul(boltHot)))
     .mul(flicker);
 
   const crackGlow = float(1).sub(smoothstep(0.08, 0.5, t01));

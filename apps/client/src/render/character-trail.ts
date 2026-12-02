@@ -53,8 +53,9 @@ function trailMaterial(): MeshBasicNodeMaterial {
   const along = d.y;
   const alpha = d.z;
   const thunder = d.w;
-  const core = exp(across.sub(0.82).div(0.07).pow(2).negate());
-  const body = smoothstep(0.15, 0.85, across).pow(2).mul(smoothstep(1.0, 0.9, across)).mul(0.75);
+  const off = across.sub(0.82).div(0.07);
+  const core = exp(off.mul(off).negate());
+  const body = smoothstep(0.1, 0.9, across).pow(2).mul(smoothstep(1.0, 0.92, across)).mul(0.5);
   const crackle = sin(time.mul(53).add(along.mul(23))).mul(sin(time.mul(31).sub(along.mul(9)))).mul(0.5).add(0.5);
   const flicker = mix(float(1), crackle.mul(0.7).add(0.55), thunder);
   const gain = mix(float(1.1), float(1.9), thunder).mul(flicker);

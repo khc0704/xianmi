@@ -113,12 +113,12 @@ export function locomotionPose(out: Pose, p: LocomotionInput): Pose {
   const idleSway = Math.sin(p.time * 1.4) * 0.03;
   copyPose(out, NEUTRAL);
   out.lift = breathe * 0.006 + Math.abs(step) * 0.035 * p.groundSpeed + p.riding * (0.05 + Math.sin(p.time * 2.4) * 0.03);
-  out.lean = p.groundSpeed * 0.14 + p.riding * (0.06 + p.speed * 0.16);
+  out.lean = p.groundSpeed * 0.24 + p.riding * (0.06 + p.speed * 0.16);
   out.twist = step * 0.06 * p.groundSpeed;
   out.sway = p.riding * -0.04;
   out.armLX = -swing + idleSway;
   out.armRX = swing + idleSway;
-  out.robeBack = p.groundSpeed * 0.12 + p.riding * (0.1 + p.speed * 0.22);
+  out.robeBack = p.groundSpeed * 0.3 + p.riding * (0.15 + p.speed * 0.3);
   out.robeSide = step * 0.035 * p.groundSpeed + Math.sin(p.time * 1.3) * 0.006;
   out.flutter = p.riding * (0.35 + p.speed * 0.9);
 

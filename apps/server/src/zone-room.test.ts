@@ -1,19 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COMBAT,
   MOVEMENT,
   MOVEMENT_DT,
+  PLATEAU_WALKABLE,
   createMovementState,
+  isLand,
   isWithinMovementBounds,
   stepMovement,
+  type CombatButton,
+  type EntityId,
   type MovementInput,
   type MovementState,
 } from '@xianmi/shared';
-import { encodeMovementInput, wireMovementInput, type InputMsg } from '@xianmi/shared/protocol';
+import {
+  encodeInput,
+  encodeMovementInput,
+  wireMovementInput,
+  type InputMsg,
+  type NetEvent,
+} from '@xianmi/shared/protocol';
+import type { SpawnRegionConfig } from './spawner';
 import { RecordingSink, roomOptions, seededRandom } from './test-util';
-import { ZoneRoom, type Player } from './zone-room';
+import { ZoneRoom, type Player, type ZoneRoomOptions } from './zone-room';
 
 const RIGHT: MovementInput = { moveX: 1, moveZ: 0, toggleFlight: false };
 const LEFT: MovementInput = { moveX: -1, moveZ: 0, toggleFlight: false };
+const STILL: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
 
 function input(seq: number, i: MovementInput): InputMsg {
   return encodeMovementInput(seq, i);
@@ -21,54 +34,124 @@ function input(seq: number, i: MovementInput): InputMsg {
 
 function joinAt(room: ZoneRoom, id: string, x: number, z: number) {
   const sink = new RecordingSink();
-  const p = room.join(id, id, sink, createMovementState(x, z))!;
+  const p = room.join(id, id, sink, { at: { x, z } })!;
   expect(p).toBeDefined();
   return { p, sink };
 }
 
+function events(sink: RecordingSink): NetEvent[] {
+  return sink.of('snap').flatMap((s) => s.ev);
+}
+
+function aimAt(room: ZoneRoom, p: Player, target: EntityId) {
+  const t = room.entity(target)?.movement ?? p.state;
+  const dx = t.x - p.state.x;
+  const dz = t.z - p.state.z;
+  const d = Math.hypot(dx, dz) || 1;
+  return { dx: dx / d, dz: dz / d, d };
+}
+
+class Driver {
+  seq = 0;
+  constructor(
+    readonly room: ZoneRoom,
+    readonly p: Player,
+  ) {}
+
+  send(move: MovementInput, opts: { aim?: [number, number]; press?: CombatButton; vt?: number } = {}) {
+    const [aimX, aimZ] = opts.aim ?? [0, 0];
+    return this.room.queueInput(
+      this.p,
+      encodeInput(this.seq++, {
+        move,
+        aimX,
+        aimZ,
+        pressed: opts.press ? { [opts.press]: true } : {},
+        ...(opts.vt !== undefined ? { viewTick: opts.vt } : {}),
+      }),
+    );
+  }
+
+  fight(target: EntityId, press: CombatButton = 'attack', reach = 1.8) {
+    const live = this.room.entity(target);
+    if (!live || live.action === 'dead') return this.send(STILL);
+    const { dx, dz, d } = aimAt(this.room, this.p, target);
+    if (d > reach) return this.send({ moveX: dx, moveZ: dz, toggleFlight: false }, { aim: [dx, dz] });
+    return this.send(STILL, { aim: [dx, dz], press });
+  }
+}
+
+function region(over: Partial<SpawnRegionConfig> = {}): SpawnRegionConfig {
+  return {
+    id: 'r',
+    x: 30,
+    z: 0,
+    radius: 6,
+    packs: 1,
+    packSize: [3, 3],
+    packSpread: 2.5,
+    golemChance: 0,
+    maxGolems: 0,
+    respawnSeconds: 2,
+    ...over,
+  };
+}
+
+function spawnerRoom(over: Partial<ZoneRoomOptions> = {}, regions = [region()]) {
+  return new ZoneRoom(
+    roomOptions({
+      spawner: { regions, playerClearance: 10, monsterCap: 50, checkEveryTicks: 5 },
+      ...over,
+    }),
+  );
+}
+
 describe('ZoneRoom determinism', () => {
   function runScript(seed: number) {
-    const room = new ZoneRoom(roomOptions({ random: seededRandom(seed), spawn: { x: 0, z: 0, radius: 30 } }));
+    const room = spawnerRoom({ random: seededRandom(seed), seed, spawn: { x: 20, z: 0, radius: 15 } }, [
+      region({ packs: 2, golemChance: 0.5, maxGolems: 1 }),
+    ]);
     const rnd = seededRandom(seed + 1000);
     const sinks: RecordingSink[] = [];
-    const players: Player[] = [];
-    const seqs: number[] = [];
+    const drivers: Driver[] = [];
     for (let i = 0; i < 6; i++) {
       const sink = new RecordingSink();
       sinks.push(sink);
-      players.push(room.join(`pl_${i}`, `p${i}`, sink)!);
-      seqs.push(0);
+      drivers.push(new Driver(room, room.join(`pl_${i}`, `p${i}`, sink)!));
     }
-    for (let t = 0; t < 600; t++) {
-      players.forEach((p, i) => {
-        if (p.removed) return;
+    const buttons: CombatButton[] = ['attack', 'attack', 'skill1', 'skill2', 'dodge'];
+    for (let t = 0; t < 900; t++) {
+      drivers.forEach((d) => {
+        if (d.p.removed) return;
         const r = rnd();
         if (r < 0.1) return;
         const n = r > 0.95 ? 2 : 1;
         for (let k = 0; k < n; k++) {
-          const msg = input(seqs[i]!++, {
-            moveX: rnd() * 2 - 1,
-            moveZ: rnd() * 2 - 1,
-            toggleFlight: rnd() < 0.02,
-          });
-          room.queueInput(p, msg);
+          const press = rnd() < 0.2 ? buttons[Math.floor(rnd() * buttons.length)] : undefined;
+          d.send(
+            { moveX: rnd() * 2 - 1, moveZ: rnd() * 2 - 1, toggleFlight: rnd() < 0.01 },
+            { aim: [rnd() * 2 - 1, rnd() * 2 - 1], ...(press ? { press } : {}), vt: room.tick - 6 },
+          );
         }
       });
       if (t === 400) room.leave('pl_3');
       room.step();
     }
-    return { states: players.map((p) => p.state), frames: sinks.map((s) => s.frames) };
+    return { states: drivers.map((d) => d.p.state), frames: sinks.map((s) => s.frames), stats: room.spawnerStats };
   }
 
-  it('same joins + inputs produce identical states and identical outgoing frames', () => {
+  it('same seed + joins + inputs produce identical states and identical outgoing frames (combat + spawner)', () => {
     const a = runScript(42);
     const b = runScript(42);
     expect(b.states).toEqual(a.states);
     expect(b.frames).toEqual(a.frames);
-    expect(a.frames[0]!.length).toBeGreaterThan(250);
+    expect(a.frames[0]!.length).toBeGreaterThan(400);
+    expect(a.stats!.enemies).toBeGreaterThan(0);
+    const all = a.frames[0]!.join('\n');
+    expect(all).toContain('"ev":[[');
   });
 
-  it('the authority is exactly the shared simulation (what client prediction runs)', () => {
+  it('movement authority is exactly the shared simulation (what client prediction runs)', () => {
     const room = new ZoneRoom(roomOptions());
     const { p } = joinAt(room, 'pl_a', 3, -2);
     let local: MovementState = createMovementState(3, -2);
@@ -80,6 +163,18 @@ describe('ZoneRoom determinism', () => {
       local = stepMovement(local, wireMovementInput(raw), MOVEMENT_DT);
       expect(p.state).toEqual(local);
     }
+  });
+
+  it('room ticks map onto combat ticks: snapshot T and events of step T share tick T', () => {
+    const room = new ZoneRoom(roomOptions({ startTick: 1000 }));
+    const { p, sink } = joinAt(room, 'pl_a', 0, 0);
+    room.step();
+    room.step();
+    const spawn = events(sink).find((e) => e.type === 'spawn')!;
+    expect(spawn.tick).toBe(1001);
+    expect(room.tickOffset).toBe(1001 - 0);
+    expect(room.world.tick + room.tickOffset).toBe(room.tick + 1);
+    expect(p.combat.as).toBeLessThanOrEqual(room.tick);
   });
 });
 
@@ -149,15 +244,334 @@ describe('anti-cheat: the client cannot move faster than the simulation allows',
     expect(p.state.x - x0).toBeLessThan(MOVEMENT.groundSpeed * 6 * MOVEMENT_DT);
   });
 
-  it('the world edge holds', () => {
-    const room = new ZoneRoom(roomOptions({ worldHalfExtent: 20 }));
-    const { p } = joinAt(room, 'pl_e', 18, 0);
-    for (let t = 0; t < 60; t++) {
+  it('the plateau edge holds on foot, and the world leash turns fliers around', () => {
+    const room = new ZoneRoom(roomOptions({ walkable: PLATEAU_WALKABLE, isLand, worldRadius: 120 }));
+    const { p } = joinAt(room, 'pl_e', 0, 0);
+    for (let t = 0; t < 600; t++) {
       room.queueInput(p, input(t, RIGHT));
       room.step();
+      expect(isLand(p.state.x, p.state.z, 0)).toBe(true);
     }
-    expect(p.state.x).toBe(20);
-    expect(p.state.vx).toBe(0);
+    room.queueInput(p, input(600, { ...RIGHT, toggleFlight: true }));
+    let maxR = 0;
+    for (let t = 601; t < 2400; t++) {
+      room.queueInput(p, input(t, RIGHT));
+      room.step();
+      maxR = Math.max(maxR, Math.hypot(p.state.x, p.state.z));
+    }
+    expect(p.state.mode).not.toBe('ground');
+    expect(maxR).toBeLessThan(120 + MOVEMENT.flightSpeed * 3);
+  });
+});
+
+describe('server-authoritative combat', () => {
+  function arena(over: Partial<ZoneRoomOptions> = {}) {
+    const room = new ZoneRoom(roomOptions({ aoiEnterRadius: 30, aoiLeaveRadius: 35, ...over }));
+    const hero = joinAt(room, 'pl_hero', 0, 0);
+    const near = joinAt(room, 'pl_near', -4, 6);
+    const far = joinAt(room, 'pl_far', -200, 0);
+    return { room, hero, near, far };
+  }
+
+  it('attacking an enemy through inputs kills it; hit and death events reach AOI clients only', () => {
+    const { room, hero, near, far } = arena();
+    const enemy = room.spawnEnemyAt('inkling', 1.6, 0);
+    const handle = room.replica(enemy)!.handle;
+    const d = new Driver(room, hero.p);
+    let t = 0;
+    for (; t < 600 && room.entity(enemy)?.action !== 'dead'; t++) {
+      d.fight(enemy);
+      room.step();
+    }
+    expect(room.entity(enemy)?.action).toBe('dead');
+    for (let k = 0; k < 4; k++) room.step();
+
+    for (const observer of [hero, near]) {
+      const ev = events(observer.sink);
+      expect(ev.some((e) => e.type === 'hit' && e.target === handle && e.attacker === hero.p.handle)).toBe(true);
+      expect(ev.filter((e) => e.type === 'death' && e.target === handle)).toHaveLength(1);
+    }
+    expect(events(far.sink).some((e) => 'target' in e && e.target === handle)).toBe(false);
+    expect(events(far.sink).some((e) => e.type === 'hit' || e.type === 'death')).toBe(false);
+
+    for (let k = 0; k < COMBAT.corpseTicks + 4; k++) room.step();
+    expect(room.replica(enemy)).toBeUndefined();
+    expect(near.sink.of('leave').flatMap((m) => m.hs)).toContain(handle);
+  });
+
+  it('combat views replicate hp, action and skill with as = action start tick', () => {
+    const { room, hero, near } = arena();
+    const enemy = room.spawnEnemyAt('stoneGolem', 2.5, 0);
+    const d = new Driver(room, hero.p);
+    let sawCast = false;
+    for (let t = 0; t < 120; t++) {
+      d.fight(enemy, 'attack', 2.6);
+      room.step();
+      const snap = near.sink.lastSnap();
+      if (snap?.tick !== room.tick) continue;
+      const cv = snap.cs.find((c) => c.h === hero.p.handle);
+      if (cv?.action === 'cast') {
+        sawCast = true;
+        expect(cv.skillId).toMatch(/^sword\.basic/);
+        expect(cv.as).toBeLessThanOrEqual(room.tick);
+      }
+    }
+    expect(sawCast).toBe(true);
+    const golem = near.sink.of('snap').flatMap((s) => s.cs).filter((c) => c.h === room.replica(enemy)!.handle);
+    expect(golem.at(-1)!.hp).toBeLessThan(golem.at(-1)!.maxHp);
+    expect(golem.at(-1)!.maxPoise).toBeGreaterThan(0);
+  });
+
+  it('a client without valid inputs cannot damage anything', () => {
+    const { room, hero } = arena();
+    const enemy = room.spawnEnemyAt('stoneGolem', 2, 0);
+    const maxHp = room.entity(enemy)!.maxHp;
+    let seq = 0;
+    for (let t = 0; t < 300; t++) {
+      if (t < 150) room.queueInput(hero.p, input(seq++, { moveX: 1, moveZ: 0, toggleFlight: t % 7 === 0 }));
+      room.step();
+    }
+    expect(room.entity(enemy)!.hp).toBe(maxHp);
+    expect(events(hero.sink).some((e) => e.type === 'hit' && e.attacker === hero.p.handle)).toBe(false);
+  });
+
+  it('button flooding is bounded by the input buffer and cooldowns', () => {
+    const run = (perTick: number) => {
+      const room = new ZoneRoom(roomOptions());
+      const { p, sink } = joinAt(room, 'pl_x', 0, 0);
+      const enemy = room.spawnEnemyAt('stoneGolem', 2.4, 0);
+      const d = new Driver(room, p);
+      const buttons: CombatButton[] = ['skill1', 'attack', 'skill2', 'attack'];
+      for (let t = 0; t < 450; t++) {
+        for (let k = 0; k < perTick; k++) {
+          const { dx, dz } = aimAt(room, p, enemy);
+          d.send(STILL, { aim: [dx, dz], press: buttons[(t + k) % buttons.length]! });
+        }
+        room.step();
+      }
+      const starts = events(sink).filter((e) => e.type === 'skillStart' && e.caster === p.handle);
+      let damage = 0;
+      for (const e of events(sink)) if (e.type === 'hit' && e.attacker === p.handle) damage += e.damage;
+      return {
+        damage,
+        dash: starts.filter((e) => e.type === 'skillStart' && e.skillId === 'thunder.dashSlash').length,
+        heaven: starts.filter((e) => e.type === 'skillStart' && e.skillId === 'thunder.heavenCall').length,
+      };
+    };
+    const honest = run(1);
+    const flood = run(12);
+    expect(honest.damage).toBeGreaterThan(0);
+    expect(flood.damage).toBeLessThanOrEqual(honest.damage * 1.25);
+    expect(flood.dash).toBeLessThanOrEqual(Math.ceil(450 / 150));
+    expect(flood.heaven).toBeLessThanOrEqual(Math.ceil(450 / 300));
+  });
+
+  it('`you` carries own cooldowns in ticks', () => {
+    const { room, hero } = arena();
+    const d = new Driver(room, hero.p);
+    d.send(STILL, { aim: [1, 0], press: 'dodge' });
+    for (let t = 0; t < 4; t++) room.step();
+    const cd = hero.sink.lastSnap()!.you.cooldowns;
+    expect(cd.dodge).toBeGreaterThan(0);
+    expect(cd.dodge).toBeLessThanOrEqual(24);
+    expect(cd.skill1).toBe(0);
+  });
+
+  it('a dead player respawns after respawnSeconds at a safe point with full HP', () => {
+    const room = new ZoneRoom(
+      roomOptions({ pvp: { mode: 'duel' }, respawnSeconds: 2, spawn: { x: 0, z: 0, radius: 5 } }),
+    );
+    const killer = joinAt(room, 'pl_k', 0, 0);
+    const victim = joinAt(room, 'pl_v', 1.5, 0);
+    expect(room.pvpMode).toBe('duel');
+    const d = new Driver(room, killer.p);
+    let diedAt = -1;
+    for (let t = 0; t < 3000 && diedAt < 0; t++) {
+      d.fight('pl_v', t % 40 < 30 ? 'attack' : 'skill1');
+      room.step();
+      if (room.entity('pl_v')!.action === 'dead') diedAt = room.tick;
+    }
+    expect(diedAt).toBeGreaterThan(0);
+    while (room.tick < diedAt + 2 * 30 - 1) {
+      room.step();
+      expect(room.entity('pl_v')!.action).toBe('dead');
+    }
+    room.step();
+    const v = room.entity('pl_v')!;
+    expect(v.action).not.toBe('dead');
+    expect(v.hp).toBe(v.maxHp);
+    expect(victim.p.live).toBe(v);
+    room.step();
+    room.step();
+    const spawns = events(victim.sink).filter((e) => e.type === 'spawn' && e.h === victim.p.handle);
+    expect(spawns.length).toBe(2);
+    expect(victim.sink.lastSnap()!.you.combat.hp).toBe(v.maxHp);
+  });
+
+  it('PvE rooms: players cannot hurt each other', () => {
+    const room = new ZoneRoom(roomOptions());
+    const a = joinAt(room, 'pl_a', 0, 0);
+    joinAt(room, 'pl_b', 1.5, 0);
+    const d = new Driver(room, a.p);
+    for (let t = 0; t < 120; t++) {
+      d.fight('pl_b');
+      room.step();
+    }
+    expect(room.entity('pl_b')!.hp).toBe(room.entity('pl_b')!.maxHp);
+  });
+});
+
+describe('connection lifecycle', () => {
+  it('detach keeps the character in the world (no disconnect healing); attach resumes with a fresh view', () => {
+    const room = new ZoneRoom(roomOptions());
+    const a = joinAt(room, 'pl_a', 0, 0);
+    const b = joinAt(room, 'pl_b', 4, 0);
+    const enemy = room.spawnEnemyAt('inkling', 1, 0);
+    for (let t = 0; t < 120; t++) room.step();
+    const hp = room.entity('pl_a')!.hp;
+    expect(hp).toBeLessThan(room.entity('pl_a')!.maxHp);
+
+    expect(room.detach('pl_a')).toBe(a.p);
+    expect(room.detach('pl_a')).toBeUndefined();
+    a.sink.clear();
+    for (let t = 0; t < 30; t++) room.step();
+    expect(a.sink.messages).toEqual([]);
+    expect(room.entity('pl_a')!.hp).toBeLessThanOrEqual(hp);
+    expect(room.size).toBe(2);
+    expect(b.sink.of('leave')).toEqual([]);
+
+    const sink2 = new RecordingSink();
+    expect(room.attach('pl_a', sink2)).toBe(a.p);
+    room.step();
+    room.step();
+    const entered = sink2.of('enter').flatMap((m) => m.ents.map((e) => e.id));
+    expect(entered).toEqual(expect.arrayContaining(['pl_b', enemy]));
+    expect(sink2.lastSnap()!.you.combat.hp).toBe(room.entity('pl_a')!.hp);
+
+    room.leave('pl_a');
+    expect(room.entity('pl_a')).toBeUndefined();
+    expect(room.size).toBe(1);
+  });
+});
+
+describe('lag compensation clamp and input strikes', () => {
+  it('rewind allowance follows measured RTT and jitter, capped by the sim', () => {
+    const room = new ZoneRoom(roomOptions());
+    const { p } = joinAt(room, 'pl_a', 0, 0);
+    expect(room.rewindAllowance(p)).toBe(COMBAT.maxRewindTicks);
+    p.rttMs = 10;
+    p.jitterMs = 1;
+    expect(room.rewindAllowance(p)).toBe(Math.ceil((10 + 100 + 50) / (1000 / 30)) + 2);
+    p.jitterMs = 200;
+    expect(room.rewindAllowance(p)).toBe(Math.min(COMBAT.maxRewindTicks, Math.ceil((10 + 250 + 50) / (1000 / 30)) + 2));
+    p.rttMs = 400;
+    expect(room.rewindAllowance(p)).toBe(COMBAT.maxRewindTicks);
+  });
+
+  it('view ticks older than the allowance are clamped; absurd claims strike', () => {
+    const counters = new (class {
+      readonly v = new Map<string, number>();
+      inc(k: string, by = 1) {
+        this.v.set(k, (this.v.get(k) ?? 0) + by);
+      }
+    })();
+    const room = new ZoneRoom(roomOptions({ counters: counters as never }));
+    const { p } = joinAt(room, 'pl_a', 0, 0);
+    p.rttMs = 10;
+    const d = new Driver(room, p);
+    for (let t = 0; t < 60; t++) room.step();
+
+    expect(d.send(STILL, { vt: room.tick - 4 }).strike).toBeUndefined();
+    room.step();
+    expect(counters.v.get('lagcomp.clamped')).toBeUndefined();
+
+    expect(d.send(STILL, { vt: room.tick - 11 }).strike).toBeUndefined();
+    room.step();
+    expect(counters.v.get('lagcomp.clamped')).toBe(1);
+
+    expect(d.send(STILL, { vt: room.tick + 30 }).strike).toBe('viewTick out of range');
+    expect(d.send(STILL, { vt: 0 }).strike).toBeUndefined();
+    for (let t = 0; t < 30; t++) room.step();
+    expect(d.send(STILL, { vt: 0 }).strike).toBe('viewTick out of range');
+  });
+
+  it('the repeated input of a starved tick keeps its view tick', () => {
+    const room = new ZoneRoom(roomOptions());
+    const { p } = joinAt(room, 'pl_a', 0, 0);
+    for (let t = 0; t < 30; t++) room.step();
+    const d = new Driver(room, p);
+    d.send(RIGHT, { vt: room.tick - 3 });
+    room.step();
+    const vt = room.tick - 4;
+    expect(p.queue.next().viewTick).toBe(vt);
+  });
+
+  it('input rates far beyond the tick rate strike (but are still bounded by the queue)', () => {
+    const room = new ZoneRoom(roomOptions());
+    const { p } = joinAt(room, 'pl_a', 0, 0);
+    const d = new Driver(room, p);
+    const strikes: string[] = [];
+    for (let t = 0; t < 90; t++) {
+      for (let k = 0; k < 3; k++) {
+        const r = d.send(STILL);
+        if (r.strike) strikes.push(r.strike);
+      }
+      room.step();
+    }
+    expect(strikes).toContain('input rate');
+    const calm = new Driver(room, joinAt(room, 'pl_b', 3, 0).p);
+    for (let t = 0; t < 300; t++) {
+      expect(calm.send(STILL).strike).toBeUndefined();
+      if (t % 30 === 0) expect(calm.send(STILL).strike).toBeUndefined();
+      room.step();
+    }
+  });
+});
+
+describe('spawner in the room', () => {
+  it('fills packs on land, away from players, and respawns a cleared pack after its timer', () => {
+    const room = spawnerRoom();
+    const { p } = joinAt(room, 'pl_a', 0, 0);
+    for (let t = 0; t < 10; t++) room.step();
+    expect(room.regionAlive('r')).toEqual({ packs: 1, enemies: 3, golems: 0 });
+    const ids = [...room.world.entities.values()].filter((v) => v.team === 'enemy').map((v) => v.id);
+    for (const id of ids) {
+      const m = room.entity(id)!.movement;
+      expect(Math.hypot(m.x - 30, m.z)).toBeLessThanOrEqual(6 + 2.5 + 1e-9);
+    }
+
+    const d = new Driver(room, p);
+    for (let t = 0; t < 3000 && room.aliveEnemies() > 0; t++) {
+      const target = ids.find((id) => room.entity(id) && room.entity(id)!.action !== 'dead');
+      if (target) d.fight(target);
+      room.step();
+    }
+    expect(room.aliveEnemies()).toBe(0);
+    const clearedAt = room.tick;
+    while (room.tick < clearedAt + 2 * 30 + 10) room.step();
+    expect(room.regionAlive('r')!.enemies).toBe(0);
+    expect(room.spawnerStats!.blocked).toBeGreaterThan(0);
+    while (p.state.x > 2) {
+      d.send(LEFT);
+      room.step();
+    }
+    for (let t = 0; t < 10; t++) room.step();
+    expect(room.regionAlive('r')!.enemies).toBe(3);
+  });
+
+  it('respects the monster cap and never spawns on top of players', () => {
+    const room = spawnerRoom({}, [region({ packs: 10, packSize: [5, 5] })]);
+    const capped = new ZoneRoom(
+      roomOptions({ spawner: { regions: [region({ packs: 10, packSize: [5, 5] })], playerClearance: 10, monsterCap: 12, checkEveryTicks: 5 } }),
+    );
+    for (let t = 0; t < 30; t++) capped.step();
+    expect(capped.aliveEnemies()).toBeLessThanOrEqual(12);
+    expect(capped.aliveEnemies()).toBeGreaterThan(0);
+
+    joinAt(room, 'pl_camp', 30, 0);
+    for (let t = 0; t < 30; t++) room.step();
+    expect(room.aliveEnemies()).toBe(0);
+    expect(room.spawnerStats!.blocked).toBeGreaterThan(0);
   });
 });
 
@@ -172,7 +586,8 @@ describe('snapshots', () => {
       const snap = sink.lastSnap();
       if (snap?.tick === room.tick) {
         expect(snap.ack).toBe(seq);
-        expect(snap.you).toBe(p.state);
+        expect(snap.you.state).toBe(p.state);
+        expect(snap.you.combat).toBe(p.combat);
         checked++;
       }
     }
@@ -197,7 +612,7 @@ describe('snapshots', () => {
     for (let t = 0; t < 4; t++) room.step();
     a.sink.clear();
     for (let t = 0; t < 20; t++) room.step();
-    expect(a.sink.of('snap').every((s) => s.ents.length === 0)).toBe(true);
+    expect(a.sink.of('snap').every((s) => s.ents.length === 0 && s.cs.length === 0 && s.ev.length === 0)).toBe(true);
     room.queueInput(b.p, input(0, RIGHT));
     room.step();
     room.step();
@@ -219,6 +634,22 @@ describe('snapshots', () => {
     room.step();
     const snap = a.sink.lastSnap()!;
     expect(snap.ents.find((e) => e.h === b.p.handle)?.x).toBeCloseTo(b.p.state.x, 2);
+  });
+
+  it('each event is delivered exactly once per observer', () => {
+    const room = new ZoneRoom(roomOptions());
+    const a = joinAt(room, 'pl_a', 0, 0);
+    const enemy = room.spawnEnemyAt('stoneGolem', 2, 0);
+    const d = new Driver(room, a.p);
+    for (let t = 0; t < 200; t++) {
+      d.fight(enemy, 'attack', 2.4);
+      room.step();
+    }
+    const ev = events(a.sink);
+    expect(ev.length).toBeGreaterThan(5);
+    expect(new Set(ev).size).toBe(ev.length);
+    const snaps = a.sink.of('snap');
+    for (const s of snaps) for (const e of s.ev) expect(e.tick).toBeGreaterThan(s.tick - 2);
   });
 });
 
@@ -246,8 +677,9 @@ describe('AOI', () => {
     expect(enteredAt).toBeLessThanOrEqual(60 + MOVEMENT.groundSpeed * 2 * MOVEMENT_DT);
     expect(enteredAt).toBeGreaterThan(55);
     const enter = a.sink.of('enter')[0]!.ents[0]!;
-    expect(enter).toMatchObject({ id: 'pl_b', kind: 'player', name: 'pl_b' });
+    expect(enter).toMatchObject({ id: 'pl_b', kind: 'cultivator', team: 'player', name: 'pl_b' });
     expect(enter.view.h).toBe(b.p.handle);
+    expect(enter.combat).toMatchObject({ h: b.p.handle, hp: 1000, maxHp: 1000 });
     expect(b.sink.of('enter')[0]!.ents[0]!.id).toBe('pl_a');
 
     let leftAt = Number.NaN;
@@ -265,25 +697,31 @@ describe('AOI', () => {
   });
 
   it('snapshots only ever mention entities currently in view', () => {
-    const room = new ZoneRoom(roomOptions({ spawn: { x: 0, z: 0, radius: 300 }, random: seededRandom(3) }));
+    const room = spawnerRoom({ spawn: { x: 0, z: 0, radius: 120 }, random: seededRandom(3) }, [
+      region({ x: 40, packs: 3 }),
+      region({ id: 'w', x: -60, packs: 3 }),
+    ]);
     const sinks = new Map<string, RecordingSink>();
-    const players: Player[] = [];
+    const drivers: Driver[] = [];
     for (let i = 0; i < 40; i++) {
       const sink = new RecordingSink();
       const p = room.join(`pl_${i}`, `p${i}`, sink)!;
       sinks.set(p.id, sink);
-      players.push(p);
+      drivers.push(new Driver(room, p));
     }
     const rnd = seededRandom(9);
-    steps(room, 300, (t) =>
-      players.forEach((p) => room.queueInput(p, input(t, { moveX: rnd() * 2 - 1, moveZ: rnd() * 2 - 1, toggleFlight: false }))),
+    steps(room, 300, () =>
+      drivers.forEach((d) => d.send({ moveX: rnd() * 2 - 1, moveZ: rnd() * 2 - 1, toggleFlight: false })),
     );
     for (const sink of sinks.values()) {
       const known = new Set<number>();
       for (const m of sink.messages) {
         if (m.t === 'enter') for (const e of m.ents) known.add(e.view.h);
         if (m.t === 'leave') for (const h of m.hs) expect(known.delete(h)).toBe(true);
-        if (m.t === 'snap') for (const e of m.ents) expect(known.has(e.h)).toBe(true);
+        if (m.t === 'snap') {
+          for (const e of m.ents) expect(known.has(e.h)).toBe(true);
+          for (const c of m.cs) expect(known.has(c.h)).toBe(true);
+        }
       }
     }
   });

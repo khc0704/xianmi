@@ -4,6 +4,7 @@ import { createCombatHud, type EnemyBarInfo } from '../combat-hud';
 import { createDamageNumbers, type FloatStyle } from '../damage-numbers';
 import { HIT_FEEL } from '../../game/hitfeel';
 import { createScreenFlash } from '../screen-flash';
+import { createSkillBar } from '../skill-bar';
 import { t } from '../strings';
 
 const app = document.getElementById('app')!;
@@ -11,7 +12,12 @@ const params = new URLSearchParams(location.search);
 const hud = createCombatHud(app);
 const floats = createDamageNumbers(app);
 const flash = createScreenFlash(app);
-const touch = params.get('touch') === '0' ? null : createTouchControls(app);
+const touchParam = params.get('touch');
+const wantsTouch =
+  touchParam === null ? matchMedia('(pointer: coarse)').matches : touchParam !== '0';
+const touch = wantsTouch ? createTouchControls(app) : null;
+const skillBar = wantsTouch ? null : createSkillBar(app);
+const hp = Number(params.get('hp') ?? 640);
 
 const enemies: EnemyBarInfo[] = [
   { id: 'a', kind: 'inkling', hp: 96, maxHp: 160, marks: 1, dying: false },
@@ -64,11 +70,18 @@ const frozenAt = Number(params.get('freeze') ?? NaN);
 let last = performance.now();
 let elapsed = 0;
 let floatTimer = 0;
-hud.banner(t('waveIncoming'), 1e9, 'wave');
+if (params.get('banner') !== '0')
+  hud.banner(t(params.get('banner') === 'defeat' ? 'defeated' : 'waveIncoming'), 1e9,
+    params.get('banner') === 'defeat' ? 'defeat' : 'wave');
 if (params.get('flash'))
   flash.flash(HIT_FEEL.screenFlash[params.get('flash') as 'thunder' | 'burst' | 'hurt']);
 spawnFloats();
 touch?.setCooldowns({ skill1: 4, skill2: 9 });
+skillBar?.setCooldowns({ skill1: 4, skill2: 9 });
+if (params.get('fly') === '1') {
+  touch?.setFlightActive(true);
+  skillBar?.setFlightActive(true);
+}
 
 const frame = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -79,6 +92,7 @@ const frame = (now: number) => {
   cooldowns.skill1 = Math.max(0, 4 - elapsed);
   cooldowns.skill2 = Math.max(0, 9 - elapsed);
   touch?.setCooldowns(cooldowns);
+  skillBar?.setCooldowns(cooldowns);
   floatTimer += step;
   if (floatTimer > 1.4) {
     floatTimer = 0;
@@ -89,7 +103,7 @@ const frame = (now: number) => {
     e.sx = ax * app.clientWidth;
     e.sy = ay * app.clientHeight;
   }
-  hud.update(step, { hp: 640, maxHp: 1000, energy01: Math.min(1, 0.35 + elapsed / 9) }, enemies);
+  hud.update(step, { hp, maxHp: 1000, energy01: Math.min(1, 0.35 + elapsed / 9) }, enemies);
   floats.update(step, project);
   flash.update(step);
   requestAnimationFrame(frame);

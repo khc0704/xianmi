@@ -181,18 +181,23 @@ export function autoAimTarget(
 ): Actor | undefined {
   const fx = Math.sin(a.movement.facing);
   const fz = Math.cos(a.movement.facing);
+  const coneRange2 = COMBAT.autoAimRange * COMBAT.autoAimRange;
+  const anyRange2 = COMBAT.autoAimAnyDirectionRange * COMBAT.autoAimAnyDirectionRange;
   let best: Actor | undefined;
-  let bestD2 = COMBAT.autoAimRange * COMBAT.autoAimRange;
+  let bestScore = Infinity;
   for (const t of candidates) {
     if (t.action === 'dead' || !isHostile(pvp, a, t)) continue;
     const dx = t.movement.x - a.movement.x;
     const dz = t.movement.z - a.movement.z;
     const d2 = dx * dx + dz * dz;
-    if (d2 > bestD2 || (best !== undefined && d2 === bestD2)) continue;
-    const outsideCone = d2 > 0 && dx * fx + dz * fz < COMBAT.autoAimConeCos * Math.sqrt(d2);
-    if (outsideCone) continue;
-    best = t;
-    bestD2 = d2;
+    const d = Math.sqrt(d2);
+    const inCone = d2 === 0 || dx * fx + dz * fz >= COMBAT.autoAimConeCos * d;
+    if (d2 > (inCone ? coneRange2 : anyRange2)) continue;
+    const score = inCone ? d : d + COMBAT.autoAimOffConePenalty;
+    if (score < bestScore) {
+      best = t;
+      bestScore = score;
+    }
   }
   return best;
 }

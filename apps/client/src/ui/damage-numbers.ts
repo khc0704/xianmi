@@ -1,5 +1,6 @@
 import './theme.css';
 import './damage-numbers.css';
+import { clampIntoView, createSafeAreaProbe, type Insets } from './safe-area';
 
 export type FloatStyle =
   'normal' | 'heavy' | 'crit' | 'thunder' | 'burst' | 'hurt' | 'break' | 'evade' | 'stun';
@@ -46,6 +47,7 @@ const LIFE: Record<FloatStyle, number> = {
   stun: 1.0,
 };
 const RISE = 46;
+const EDGE_MARGIN = 6;
 
 interface Item {
   el: HTMLDivElement;
@@ -60,6 +62,8 @@ interface Item {
   driftX: number;
   born: number;
   pop: number;
+  width: number;
+  height: number;
 }
 
 export function createDamageNumbers(
@@ -96,8 +100,22 @@ export function createDamageNumbers(
       driftX: 0,
       born: 0,
       pop: 0,
+      width: -1,
+      height: 0,
     });
   }
+
+  const safeArea = createSafeAreaProbe(layer);
+  const view = { width: 0, height: 0 };
+  let insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  let viewDirty = true;
+  const markViewDirty = () => {
+    viewDirty = true;
+  };
+  const resizeObserver =
+    typeof ResizeObserver !== 'undefined' ? new ResizeObserver(markViewDirty) : null;
+  resizeObserver?.observe(layer);
+  if (!resizeObserver) window.addEventListener('resize', markViewDirty);
 
   const hide = (it: Item) => {
     it.active = false;
@@ -132,8 +150,20 @@ export function createDamageNumbers(
       it.caption.style.display = s.caption ? '' : 'none';
       it.el.style.display = '';
       it.el.style.zIndex = String(it.born % 1000);
+      it.width = -1;
     },
     update: (dt, project) => {
+      if (viewDirty) {
+        viewDirty = false;
+        view.width = layer.clientWidth;
+        view.height = layer.clientHeight;
+        insets = safeArea.read();
+      }
+      for (const it of pool) {
+        if (!it.active || it.width >= 0) continue;
+        it.width = it.el.offsetWidth;
+        it.height = it.el.offsetHeight;
+      }
       for (const it of pool) {
         if (!it.active) continue;
         it.age += dt;
@@ -144,13 +174,32 @@ export function createDamageNumbers(
         const k = it.age / it.life;
         const rise = (reduced ? 0.4 : 1) * RISE * (1 - (1 - k) ** 2);
         const fade = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
-        const x = p.x + it.driftX * Math.min(1, it.age * 4);
-        const y = p.y - rise;
-        it.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${popScale(it.age, it.pop).toFixed(3)})`;
+        const scale = popScale(it.age, it.pop);
+        let x = p.x + it.driftX * Math.min(1, it.age * 4);
+        let y = p.y - rise;
+        if (p.x >= 0 && p.x <= view.width && p.y >= 0 && p.y <= view.height) {
+          const c = clampIntoView(
+            x,
+            y - it.height / 2,
+            (it.width * scale) / 2,
+            (it.height * scale) / 2,
+            view,
+            insets,
+            EDGE_MARGIN,
+          );
+          x = c.x;
+          y = c.y + it.height / 2;
+        }
+        it.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
         it.el.style.opacity = fade.toFixed(3);
       }
     },
     clear: () => pool.forEach(hide),
-    dispose: () => layer.remove(),
+    dispose: () => {
+      resizeObserver?.disconnect();
+      if (!resizeObserver) window.removeEventListener('resize', markViewDirty);
+      safeArea.dispose();
+      layer.remove();
+    },
   };
 }

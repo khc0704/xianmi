@@ -218,8 +218,9 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   const pave = pavingTSL(p);
   const paved = pave.cover.mul(smoothstep(0.6, 1.2, wd));
   const flag = surfaceNodes('templeStone', { scale: 1.6, moss: 0, projection: 'top' });
-  const flagTone = surfaceColor('templeStone').mul(mix(float(0.78), float(1.08), pave.tone));
-  const flagstone = { ...flag, color: mix(flagTone, flag.color, 0.35), height: flag.height.mul(0.3).add(pave.stone) };
+  const flagTone = surfaceColor('templeStone').mul(mix(float(0.48), float(0.74), pave.tone));
+  const flagMoss = smoothstep(0.55, 0.85, pave.tone.mul(0.5).add(n3.mul(0.5))).mul(0.45);
+  const flagstone = { ...flag, color: mix(mix(flagTone, flag.color.mul(0.8), 0.35), surfaceColor('moss'), flagMoss), height: flag.height.mul(0.3).add(pave.stone) };
   const mortar = { ...earth, color: mix(earth.color.mul(0.55), surfaceColor('moss').mul(0.75), n3), height: float(0) };
   ground = mixSurfaces(ground, mortar, paved);
   ground = mixSurfaces(ground, flagstone, pave.stone.mul(paved));
@@ -298,8 +299,8 @@ function buildPeaksGeometry(): BufferGeometry {
   const seg = 18;
   const peaks: { x: number; z: number; d: number }[] = [];
   const bands = [
-    { d0: 4, d1: 30, n: 18 },
-    { d0: 30, d1: 80, n: 20 },
+    { d0: 14, d1: 40, n: 8 },
+    { d0: 40, d1: 90, n: 14 },
     { d0: 80, d1: 170, n: 20 },
     { d0: 170, d1: 320, n: 16 },
   ];
@@ -347,7 +348,7 @@ function buildPeaksGeometry(): BufferGeometry {
   for (const pk of peaks) {
     const far = Math.min(1, (pk.d - 60) / 300);
     const summit = CLOUD_SEA_LEVEL + 12 + r() * 30 + far * (20 + r() * 50);
-    const radius = (7 + far * 16) * (0.7 + r() * 0.6);
+    const radius = (5.5 + far * 16) * (0.7 + r() * 0.6);
     addPillar(pk.x, pk.z, summit, radius, r() * 100);
     const shoulders = Math.floor(r() * 3);
     for (let i = 0; i < shoulders; i++) {

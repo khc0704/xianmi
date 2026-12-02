@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MOVEMENT_DT } from '@xianmi/shared';
-import { CombatButtonLatch, aimToward, screenToWorld } from './combat-input';
+import { CombatButtonLatch, aimLookAhead, aimToward, screenToWorld } from './combat-input';
 import { FixedStepClock } from './sim-clock';
 
 describe('CombatButtonLatch', () => {
@@ -83,5 +83,30 @@ describe('aimToward', () => {
     expect(aimToward(0, 0, 0.2, 0.1)).toEqual({ x: 0, z: 0 });
     expect(aimToward(0, 0, Number.NaN, 3)).toEqual({ x: 0, z: 0 });
     expect(aimToward(0, 0, Infinity, 3)).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe('aimLookAhead', () => {
+  it('is zero without aim and near the screen centre', () => {
+    expect(aimLookAhead(undefined, 16 / 9, 0)).toEqual({ x: 0, z: 0 });
+    const near = aimLookAhead({ kind: 'pointer', ndcX: 0.02, ndcY: 0.03 }, 16 / 9, 0);
+    expect(Math.hypot(near.x, near.z)).toBe(0);
+  });
+
+  it('points a pointer toward its screen direction with full strength at the edge', () => {
+    const right = aimLookAhead({ kind: 'pointer', ndcX: 1, ndcY: 0 }, 16 / 9, 0);
+    expect(right.x).toBeCloseTo(1);
+    expect(right.z).toBeCloseTo(0);
+    const up = aimLookAhead({ kind: 'pointer', ndcX: 0, ndcY: 0.5 }, 16 / 9, 0);
+    expect(up.x).toBeCloseTo(0);
+    expect(up.z).toBeLessThan(0);
+    expect(Math.hypot(up.x, up.z)).toBeLessThan(1);
+  });
+
+  it('uses the stick tilt as strength, capped at 1', () => {
+    const half = aimLookAhead({ kind: 'stick', x: 0.5, y: 0 }, 1, 0);
+    expect(half.x).toBeCloseTo(0.5);
+    const over = aimLookAhead({ kind: 'stick', x: 1, y: 1 }, 1, 0);
+    expect(Math.hypot(over.x, over.z)).toBeCloseTo(1);
   });
 });

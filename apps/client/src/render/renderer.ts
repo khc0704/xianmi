@@ -1,6 +1,6 @@
 // Renderer + post-processing. Owner: technical artist (render team).
 // CONTRACT: `createRenderer` signature and the `Gfx` interface are consumed by main.ts and game/.
-import { ACESFilmicToneMapping, PCFSoftShadowMap, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
+import { ACESFilmicToneMapping, PCFShadowMap, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
 import type { QualitySettings } from '../platform/quality';
 import { renderState } from './context';
 import { createPost, type Post, type PostKnobs } from './post';
@@ -39,7 +39,7 @@ export async function createRenderer(opts: CreateRendererOptions): Promise<Gfx> 
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = quality.tier !== 'low';
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.type = PCFShadowMap;
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   container.appendChild(renderer.domElement);

@@ -4,6 +4,9 @@ export interface CameraHint {
   velocityX: number;
   velocityZ: number;
   flight01: number;
+  aimX?: number;
+  aimZ?: number;
+  combat01?: number;
 }
 
 export interface FollowCamera {
@@ -11,36 +14,80 @@ export interface FollowCamera {
   readonly focus: Vector3;
   readonly lookAt: Vector3;
   readonly yaw: number;
+  readonly zoom: number;
   update(dt: number, target: Vector3, hint?: CameraHint): void;
   setAspect(aspect: number): void;
+  setViewport(widthPx: number, heightPx: number): void;
+  zoomBy(steps: number): void;
   shake(intensity: number, durationSec: number): void;
   snap(): void;
 }
 
 const DEG = Math.PI / 180;
-const RIG = {
+
+export const RIG = {
   yaw: 0,
   fov: 40,
   portraitFovBoost: 8,
-  pitch: 50 * DEG,
-  distance: 20,
-  flightPitch: 55 * DEG,
-  flightDistance: 27,
+  pitch: 52 * DEG,
+  flightPitch: 57 * DEG,
+  flightPull: 1.45,
+  bodyHeight: 1.9,
+  bodyFractionDesktop: 0.097,
+  bodyFractionPhone: 0.118,
+  phoneShortSide: 430,
+  desktopShortSide: 720,
+  minVisibleWidth: 9,
+  minDistance: 7,
+  maxDistance: 40,
+  combatZoom: 0.92,
+  combatHold: 1.5,
+  combatInOmega: 2.4,
+  combatOutOmega: 1.1,
+  zoomMin: 0.75,
+  zoomMax: 1.4,
+  zoomStep: 0.08,
   lookHeight: 1.1,
   altitudeFollow: 0.85,
-  lookAheadTime: 0.5,
-  lookAheadMaxGround: 3,
-  lookAheadMaxFlight: 5.5,
-  lookAheadSmoothing: 0.3,
+  lookAheadTime: 0.35,
+  moveAheadGround: 1.6,
+  aimAheadGround: 1.2,
+  aheadMaxGround: 2.2,
+  aheadMaxFlight: 5.5,
+  lookAheadSmoothing: 0.35,
   followOmega: 7,
   followOmegaY: 5,
   zoomOmega: 3.5,
-  minVisibleWidth: 15,
-  maxPortraitPull: 2,
   shakeOffset: 0.5,
   shakeRoll: 2 * DEG,
   shakeFrequency: 22,
 } as const;
+
+export interface Framing {
+  vfov: number;
+  distance: number;
+}
+
+export function framingFor(widthPx: number, heightPx: number): Framing {
+  const w = Math.max(1, widthPx);
+  const h = Math.max(1, heightPx);
+  const aspect = w / h;
+  const portrait01 = MathUtils.clamp((1 - aspect) / 0.5, 0, 1);
+  const vfov = RIG.fov + RIG.portraitFovBoost * portrait01;
+  const halfTan = Math.tan((vfov * DEG) / 2);
+  const shortSide = Math.min(w, h);
+  const phone01 = MathUtils.clamp(
+    (RIG.desktopShortSide - shortSide) / (RIG.desktopShortSide - RIG.phoneShortSide),
+    0,
+    1,
+  );
+  const fraction = MathUtils.lerp(RIG.bodyFractionDesktop, RIG.bodyFractionPhone, phone01);
+  const bodyOnScreen = RIG.bodyHeight * Math.cos(RIG.pitch);
+  const byBody = bodyOnScreen / (2 * halfTan * fraction * (shortSide / h));
+  const byWidth = RIG.minVisibleWidth / (2 * halfTan * aspect);
+  const distance = MathUtils.clamp(Math.max(byBody, byWidth), RIG.minDistance, RIG.maxDistance);
+  return { vfov, distance };
+}
 
 const MAX_DT = 0.1;
 
@@ -96,12 +143,17 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const distance = new Spring();
   const fov = new Spring();
   const flight = new Spring();
+  const combat = new Spring();
   let velX = 0;
   let velZ = 0;
+  let aimX = 0;
+  let aimZ = 0;
   let prevTargetX = 0;
   let prevTargetZ = 0;
   let snapNext = true;
-  let currentAspect = aspect;
+  let combatHoldLeft = 0;
+  let zoom = 1;
+  let framing = framingFor(aspect * 720, 720);
 
   const shakes: ShakeImpulse[] = [];
   let shakeClock = 0;
@@ -112,15 +164,6 @@ export function createFollowCamera(aspect: number): FollowCamera {
   const yaw = RIG.yaw;
   const sinYaw = Math.sin(yaw);
   const cosYaw = Math.cos(yaw);
-
-  const framing = () => {
-    const portrait01 = MathUtils.clamp((1 - currentAspect) / 0.5, 0, 1);
-    const vfov = RIG.fov + RIG.portraitFovBoost * portrait01;
-    const halfTan = Math.tan((vfov * DEG) / 2);
-    const needed = RIG.minVisibleWidth / (2 * halfTan * Math.max(currentAspect, 0.1));
-    const pull = MathUtils.clamp(needed / RIG.distance, 1, RIG.maxPortraitPull);
-    return { vfov, pull };
-  };
 
   const update = (rawDt: number, target: Vector3, hint?: CameraHint) => {
     const dt = MathUtils.clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, MAX_DT);
@@ -139,30 +182,43 @@ export function createFollowCamera(aspect: number): FollowCamera {
     }
     prevTargetX = target.x;
     prevTargetZ = target.z;
+    const tax = finiteOr0(hint?.aimX);
+    const taz = finiteOr0(hint?.aimZ);
+    const aimLen = Math.hypot(tax, taz);
+    const aimScale = aimLen > 1 ? 1 / aimLen : 1;
     const k = snapNext ? 1 : 1 - Math.exp(-dt / RIG.lookAheadSmoothing);
     velX += (tvx - velX) * k;
     velZ += (tvz - velZ) * k;
+    aimX += (tax * aimScale - aimX) * k;
+    aimZ += (taz * aimScale - aimZ) * k;
 
     const flightTarget = MathUtils.clamp(hint?.flight01 ?? 0, 0, 1);
     if (snapNext) flight.reset(flightTarget);
     else flight.step(flightTarget, RIG.zoomOmega, dt);
     const f01 = MathUtils.clamp(flight.value, 0, 1);
 
-    const maxAhead = MathUtils.lerp(RIG.lookAheadMaxGround, RIG.lookAheadMaxFlight, f01);
-    let aheadX = velX * RIG.lookAheadTime;
-    let aheadZ = velZ * RIG.lookAheadTime;
-    const aheadLen = Math.hypot(aheadX, aheadZ);
-    if (aheadLen > maxAhead) {
-      aheadX *= maxAhead / aheadLen;
-      aheadZ *= maxAhead / aheadLen;
-    }
+    if ((hint?.combat01 ?? 0) >= 0.5) combatHoldLeft = RIG.combatHold;
+    else combatHoldLeft = Math.max(0, combatHoldLeft - dt);
+    const engaged = combatHoldLeft > 0 ? 1 - f01 : 0;
+    if (snapNext) combat.reset(engaged);
+    else combat.step(engaged, engaged > combat.value ? RIG.combatInOmega : RIG.combatOutOmega, dt);
+    const c01 = MathUtils.clamp(combat.value, 0, 1);
 
-    const { vfov, pull } = framing();
+    const moveMax = MathUtils.lerp(RIG.moveAheadGround, RIG.aheadMaxFlight, f01);
+    const [moveX, moveZ] = capped(velX * RIG.lookAheadTime, velZ * RIG.lookAheadTime, moveMax);
+    const aimAhead = RIG.aimAheadGround * (1 - f01);
+    const aheadMax = MathUtils.lerp(RIG.aheadMaxGround, RIG.aheadMaxFlight, f01);
+    const [aheadX, aheadZ] = capped(moveX + aimX * aimAhead, moveZ + aimZ * aimAhead, aheadMax);
+
     const desiredX = target.x + aheadX;
     const desiredY = target.y * RIG.altitudeFollow + RIG.lookHeight;
     const desiredZ = target.z + aheadZ;
     const desiredPitch = MathUtils.lerp(RIG.pitch, RIG.flightPitch, f01);
-    const desiredDist = MathUtils.lerp(RIG.distance, RIG.flightDistance, f01) * pull;
+    const desiredDist =
+      framing.distance *
+      MathUtils.lerp(1, RIG.flightPull, f01) *
+      MathUtils.lerp(1, RIG.combatZoom, c01) *
+      zoom;
 
     if (snapNext) {
       fx.reset(desiredX);
@@ -170,7 +226,7 @@ export function createFollowCamera(aspect: number): FollowCamera {
       fz.reset(desiredZ);
       pitch.reset(desiredPitch);
       distance.reset(desiredDist);
-      fov.reset(vfov);
+      fov.reset(framing.vfov);
       snapNext = false;
     } else {
       fx.step(desiredX, RIG.followOmega, dt);
@@ -178,7 +234,7 @@ export function createFollowCamera(aspect: number): FollowCamera {
       fz.step(desiredZ, RIG.followOmega, dt);
       pitch.step(desiredPitch, RIG.zoomOmega, dt);
       distance.step(desiredDist, RIG.zoomOmega, dt);
-      fov.step(vfov, RIG.zoomOmega, dt);
+      fov.step(framing.vfov, RIG.zoomOmega, dt);
     }
 
     lookAt.set(fx.value, fy.value, fz.value);
@@ -219,17 +275,33 @@ export function createFollowCamera(aspect: number): FollowCamera {
     }
   };
 
+  const setAspect = (a: number) => {
+    if (!(a > 0) || !Number.isFinite(a)) return;
+    camera.aspect = a;
+    camera.updateProjectionMatrix();
+  };
+
   return {
     camera,
     focus,
     lookAt,
     yaw,
+    get zoom() {
+      return zoom;
+    },
     update,
     setAspect: (a) => {
-      if (!(a > 0) || !Number.isFinite(a)) return;
-      currentAspect = a;
-      camera.aspect = a;
-      camera.updateProjectionMatrix();
+      setAspect(a);
+      if (a > 0 && Number.isFinite(a)) framing = framingFor(a * 720, 720);
+    },
+    setViewport: (w, h) => {
+      if (!(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return;
+      setAspect(w / h);
+      framing = framingFor(w, h);
+    },
+    zoomBy: (steps) => {
+      if (!Number.isFinite(steps) || steps === 0) return;
+      zoom = MathUtils.clamp(zoom * (1 + RIG.zoomStep) ** steps, RIG.zoomMin, RIG.zoomMax);
     },
     shake: (intensity, durationSec) => {
       if (!(intensity > 0) || !(durationSec > 0)) return;
@@ -241,4 +313,13 @@ export function createFollowCamera(aspect: number): FollowCamera {
       snapNext = true;
     },
   };
+}
+
+function finiteOr0(v: number | undefined): number {
+  return v !== undefined && Number.isFinite(v) ? v : 0;
+}
+
+function capped(x: number, z: number, max: number): [number, number] {
+  const len = Math.hypot(x, z);
+  return len > max && len > 0 ? [(x * max) / len, (z * max) / len] : [x, z];
 }
