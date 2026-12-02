@@ -24,6 +24,20 @@
 - The server is authoritative for every number that matters (damage, drops, currency, cooldowns).
   The client only sends inputs. Never design a feature that trusts a client-reported result.
 - Do not add dependencies without the director's approval; record why in `docs/decisions.md`.
+- **Comments: as few as possible.** Code should explain itself through names and structure. Never write
+  comments that justify or narrate the code. Concepts, rationale and tuning notes belong in `docs/`
+  (e.g. `docs/tech/<topic>.md`), not in code. A short comment is acceptable only for a genuinely
+  non-obvious constraint (a browser bug, a spec quirk). The lead rejects comment-heavy code in review.
+
+## Team process
+
+- Up to 3 engineers may work in the same area (client / combat / backend / technical art) at once, only on
+  features that don't touch the same files. Each task has an explicit file ownership list.
+- **Handoff notes are mandatory** so any engineer can be cut off without breaking continuity: every
+  engineer keeps `docs/handoff/<task-slug>.md` up to date at each checkpoint (goal, done, in progress,
+  next steps, gotchas, files owned). A replacement engineer starts by reading it.
+- `docs/team-board.md` (director-owned) lists every task, owner, status and handoff file.
+- Keep the tree compiling at checkpoints; the director commits snapshots frequently.
 
 ## Module ownership (apps/client)
 
