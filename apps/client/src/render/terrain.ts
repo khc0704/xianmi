@@ -257,7 +257,7 @@ export interface GroundMaps {
   flag: PbrMaps;
 }
 
-const JADE_TINT = new Color(1.0, 1.12, 1.02);
+const JADE_TINT = new Color(0.78, 1.08, 0.9);
 
 function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: boolean): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial();
@@ -292,13 +292,13 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const pave = pavingTSL(p);
   const dry = smoothstep(0.6, 1.2, wd);
   const stoneId = vec2(pave.tone.mul(7.31), pave.tone.mul(3.17));
-  const marble = pbrLayer(maps.marble, groundUV(3.1).add(stoneId), opts);
+  const marble = pbrLayer(maps.marble, groundUV(6.5).add(stoneId), opts);
   const marbleTone = { ...marble, color: marble.color.mul(mix(float(0.88), float(1.05), pave.tone)) };
   const mortar = { ...dirt, color: mix(dirt.color.mul(0.5), surfaceColor('moss').mul(0.7), n3) };
   const plaza = pave.plaza.mul(dry);
   ground = mixLayers(ground, mortar, plaza);
   ground = mixLayers(ground, marbleTone, pave.stone.mul(plaza));
-  const flag = pbrLayer(maps.flag, groundUV(2.6), opts);
+  const flag = pbrLayer(maps.flag, groundUV(2.6), { ...opts, tint: colorUniform(new Color(0.8, 0.82, 0.86)) });
   const pathEdge = smoothstep(0.0, 0.25, pave.path.mul(n3.mul(0.6).add(0.7)).sub(0.3));
   ground = mixLayers(ground, flag, pathEdge.mul(dry).mul(float(1).sub(pave.plaza)));
 

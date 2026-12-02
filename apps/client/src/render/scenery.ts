@@ -11,6 +11,7 @@ import { buildCourtyard, planCourtyard } from './courtyard';
 import { buildProps, planProps } from './flora';
 import { createGrassField } from './grass';
 import { createLights } from './lighting';
+import { scatterRimProps } from './rim-props';
 import { createSkyEnvironment } from './sky';
 import { CLOUD_SEA_LEVEL, buildTerrain } from './terrain';
 
@@ -39,6 +40,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const plan = planProps(keepout);
   const courtyard = buildCourtyard(layout);
   const grass = createGrassField(tier);
+  const rimProps = scatterRimProps(tier, keepout);
   const terrain = buildTerrain(plan.footprints);
   const props = buildProps(plan);
   const petalCount = Math.max(40, Math.min(600, Math.round(quality.particleBudget * 0.3)));
@@ -46,7 +48,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const mist = createMist(tier === 'low' ? 10 : 18);
   const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
 
-  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, cloudSea.mesh, petals.mesh, mist.mesh];
+  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, rimProps.group, cloudSea.mesh, petals.mesh, mist.mesh];
   const contact = createContactShadows(tier === 'low' ? 0.7 : 0.4, tier !== 'low', new Set(objects));
   objects.push(contact.mesh);
   for (const o of objects) scene.add(o);
@@ -87,6 +89,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       props.dispose();
       courtyard.dispose();
       grass.dispose();
+      rimProps.dispose();
       petals.dispose();
       mist.dispose();
       cloudSea.dispose();

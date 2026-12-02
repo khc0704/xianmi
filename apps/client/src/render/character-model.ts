@@ -86,20 +86,20 @@ export const CULTIVATOR_BONES: BoneDef[] = [
 export const HAND_SOCKET: Vec3 = [0, -0.075, 0.01];
 /** Chest space, relative to the chest joint. */
 export const BACK_SOCKET = { at: [-0.15, 0.24, -0.15] as Vec3, dir: [0.42, -0.9, -0.02] as Vec3 };
-export const BLADE = { base: 0.32, tip: 0.93 };
+export const BLADE = { base: 0.34, tip: 0.98 };
 
 const S = {
   robe: { color: '#eef1f2', rough: 0.72, aux: 1 },
   robeShade: { color: '#dfe6ea', rough: 0.75, aux: 1 },
-  azure: { color: '#79b2dc', rough: 0.6, aux: 1 },
-  deepAzure: { color: '#2f6797', rough: 0.55, aux: 1 },
+  azure: { color: '#5fa6e0', rough: 0.55, aux: 1 },
+  deepAzure: { color: '#2a6fb0', rough: 0.5, aux: 1 },
   gold: { color: '#d9a441', rough: 0.32, metal: 0.9 },
   skin: { color: '#e9c3a4', rough: 0.55 },
   hair: { color: '#141012', rough: 0.42 },
   boot: { color: '#1f252d', rough: 0.5 },
   jade: { color: '#bfe8d6', rough: 0.2, glow: 0.25 },
   lacquer: { color: '#1b3550', rough: 0.3, metal: 0.2 },
-  blade: { color: '#e4ebf2', rough: 0.16, metal: 1, glow: 0.55 },
+  blade: { color: '#e4ebf2', rough: 0.16, metal: 1, glow: 0.6 },
   edge: { color: '#f4f8fc', rough: 0.1, metal: 1, glow: 1 },
   grip: { color: '#1b2f47', rough: 0.6 },
 } satisfies Record<string, Surface>;
@@ -144,8 +144,17 @@ function torso(): BufferGeometry[] {
     ),
   );
   parts.push(skinRigid(paint(ellipsoid([0.03, 0.026, 0.012], [0.0, 1.07, 0.097], [0, 0, 0], 10, 6), S.jade), B.HIPS));
+  parts.push(skinRigid(paint(ring([0, 1.485, 0.0], [0, 1.7, 0.0], 0.085, 0.014), S.gold), B.CHEST));
+  parts.push(skinRigid(paintBy(ellipsoid([0.13, 0.045, 0.1], [0, 1.468, -0.005], [0, 0, 0], 18, 8), (p) => (p.y < 1.44 ? S.gold : S.azure)), B.CHEST));
   for (const side of [1, -1]) {
-    parts.push(skinRigid(paint(ellipsoid([0.072, 0.06, 0.07], [side * 0.165, 1.455, -0.01], [0, 0, side * 0.3], 12, 8), S.robe), B.CHEST));
+    parts.push(
+      skinRigid(
+        paintBy(ellipsoid([0.085, 0.066, 0.082], [side * 0.165, 1.46, -0.01], [0, 0, side * 0.3], 14, 9), (p) =>
+          p.y < 1.425 ? S.gold : S.azure,
+        ),
+        B.CHEST,
+      ),
+    );
   }
   parts.push(
     skinBy(
@@ -196,19 +205,29 @@ function skirt(): BufferGeometry {
   });
 }
 
+const HEAD_PIVOT: Vec3 = [0, 1.56, 0];
+const HEAD_SCALE = 1.12;
+
+function scaleAbout(g: BufferGeometry, at: Vec3, k: number): BufferGeometry {
+  g.translate(-at[0], -at[1], -at[2]);
+  g.scale(k, k, k);
+  g.translate(at[0], at[1], at[2]);
+  return g;
+}
+
 function head(): BufferGeometry[] {
   const parts: BufferGeometry[] = [];
   parts.push(paint(ellipsoid([0.083, 0.108, 0.098], [0, 1.66, 0.012], [0, 0, 0], 18, 14), S.skin));
   parts.push(paint(ellipsoid([0.058, 0.05, 0.068], [0, 1.592, 0.035], [0.2, 0, 0], 12, 8), S.skin));
   parts.push(paint(ellipsoid([0.09, 0.098, 0.106], [0, 1.695, 0.0], [-0.42, 0, 0], 18, 12), S.hair));
-  parts.push(paint(ellipsoid([0.04, 0.036, 0.042], [0, 1.795, -0.035], [0, 0, 0], 10, 8), S.hair));
-  parts.push(paint(ellipsoid([0.05, 0.026, 0.052], [0, 1.8, -0.035], [0, 0, 0], 12, 6), S.gold));
-  parts.push(paint(ellipsoid([0.026, 0.034, 0.01], [0, 1.82, 0.012], [-0.2, 0, 0], 8, 6), S.gold));
-  parts.push(paint(limb([0.085, 1.802, -0.035], [-0.085, 1.802, -0.035], 0.007, 0.005, 6), S.jade));
+  parts.push(paint(ellipsoid([0.052, 0.05, 0.054], [0, 1.8, -0.03], [0, 0, 0], 12, 8), S.hair));
+  parts.push(paint(ellipsoid([0.066, 0.032, 0.068], [0, 1.815, -0.03], [0, 0, 0], 14, 6), S.gold));
+  parts.push(paint(ellipsoid([0.034, 0.046, 0.012], [0, 1.845, 0.022], [-0.2, 0, 0], 8, 6), S.gold));
+  parts.push(paint(limb([0.11, 1.82, -0.03], [-0.11, 1.82, -0.03], 0.009, 0.007, 6), S.jade));
   for (const side of [1, -1]) {
     parts.push(paint(ellipsoid([0.02, 0.0045, 0.005], [side * 0.032, 1.69, 0.104], [0, 0, side * -0.15], 8, 4), S.hair));
   }
-  return parts.map((g) => skinRigid(g, B.HEAD));
+  return parts.map((g) => skinRigid(scaleAbout(g, HEAD_PIVOT, HEAD_SCALE), B.HEAD));
 }
 
 function hair(): BufferGeometry[] {
@@ -305,7 +324,7 @@ export function cultivatorBodyGeometry(): BufferGeometry {
 }
 
 export function swordGeometry(): BufferGeometry {
-  const blade = limb([0, BLADE.base - 0.03, 0], [0, BLADE.tip + 0.015, 0], 0.021, 0.0015, 4);
+  const blade = limb([0, 0.09, 0], [0, BLADE.tip + 0.04, 0], 0.027, 0.002, 4);
   blade.scale(1, 1, 0.22);
   paintBy(blade, (p) => (Math.abs(p.x) > 0.012 ? S.edge : S.blade));
   return mergeParts([

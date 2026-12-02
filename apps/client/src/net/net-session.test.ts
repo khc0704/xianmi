@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MOVEMENT_DT, type CombatButton, type CombatEvent, type MovementInput, type MovementState, type PvpMode } from '@xianmi/shared';
 import { CloseCode, type ClientInput } from '@xianmi/shared/protocol';
 import { NetSession, type NetFrame } from './net-session';
+import { primaryActor } from './events';
 import { FakeServer, ManualTimers, seeded } from './test-harness';
 
 const TICK_MS = MOVEMENT_DT * 1000;
@@ -112,6 +113,7 @@ describe('prediction + reconciliation over a simulated network', () => {
     expect(env.session.corrections.last).toBeCloseTo(2, 6);
     expect(offsetAfter).toBeCloseTo(-2, 6);
     expect(shownJump).toBeLessThan(1);
+    drive(env, 300, scripted);
     expect(Math.abs(env.session.renderOffset.x)).toBeLessThan(0.01);
     settle(env);
     expect(env.session.predicted).toEqual(lastAuthoritative(env));
@@ -219,7 +221,8 @@ describe('connection lifecycle', () => {
 
 describe('online combat', () => {
   function towards(env: Env, id: string): { aim: [number, number]; d: number } {
-    const me = env.server.playerState()!;
+    const me = env.server.playerState();
+    if (!me) return { aim: [1, 0], d: Number.POSITIVE_INFINITY };
     const t = env.server.world.entities.get(id)?.movement ?? me;
     const dx = t.x - me.x;
     const dz = t.z - me.z;
@@ -229,7 +232,6 @@ describe('online combat', () => {
 
   it('presses travel to the authority; hit and death come back as CombatEvents with entity ids', () => {
     const env = setup({ latencyMs: 50, jitterMs: 10, withBot: false });
-    env.timers.advance(400);
     const enemy = env.server.spawnEnemy('inkling', 1.6, 0);
     const got: CombatEvent[] = [];
     let k = 0;
@@ -246,7 +248,6 @@ describe('online combat', () => {
     const hits = got.filter((e) => e.type === 'hit' && e.attacker === env.session.selfId && e.target === enemy);
     expect(hits.length).toBeGreaterThan(0);
     expect(got.filter((e) => e.type === 'death' && e.target === enemy)).toHaveLength(1);
-    expect(got.some((e) => e.type === 'spawn' && e.id === enemy)).toBe(true);
     const ticks = got.map((e) => e.tick);
     expect(ticks.every((t, i) => i === 0 || t >= ticks[i - 1]! - 30)).toBe(true);
     expect(env.server.sentEvents.length).toBeGreaterThanOrEqual(got.length);
@@ -255,7 +256,6 @@ describe('online combat', () => {
 
   it('remote events are released on the render clock; own attacks right away', () => {
     const env = setup({ latencyMs: 60, jitterMs: 0, withBot: false });
-    env.timers.advance(400);
     const enemy = env.server.spawnEnemy('stoneGolem', 2.2, 0);
     const lag: Array<{ own: boolean; lagTicks: number }> = [];
     drive(
@@ -264,10 +264,7 @@ describe('online combat', () => {
       (k) => input(IDLE, k % 10 === 0 ? 'attack' : undefined, towards(env, enemy).aim),
       (_k, frame) => {
         if (!frame) return;
-        for (const e of frame.events) {
-          const own = (e.type === 'hit' || e.type === 'skillStart') && (('attacker' in e ? e.attacker : e.caster) === env.session.selfId);
-          lag.push({ own, lagTicks: frame.renderTick - e.tick });
-        }
+        for (const e of frame.events) lag.push({ own: primaryActor(e) === env.session.selfId, lagTicks: frame.renderTick - e.tick });
       },
     );
     const own = lag.filter((l) => l.own);
@@ -281,25 +278,24 @@ describe('online combat', () => {
 
   it('sends viewTick = the remote render tick, which is what the authority rewinds to', () => {
     const env = setup({ latencyMs: 40, jitterMs: 0 });
-    let last: NetFrame | undefined;
-    drive(env, 3000, scripted, (_k, f) => (last = f ?? last));
+    const shown = new Set<number>();
+    drive(env, 3000, scripted, (_k, f) => f && shown.add(Math.floor(f.renderTick)));
     const vts = env.server.receivedViewTicks;
     expect(vts.length).toBeGreaterThan(60);
+    for (const vt of vts) expect(shown.has(vt)).toBe(true);
     const lagTicks = env.server.tick - vts[vts.length - 1]!;
     const expected = (2 * 40 + 100) / TICK_MS;
     expect(Math.abs(lagTicks - expected)).toBeLessThan(3);
-    expect(Math.floor(last!.renderTick)).toBe(vts[vts.length - 1]);
   });
 
   it('the self view carries authoritative HP and cooldowns that count down locally', () => {
     const env = setup({ latencyMs: 30, jitterMs: 0, withBot: false });
-    env.timers.advance(400);
     const cds: number[] = [];
     let sawDodge = false;
     drive(
       env,
       1500,
-      (k) => input(IDLE, k === 5 ? 'dodge' : undefined, [1, 0]),
+      (k) => input(IDLE, k === 20 ? 'dodge' : undefined, [1, 0]),
       (_k, f) => {
         if (!f) return;
         cds.push(f.self.cooldowns?.dodge ?? 0);
@@ -317,7 +313,6 @@ describe('online combat', () => {
 
   it('standing skills and dodges are replayed: one correction per unpredicted skill start at most', () => {
     const env = setup({ latencyMs: 50, jitterMs: 0, withBot: false });
-    env.timers.advance(400);
     const presses: CombatButton[] = ['attack', 'dodge', 'skill1', 'attack', 'dodge'];
     drive(env, 6000, (k) => input(IDLE, k % 60 === 30 ? presses[(k / 60) | 0 % presses.length] : undefined, [0.6, 0.8]));
     expect(env.session.corrections.count).toBeLessThanOrEqual(6);

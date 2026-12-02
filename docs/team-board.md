@@ -16,6 +16,6 @@
 | UI 視覺設計（字體、紋飾、HUD、技能圖示、觸控按鈕） | 客戶端 #3（UI 設計師） | M1 | `ui/*.css`、`ui/theme.css`、`ui/art/`、`ui/icons.ts` 圖示、`ui/lab/`、`input/touch.css` | 進行中 | `handoff/ui-design.md` |
 | 劍 × 雷戰鬥模擬、怪物 AI | 戰鬥 #1 | M1 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | PvP 地基：延遲補償、陣營規則、控制遞減 | 戰鬥 #1 | M3 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
-| 挂機自動戰鬥 AI | 戰鬥 #1 | M2 | `packages/shared/src/combat/autoplay*.ts` | 進行中 | `handoff/combat-sim.md` |
+| 挂機自動戰鬥 AI | 戰鬥 #1 | M2 | `packages/shared/src/combat/autoplay*.ts` | 完成（挂機 14 項測試、推擠、自動鎖定；shared 199 測試） | `handoff/combat-sim.md` |
 | 權威伺服器、協議、客戶端網路層、壓力測試 | 後端 #1 | M2 | `apps/server/`、`packages/shared/src/protocol/`、`apps/client/src/net/` | 完成（單一分線 500 人，tick p99 約 10–13 ms） | `handoff/backend-realtime.md` |
 | 伺服器權威戰鬥、伺服器端刷怪、戰鬥協議 | 後端 #1（接手者） | M2 | 同上 + `scripts/load-test.mjs` | 進行中 | `handoff/backend-realtime.md` |

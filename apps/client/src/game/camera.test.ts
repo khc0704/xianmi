@@ -62,13 +62,61 @@ describe('framingFor', () => {
 });
 
 describe('createFollowCamera', () => {
-  it('looks down at the configured pitch', () => {
+  it('keeps yaw and pitch fixed in every state', () => {
+    const cam = createFollowCamera(16 / 9);
+    cam.setViewport(1280, 720);
+    const forward = new Vector3();
+    const expectFixed = () => {
+      forward.set(0, 0, -1).applyQuaternion(cam.camera.quaternion);
+      expect(Math.asin(-forward.y)).toBeCloseTo(RIG.pitch, 9);
+      expect(Math.atan2(-forward.x, -forward.z)).toBeCloseTo(RIG.yaw, 9);
+      expect(cam.pitch).toBe(RIG.pitch);
+      expect(cam.yaw).toBe(RIG.yaw);
+    };
+    const target = new Vector3();
+    const states = [
+      { velocityX: 0, velocityZ: 0, flight01: 0 },
+      { velocityX: 9, velocityZ: -4, flight01: 0, aimX: 1, aimZ: 0.3 },
+      { velocityX: 0, velocityZ: 0, flight01: 0, combat01: 1 },
+      { velocityX: 12, velocityZ: 12, flight01: 1 },
+      { velocityX: 0, velocityZ: 0, flight01: 0.5, combat01: 1, aimX: -1, aimZ: -1 },
+    ];
+    for (const zoomSteps of [0, 10, -20]) {
+      cam.zoomBy(zoomSteps);
+      for (const hint of states) {
+        cam.shake(1.5, 0.4);
+        for (let i = 0; i < 90; i++) {
+          target.set(i * 0.1, hint.flight01 * 6, -i * 0.05);
+          cam.update(1 / 60, target, hint);
+          expectFixed();
+        }
+      }
+    }
+    cam.setViewport(390, 844);
+    cam.update(1 / 60, target);
+    expectFixed();
+  });
+
+  it('starts at the framed distance', () => {
     const cam = createFollowCamera(16 / 9);
     cam.setViewport(1280, 720);
     settle(cam, 2);
-    const d = cam.camera.position.clone().sub(cam.lookAt);
-    expect(Math.atan2(d.y, Math.hypot(d.x, d.z))).toBeCloseTo(RIG.pitch, 3);
     expect(distanceOf(cam)).toBeCloseTo(framingFor(1280, 720).distance, 2);
+  });
+
+  it('clamps the combined distance scale', () => {
+    const cam = createFollowCamera(16 / 9);
+    cam.setViewport(1280, 720);
+    settle(cam, 1);
+    const base = distanceOf(cam);
+    cam.zoomBy(-100);
+    settle(cam, 8, { combat01: 1 });
+    expect(distanceOf(cam) / base).toBeCloseTo(RIG.distanceMin, 2);
+    cam.zoomBy(100);
+    settle(cam, 8, { flight01: 1 });
+    expect(distanceOf(cam) / base).toBeCloseTo(RIG.distanceMaxFlight, 2);
+    settle(cam, 8);
+    expect(distanceOf(cam) / base).toBeCloseTo(RIG.distanceMax, 2);
   });
 
   it('eases in when engaged and back out after the hold', () => {

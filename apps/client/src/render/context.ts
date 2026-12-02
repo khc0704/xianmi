@@ -13,7 +13,7 @@ export const renderState: {
   renderer: null,
 };
 
-export const towardSun = uniform(new Vector3(-0.5, 0.74, 0.45).normalize());
+export const towardSun = uniform(new Vector3(-0.48, 0.78, -0.4).normalize());
 
 export const windVector = uniform(new Vector2(1.1, 0.35));
 

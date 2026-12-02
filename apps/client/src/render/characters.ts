@@ -323,7 +323,7 @@ export function createCultivator(): CharacterVisual {
     stroke.thunder = false;
     if (s.action === 'cast' || s.action === 'dodge') skillStroke(skill, t, stroke);
     const thunderSkill = s.action === 'cast' && !!s.skillId?.startsWith('thunder');
-    const glowTarget = thunderSkill ? 1.2 + 2.6 * Math.min(1, t / 0.3) : Math.max(stroke.pressure * 1.2, f * 0.7);
+    const glowTarget = thunderSkill ? 1.2 + 2.6 * Math.min(1, t / 0.3) : Math.max(stroke.pressure * 1.2, f * 0.7, drawn * 0.35);
     glow = damp(glow, glowTarget, 16, dt);
 
     if (stroke.pressure > 0.02 && drawn > 0.6) {

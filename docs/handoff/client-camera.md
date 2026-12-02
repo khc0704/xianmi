@@ -21,20 +21,21 @@
 ## 已完成
 
 - `game/camera.ts`：`framingFor(w, h)`（以修士佔螢幕短邊比例算距離，桌機 9.7%、手機 11.8%，直式保底 9 m 寬）、
-  俯角 52°/飛行 57°、飛行拉遠 ×1.45、前瞻（移動 + 瞄準，地面上限 2.2 m）、交戰拉近 ×0.92（維持 1.5 s 後慢慢拉回）、
-  `zoomBy`（0.75–1.4，不存檔）、`setViewport(w, h)`、`zoom`。`shake()` 不變。
+  **固定視角（2.5D）**：俯角恆 52°、yaw 恆 0，飛行/交戰/滾輪只改距離（合併倍率 0.8–1.25，飛行上限 1.35）；
+  飛行拉遠 ×1.35、前瞻（移動 + 瞄準，地面上限 2.2 m，平面位移）、交戰拉近 ×0.92（維持 1.5 s 後慢慢拉回）、
+  `zoomBy`（0.8–1.25，不存檔）、`setViewport(w, h)`、`zoom`、`pitch`。`shake()` 不變。
 - 滾輪：`input/mouse.ts` → `DeviceSample.zoom` → `InputFrame.zoom`（加總）→ `camera.zoomBy`；Ctrl+滾輪不處理。
 - `game/combat-input.ts`：`aimLookAhead(aim, aspect, yaw)`（滑鼠用螢幕方向，不會自我回饋）。
 - `game/game.ts`：交戰判定（10 m 內有活著的敵人）、`setViewport`、前瞻/滾輪提示；開發掛勾加 `project(x, y, z)`、`cameraZoom`。
 - 浮字安全區：`ui/safe-area.ts`（`env(safe-area-inset-*)` 探針 + `clampIntoView`）、`ui/damage-numbers.ts` 夾取（錨點在畫面內才夾）。
-- 測試：`camera.test.ts`（構圖比例、直式寬度、俯角、交戰拉近/拉回、滾輪上下限、飛行拉遠、前瞻上限、震動衰減）、
+- 測試：`camera.test.ts`（構圖比例、直式寬度、各狀態俯角/yaw 不變（含震動）、合併倍率上下限、交戰拉近/拉回、滾輪上下限、飛行拉遠、前瞻上限、震動衰減）、
   `combat-input.test.ts`（`aimLookAhead`）、`input/mouse.test.ts`（`wheelSteps`）、`ui/safe-area.test.ts`。
 - 文件：`docs/tech/camera.md`（新，含實測表）、`docs/tech/client-loop.md`。
 - 截圖：`screenshots/ce-cam-{desktop,landscape,portrait}-{explore,combat,edge-float}.png`、`ce-cam-desktop-wheel-out.png`。
 
 ## 下一步
 
-- 技術美術的 `render/lab` `cam=game`/`cam=flight` 預設（50°/20 m、55°/27 m）與 `ink-rendering.md` 構圖說明要跟著改成 52°/約 16.6 m、57°/×1.45（不是我的檔案，已在報告提出）。
+- 技術美術的 `render/lab` `cam=game`/`cam=flight` 預設（50°/20 m、55°/27 m）與 `ink-rendering.md` 構圖說明要跟著改成固定 52°、地面約 16.6 m、飛行 ×1.35（俯角不變）（不是我的檔案，已在報告提出）。
 - 視需要依監製回饋微調 `RIG.bodyFraction*`、`combatZoom`、`aimAheadGround`。
 
 ## 注意事項

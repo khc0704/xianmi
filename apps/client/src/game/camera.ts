@@ -14,6 +14,7 @@ export interface FollowCamera {
   readonly focus: Vector3;
   readonly lookAt: Vector3;
   readonly yaw: number;
+  readonly pitch: number;
   readonly zoom: number;
   update(dt: number, target: Vector3, hint?: CameraHint): void;
   setAspect(aspect: number): void;
@@ -285,6 +286,7 @@ export function createFollowCamera(aspect: number): FollowCamera {
     focus,
     lookAt,
     yaw,
+    pitch: RIG.pitch,
     get zoom() {
       return zoom;
     },

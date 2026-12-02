@@ -162,7 +162,7 @@ export class FakeServer {
   tick: number;
   readonly world: CombatWorld;
   readonly tickOffset: number;
-  player: { queue: Array<{ seq: number; input: DecodedInput }>; ack: number; lastSeq: number; last: DecodedInput | undefined } | undefined;
+  player: { queue: Array<{ seq: number; input: DecodedInput }>; ack: number; lastSeq: number } | undefined;
   readonly playerId = 'pl_FAKE';
   readonly botId = 'pl_BOT';
   readonly botHistory = new Map<number, MovementState>();
@@ -258,7 +258,7 @@ export class FakeServer {
     const m = r.msg;
     if (m.t === 'hello') {
       if (m.resume !== this.resumeToken || !this.player) {
-        this.player = { queue: [], ack: -1, lastSeq: -1, last: undefined };
+        this.player = { queue: [], ack: -1, lastSeq: -1 };
         if (!getEntity(this.world, this.playerId)) {
           this.spawnTracked(this.playerId, PLAYER_HANDLE, () => spawnPlayer(this.world, { id: this.playerId, x: 0, z: 0 }));
         }
@@ -321,10 +321,7 @@ export class FakeServer {
     const p = this.player;
     if (p && getEntity(this.world, this.playerId)) {
       const item = p.queue.shift();
-      if (item) {
-        p.ack = item.seq;
-        p.last = item.input;
-      }
+      if (item) p.ack = item.seq;
       const d = item?.input;
       inputs.set(this.playerId, {
         move: d ? d.move : { moveX: 0, moveZ: 0, toggleFlight: false },
@@ -336,10 +333,8 @@ export class FakeServer {
     }
     if (this.opts.withBot) inputs.set(this.botId, this.botInput(tick));
     const dx = this.perturbations.get(tick);
-    if (dx !== undefined) {
-      const m = this.playerState()!;
-      spawnPlayer(this.world, { id: this.playerId, x: m.x + dx, z: m.z });
-    }
+    const actor = this.world.actors.get(this.playerId);
+    if (dx !== undefined && actor) actor.movement = { ...actor.movement, x: actor.movement.x + dx };
     const events = stepCombat(this.world, inputs);
     const handleOf = (id: EntityId) => this.handleOf(id);
     for (const e of events) this.pendingEvents.push(toNetEvent(e, handleOf, this.tickOffset));

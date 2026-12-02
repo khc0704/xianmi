@@ -53,7 +53,7 @@ function tuftGeometry(blades: number, seed: number): BufferGeometry {
     const ang = (b / blades) * Math.PI * 2 + r() * 0.8;
     const ox = Math.cos(ang);
     const oz = Math.sin(ang);
-    const h = 0.32 + r() * 0.3;
+    const h = 0.26 + r() * 0.24;
     const lean = 0.15 + r() * 0.3;
     const w = 0.028 + r() * 0.014;
     const off = r() * 0.08;
