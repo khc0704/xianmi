@@ -151,7 +151,8 @@ function silence(v: Voice, at: number): void {
   v.end = Math.min(v.end, stopAt);
 }
 
-export function createVoicePool(ac: BaseAudioContext, bus: Bus, rng: Rng): VoicePool {
+/** `managed: false` admits every request unmerged (comparison renders only). */
+export function createVoicePool(ac: BaseAudioContext, bus: Bus, rng: Rng, managed = true): VoicePool {
   const voices: Voice[] = [];
   const lastStart = new Map<string, number>();
   const carry = new Map<string, number>();
@@ -228,8 +229,8 @@ export function createVoicePool(ac: BaseAudioContext, bus: Bus, rng: Rng): Voice
     stats,
     play(requests, now) {
       prune(now);
-      for (const r of merge(requests, now)) {
-        if (!admit(r, now)) {
+      for (const r of managed ? merge(requests, now) : requests) {
+        if (managed && !admit(r, now)) {
           stats.dropped++;
           continue;
         }

@@ -279,7 +279,9 @@ export function runeTexture(): DataTexture {
       const o = (j * size + i) * 4;
       data[o] = Math.round(cover(d) * 255);
       data[o + 1] = Math.round(cover(d - 0.085) * 255);
-      data[o + 2] = Math.round(Math.exp(-Math.max(0, d) * 5.5) * 255);
+      const r = Math.hypot(x, y);
+      const fade = Math.min(1, Math.max(0, (1 - r) / 0.18));
+      data[o + 2] = Math.round(Math.exp(-Math.max(0, d) * 5.5) * fade * 255);
       data[o + 3] = 255;
     }
   }

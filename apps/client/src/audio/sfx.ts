@@ -2,6 +2,7 @@ import type { CombatEvent, EntityId } from '@xianmi/shared';
 import { createAmbience, type Ambience } from './ambience';
 import { createSfxEngine, type SfxEngine } from './engine';
 import { createMixer, type Mixer } from './mixer';
+import type { VoiceStats } from './voices';
 
 export interface SfxContext {
   /** Player ground position; `yaw` is the fixed camera yaw (default 0: screen right = +X). */
@@ -19,6 +20,13 @@ export interface Sfx {
   /** Quiet wind bed with occasional guqin plucks; starts once audio is unlocked. */
   startAmbience?(): void;
   stopAmbience?(): void;
+  debug?(): SfxDebug | undefined;
+}
+
+export interface SfxDebug {
+  state: AudioContextState;
+  voices: number;
+  stats: Readonly<VoiceStats>;
 }
 
 const LOOKAHEAD = 0.008;
@@ -122,6 +130,11 @@ export function createSfx(): Sfx {
       if (live && ambience) ambience.stop(live.ac.currentTime);
       ambience = undefined;
       clearInterval(ambienceTimer);
+    },
+    debug() {
+      if (!live) return undefined;
+      const { ac, engine } = live;
+      return { state: ac.state, voices: engine.pool.active(ac.currentTime), stats: engine.pool.stats };
     },
   };
 }

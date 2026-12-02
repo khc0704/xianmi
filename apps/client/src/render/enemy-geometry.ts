@@ -110,3 +110,26 @@ export function rock(
   geo.computeVertexNormals();
   return geo;
 }
+
+/** Average normals of coincident vertices (lathe / sphere seams) so smooth bodies show no crease. */
+export function weldNormals(geo: BufferGeometry): BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const nrm = geo.getAttribute('normal');
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+    const g = groups.get(key);
+    if (g) g.push(i);
+    else groups.set(key, [i]);
+  }
+  const n = new Vector3();
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    n.set(0, 0, 0);
+    for (const i of ids) n.add(new Vector3(nrm.getX(i), nrm.getY(i), nrm.getZ(i)));
+    n.normalize();
+    for (const i of ids) nrm.setXYZ(i, n.x, n.y, n.z);
+  }
+  nrm.needsUpdate = true;
+  return geo;
+}

@@ -54,8 +54,13 @@ const pitched =
   (s: Synth): number =>
     build({ ...s, rate: s.rate * factor });
 
-export function createSfxEngine(ac: BaseAudioContext, bus: Bus, rng: Rng = Math.random): SfxEngine {
-  const pool = createVoicePool(ac, bus, rng);
+export function createSfxEngine(
+  ac: BaseAudioContext,
+  bus: Bus,
+  rng: Rng = Math.random,
+  managed = true,
+): SfxEngine {
+  const pool = createVoicePool(ac, bus, rng, managed);
 
   return {
     pool,
