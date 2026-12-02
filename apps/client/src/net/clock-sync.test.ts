@@ -25,18 +25,13 @@ describe('ClockSync', () => {
     c.addSample(0, 1050, 100);
     expect(c.offsetMs(100)).toBe(1000);
 
-    c.addSample(200, 1300 - 10, 300);
-    expect(c.offsetMs(300)).toBe(1000);
-    c.reset();
-    c.addSample(0, 1050, 100);
-    for (let i = 0; i < 16; i++) c.addSample(1000 + i, 1000 + i + 990 + 1, 1002 + i);
-    const before = c.offsetMs(2000);
-    const after = c.offsetMs(3000);
-    expect(after - before).toBeLessThanOrEqual(10 + 1e-9);
-    expect(after).toBeLessThan(before);
+    c.addSample(108, 1099, 110);
+    expect(c.offsetMs(110)).toBeCloseTo(999.9, 9);
+    expect(c.offsetMs(610)).toBeCloseTo(994.9, 9);
+    expect(c.offsetMs(2000)).toBe(990);
 
-    c.addSample(5000, 5000 + 50 + 5000, 5100);
-    expect(c.offsetMs(5100)).toBeCloseTo(5000, 6);
+    c.addSample(3000, 3000 + 1 + 5000, 3002);
+    expect(c.offsetMs(3002)).toBe(5000);
   });
 
   it('server time never runs backwards while slewing', () => {
