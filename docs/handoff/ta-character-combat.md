@@ -15,7 +15,7 @@
 - `render/character-trail.ts`（新，已通過型別檢查，**尚未接上**）：世界座標的劍光緞帶，物件池環形緩衝、單一 draw call、依 `renderState.tier` 決定容量與弧線細分；`stroke(base, tip, pivot, pressure, thunder)` 每幀呼叫、`lift()` 結束一筆、`update(dt)`。快速揮劍時以胸口為圓心做弧線內插。材質目前是**水墨風**（濃墨＋飛白＋藤黃電邊），新美術方向下需改成發光／半透明風格。網格需掛在 root 下並每幀設 `mesh.matrix = root.matrix 的反矩陣`（world space）。
 - 原計畫（未做）：`characters.ts` 加 `wristRoll > wristPitch > handSocket` 階層掛在右袖手部（0, −0.6, 0.02），劍的位置 = 背後／手中／腳下三者混合（拔劍 0.12 s、8 s 無戰鬥收劍）；`hitFlash` 與死亡淡出經材質 `fadeToPaper` uniform；調光台加姿勢對照表（每個動作 × windup 末／strike 末／follow／settle）。
 
-> 接手者先讀本檔，再讀 `docs/tech/ink-rendering.md`（§7 場景、§8 角色）。前一個任務的交接：`docs/handoff/ta-ink-rendering.md`。
+> 接手者先讀本檔，再讀 `docs/tech/rendering.md`（§7 場景、§8 角色）。前一個任務的交接：`docs/handoff/ta-world.md`。
 
 ## 目標（依序）
 
@@ -27,7 +27,7 @@
 ## 擁有的檔案
 
 `packages/shared/src/zones/**`、`apps/client/src/render/layout.ts`、`render/characters.ts`、新增的 `render/character-*.ts`；以及前一任務的 render 輔助檔（`materials.ts`、`palette.ts`、`tsl-utils.ts` 等，匯出保持穩定）、`render/debug/lookdev.*`。
-文件：`docs/tech/ink-rendering.md`（角色章節）、本交接檔。
+文件：`docs/tech/rendering.md`（角色章節）、本交接檔。
 
 **不可編輯**：`packages/shared/src/index.ts`（總監）、`render/enemies.ts`、`render/vfx.ts`、`render/combat-anim.ts`（契約）、`game/**`、`packages/shared/src/combat/**`（戰鬥 #1）。
 
