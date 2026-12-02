@@ -40,7 +40,7 @@ type Vec2Node = Node<'vec2'>;
 export const GRASS_TIERS: Record<QualityTier, { side: number; patch: number; flowers: number }> = {
   low: { side: 70, patch: 30, flowers: 0 },
   medium: { side: 120, patch: 44, flowers: 26 },
-  high: { side: 170, patch: 56, flowers: 34 },
+  high: { side: 150, patch: 52, flowers: 34 },
 };
 
 function tuftGeometry(blades: number, seed: number): BufferGeometry {
