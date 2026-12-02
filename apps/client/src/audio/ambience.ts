@@ -16,7 +16,9 @@ export const AMBIENCE = {
 } as const;
 
 /** 正調 pentatonic (C D F G A), two octaves from C3. */
-export const GUQIN_SCALE = [130.81, 146.83, 174.61, 196.0, 220.0, 261.63, 293.66, 349.23, 392.0, 440.0];
+export const GUQIN_SCALE = [
+  130.81, 146.83, 174.61, 196.0, 220.0, 261.63, 293.66, 349.23, 392.0, 440.0,
+];
 
 export interface Ambience {
   scheduleUntil(t: number): void;
@@ -96,7 +98,10 @@ export function createAmbience(
     return f;
   };
 
-  for (const [pan, center, rate] of [[-0.6, 420, 0.06], [0.6, 520, 0.083]] as const) {
+  for (const [pan, center, rate] of [
+    [-0.6, 420, 0.06],
+    [0.6, 520, 0.083],
+  ] as const) {
     const w = loopNoise(brownNoise(ac), bandpass(center, 0.7), AMBIENCE.wind, pan);
     lfo(rate, center * 0.5, w.filter.frequency);
     lfo(rate * 1.4, AMBIENCE.wind * 0.45, w.gain);
@@ -124,7 +129,10 @@ export function createAmbience(
   let degree = 2 + Math.floor(rng() * 4);
 
   const pluck = (t: number) => {
-    degree = Math.max(0, Math.min(GUQIN_SCALE.length - 1, degree + Math.round((rng() * 2 - 1) * 2)));
+    degree = Math.max(
+      0,
+      Math.min(GUQIN_SCALE.length - 1, degree + Math.round((rng() * 2 - 1) * 2)),
+    );
     const harmonic = rng() < AMBIENCE.harmonicChance;
     const base = harmonic ? 2 : 1;
     const src = ac.createBufferSource();

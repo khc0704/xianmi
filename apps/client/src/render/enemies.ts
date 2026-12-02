@@ -1,23 +1,23 @@
-// Enemy visuals. Owner: technical artist. CONTRACT: `createEnemyVisual` (consumed by game/).
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three/webgpu';
+// Enemy visuals. Owner: technical artist #2 (enemies). CONTRACT: `createEnemyVisual` (consumed by game/).
+// Concepts, tuning knobs and costs: docs/tech/enemies.md.
 import type { EnemyKind } from '@xianmi/shared';
 import type { CharacterVisual } from './characters';
+import { createInkling, disposeInklingAssets } from './enemy-inkling';
 
-/** STUB — dark boxes sized per kind. `update` receives a CombatAnimState (see combat-anim.ts). */
+/**
+ * Enemy visual for `kind`: feet at the origin, facing +Z. `update` expects a CombatAnimState
+ * (combat-anim.ts); a plain CharacterAnimState also works (idle / move only).
+ * Geometry and materials are shared per kind; `dispose` frees only per-instance data.
+ */
 export function createEnemyVisual(kind: EnemyKind): CharacterVisual {
-  const root = new Group();
-  const big = kind === 'stoneGolem';
-  const geo = new BoxGeometry(big ? 2.2 : 0.8, big ? 3 : 0.9, big ? 1.6 : 0.8);
-  const mat = new MeshStandardMaterial({ color: big ? '#6b645a' : '#1a1714' });
-  const body = new Mesh(geo, mat);
-  body.position.y = big ? 1.5 : 0.45;
-  root.add(body);
-  return {
-    root,
-    update: () => {},
-    dispose: () => {
-      geo.dispose();
-      mat.dispose();
-    },
-  };
+  switch (kind) {
+    case 'inkling':
+    default:
+      return createInkling();
+  }
+}
+
+/** Free the shared per-kind assets. Only call once every enemy visual has been disposed. */
+export function disposeEnemyAssets(): void {
+  disposeInklingAssets();
 }

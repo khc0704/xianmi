@@ -1,4 +1,6 @@
 import type { MovementInput, MovementState } from '../movement';
+import type { StateHistory } from './history';
+import type { PvpMode } from './hostility';
 import type { Rng } from './rng';
 import type { SkillDef } from './skills';
 import type { EntityStats } from './stats';
@@ -21,12 +23,14 @@ export interface TickContext {
   readonly actors: ReadonlyMap<EntityId, Actor>;
   readonly rng: Rng;
   readonly walkable: Walkable | undefined;
+  readonly pvp: PvpMode | undefined;
 }
 
 export interface Intent extends MovementInput {
   aimX: number;
   aimZ: number;
   press: CombatButton | undefined;
+  viewTick: number | undefined;
 }
 
 export interface Telegraph {
@@ -40,9 +44,11 @@ export interface Actor {
   readonly spawnSerial: number;
   readonly team: Team;
   readonly kind: EntityKind;
+  readonly faction: string | undefined;
   readonly stats: EntityStats;
   readonly view: CombatEntityView;
   readonly intent: Intent;
+  readonly history: StateHistory;
 
   movement: MovementState;
   hp: number;
@@ -67,6 +73,8 @@ export interface Actor {
   thunderMarksExpireTick: number;
   poise: number;
   lastPoiseDamageTick: number;
+  stunRepeats: number;
+  stunRepeatsExpireTick: number;
 
   slotReadyTick: Record<CombatButton, number>;
   bufferedPress: CombatButton | undefined;
@@ -102,5 +110,6 @@ export function clearIntent(it: Intent): Intent {
   it.aimX = 0;
   it.aimZ = 0;
   it.press = undefined;
+  it.viewTick = undefined;
   return it;
 }

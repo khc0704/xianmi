@@ -56,7 +56,6 @@ describe('selectNearest', () => {
       selectNearest(items, dist, k);
       const firstK = items.slice(0, k).map((x) => x.d).sort((a, b) => a - b);
       expect(firstK).toEqual(sorted.slice(0, k));
-      // items and distances stay paired
       items.forEach((x, i) => expect(dist[i]).toBe(x.d));
     }
   });

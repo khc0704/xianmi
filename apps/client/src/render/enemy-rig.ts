@@ -13,6 +13,12 @@ export interface BoneDef {
 
 const STRIDE = 9;
 
+function add(buf: Float32Array, o: number, x: number, y: number, z: number): void {
+  buf[o] = buf[o]! + x;
+  buf[o + 1] = buf[o + 1]! + y;
+  buf[o + 2] = buf[o + 2]! + z;
+}
+
 export const damp = (current: number, target: number, rate: number, dt: number): number =>
   current + (target - current) * (1 - Math.exp(-rate * dt));
 export const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -66,17 +72,11 @@ export class Rig {
   }
 
   rot(b: number, x: number, y = 0, z = 0): void {
-    const o = b * STRIDE;
-    this.target[o] += x;
-    this.target[o + 1] += y;
-    this.target[o + 2] += z;
+    add(this.target, b * STRIDE, x, y, z);
   }
 
   move(b: number, x: number, y = 0, z = 0): void {
-    const o = b * STRIDE + 3;
-    this.target[o] += x;
-    this.target[o + 1] += y;
-    this.target[o + 2] += z;
+    add(this.target, b * STRIDE + 3, x, y, z);
   }
 
   scale(b: number, x: number, y = x, z = x): void {
@@ -87,17 +87,11 @@ export class Rig {
   }
 
   shakeRot(b: number, x: number, y = 0, z = 0): void {
-    const o = b * STRIDE;
-    this.extra[o] += x;
-    this.extra[o + 1] += y;
-    this.extra[o + 2] += z;
+    add(this.extra, b * STRIDE, x, y, z);
   }
 
   shakeMove(b: number, x: number, y = 0, z = 0): void {
-    const o = b * STRIDE + 3;
-    this.extra[o] += x;
-    this.extra[o + 1] += y;
-    this.extra[o + 2] += z;
+    add(this.extra, b * STRIDE + 3, x, y, z);
   }
 
   /** Damp the smoothed layer toward the target (`rate` 1/s; Infinity snaps) and pose the bones. */

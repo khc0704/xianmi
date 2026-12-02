@@ -27,6 +27,13 @@ export interface Synth {
 /** A constant, or `[offset seconds, value]` breakpoints joined by exponential ramps. */
 export type Curve = number | readonly (readonly [number, number])[];
 
+/** `pts(t0, v0, t1, v1, …)` → breakpoint list. */
+export function pts(...tv: number[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < tv.length; i += 2) out.push([tv[i]!, tv[i + 1]!]);
+  return out;
+}
+
 export interface Envelope {
   at?: number;
   attack?: number;
@@ -124,7 +131,8 @@ function driveCurve(drive: number): Float32Array<ArrayBuffer> {
   if (!c) {
     c = new Float32Array(1024);
     const norm = Math.tanh(drive);
-    for (let i = 0; i < c.length; i++) c[i] = Math.tanh(((i / (c.length - 1)) * 2 - 1) * drive) / norm;
+    for (let i = 0; i < c.length; i++)
+      c[i] = Math.tanh(((i / (c.length - 1)) * 2 - 1) * drive) / norm;
     curveCache.set(drive, c);
   }
   return c;

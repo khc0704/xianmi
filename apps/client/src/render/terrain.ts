@@ -37,16 +37,8 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
-import {
-  GROUND_EXTENT,
-  LAKE,
-  STREAM,
-  STREAM_DIR,
-  STREAM_ORIGIN,
-  rimDistance,
-  rimRadius,
-  waterDistance,
-} from './layout';
+import { LAKE, STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance, rimRadius, waterDistance } from '@xianmi/shared';
+import { GROUND_EXTENT } from './layout';
 import {
   applyOutlineMRT,
   colorUniform,

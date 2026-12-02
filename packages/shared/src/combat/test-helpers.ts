@@ -15,6 +15,7 @@ export function input(
     aim?: readonly [number, number];
     press?: CombatButton;
     toggleFlight?: boolean;
+    viewTick?: number;
   } = {},
 ): CombatInput {
   return {
@@ -26,6 +27,7 @@ export function input(
     aimX: opts.aim?.[0] ?? 0,
     aimZ: opts.aim?.[1] ?? 0,
     pressed: opts.press ? { [opts.press]: true } : {},
+    ...(opts.viewTick !== undefined ? { viewTick: opts.viewTick } : {}),
   };
 }
 

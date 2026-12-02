@@ -110,6 +110,7 @@ export class InstancePool {
       }
     }
     this.cursor = (slot + 1) % this.capacity;
+    if (this.deathAt[slot]! <= now) this.live++;
     const death = now + life;
     this.deathAt[slot] = death;
     if (death > this.lastDeath) this.lastDeath = death;
@@ -142,12 +143,18 @@ export class InstancePool {
     return 1 - this.live / this.capacity;
   }
 
-  frame(now: number): void {
+  /** Recount live slots and hide the mesh once everything has expired. */
+  refresh(now: number): void {
     let live = 0;
     for (let i = 0; i < this.capacity; i++) if (this.deathAt[i]! > now) live++;
     this.live = live;
     if (this.mesh) this.mesh.visible = now < this.lastDeath;
+  }
+
+  /** Upload the slots written since the last flush. */
+  flush(now: number): void {
     if (this.dirtyHi < this.dirtyLo) return;
+    if (this.mesh) this.mesh.visible = now < this.lastDeath;
     this.range.start = this.dirtyLo * this.stride;
     this.range.count = (this.dirtyHi - this.dirtyLo + 1) * this.stride;
     this.buffer.updateRanges.length = 0;

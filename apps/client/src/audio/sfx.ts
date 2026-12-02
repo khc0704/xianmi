@@ -134,7 +134,11 @@ export function createSfx(): Sfx {
     debug() {
       if (!live) return undefined;
       const { ac, engine } = live;
-      return { state: ac.state, voices: engine.pool.active(ac.currentTime), stats: engine.pool.stats };
+      return {
+        state: ac.state,
+        voices: engine.pool.active(ac.currentTime),
+        stats: engine.pool.stats,
+      };
     },
   };
 }

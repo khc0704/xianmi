@@ -25,16 +25,26 @@
 - 效能：1 玩家 + 150 怪物，平均約 0.3 ms/tick。
 - `pnpm test`（全專案）通過；`pnpm --filter @xianmi/shared typecheck` 通過。
 
-## 進行中
+## 進行中：M3 PvP 地基（總監 2026-12-02 指派）
 
-- 無。等總監審查。
+範圍只在 `packages/shared/src/combat/`；`apps/server`、protocol 屬後端 #1，不要碰。
 
-## 下一步（建議）
+1. 延遲補償：world 內每個實體有環狀歷史（位置、高度、無敵；上限 `COMBAT.maxRewindTicks` ≈ 12 tick）。
+   `CombatInput.viewTick?` = 攻擊者客戶端畫面上其他實體所在的 tick；判定時目標狀態回溯到
+   clamp 後的 viewTick（`[tick - maxRewindTicks, tick]`），攻擊者用當下狀態。沒給 viewTick 時要逐位元
+   不變（用「改動前錄下的 golden hash」測試證明）。
+2. PvP：`CombatWorldOptions.pvp?: { mode: 'duel' | 'teams' }`；`spawnPlayer` 的 `faction?`，view 上的
+   `faction?`；敵我判定；`COMBAT` 加 PvP 傷害倍率與麻痺遞減（10 s 內每次減半，第三次後免疫）。
+3. 測試：延遲補償命中已離開的目標、超過上限被 clamp、無敵幀以回溯 tick 判定、敵我矩陣、麻痺遞減、
+   PvP 可重現性、無 viewTick 逐位元不變。
+4. 清理 `types.ts` 的說明註解，移到技術說明的「介面合約」一節。
+
+狀態：開始實作。
+
+## 下一步（M1 之後的建議）
 
 1. 依試玩回饋調數值（`skills.ts`、`stats.ts`），並同步更新技術說明的表格。
-2. M2：伺服器端每房間跑一個 world；客戶端預測與伺服器的 RNG 會分歧（暴擊/浮動只以伺服器為準）。
-3. 怪物上千時，AI 分離與命中檢測改用空間格網。
-4. PvP：目前只打不同 `team`；需要 PvP 時改成依陣營/房間規則判斷敵我。
+2. 怪物上千時，AI 分離與命中檢測改用空間格網。
 
 ## 注意事項
 

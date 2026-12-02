@@ -11,3 +11,4 @@ export {
   type PlacedShape,
   type ShapeDef,
 } from './geometry';
+export type { PvpMode } from './hostility';

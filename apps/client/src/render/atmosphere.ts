@@ -41,7 +41,7 @@ import { focusPoint, paperUniform, windVector } from './context';
 import { applyOutlineMRT, applyTransparentMRT, colorUniform, inkRamp, quantizeInk } from './materials';
 import { PIGMENT_HEX, paperColor } from './palette';
 import { noiseTexture } from './textures';
-import { rimRadius } from './layout';
+import { rimRadius } from '@xianmi/shared';
 import { rng } from './random';
 import { hash11 } from './tsl-utils';
 

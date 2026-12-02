@@ -1,6 +1,6 @@
 # 仙覓 Xianmi
 
-唯美水墨風格的 2.5D 仙俠 MMORPG + PvP 網頁遊戲（桌機 + 手機瀏覽器）。
+寫實光影、明亮仙氣的 2.5D 東方修仙 MMORPG + PvP 網頁遊戲（桌機 + 手機瀏覽器）。
 
 - 遊戲願景：[docs/vision.md](docs/vision.md)
 - 技術架構：[docs/architecture.md](docs/architecture.md)

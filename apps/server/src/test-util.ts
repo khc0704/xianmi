@@ -1,9 +1,7 @@
-// Shared helpers for the server tests (not shipped behavior).
 import { jsonCodec, type S2CMessage } from '@xianmi/shared/protocol';
 import { DEFAULT_CONFIG, type ServerConfig } from './config';
 import type { ClientSink, ZoneRoomOptions } from './zone-room';
 
-/** Small deterministic PRNG (mulberry32). */
 export function seededRandom(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -15,7 +13,6 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-/** A sink that records everything a room sends (and the encoded frames, to compare streams). */
 export class RecordingSink implements ClientSink {
   readonly messages: S2CMessage[] = [];
   readonly frames: string[] = [];

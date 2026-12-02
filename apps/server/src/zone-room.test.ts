@@ -19,7 +19,6 @@ function input(seq: number, i: MovementInput): InputMsg {
   return encodeMovementInput(seq, i);
 }
 
-/** Join a player at an exact position with a fresh recording sink. */
 function joinAt(room: ZoneRoom, id: string, x: number, z: number) {
   const sink = new RecordingSink();
   const p = room.join(id, id, sink, createMovementState(x, z))!;
@@ -28,7 +27,6 @@ function joinAt(room: ZoneRoom, id: string, x: number, z: number) {
 }
 
 describe('ZoneRoom determinism', () => {
-  /** Run a scripted session with pseudo-random inputs, joins, gaps (starvation) and a leave. */
   function runScript(seed: number) {
     const room = new ZoneRoom(roomOptions({ random: seededRandom(seed), spawn: { x: 0, z: 0, radius: 30 } }));
     const rnd = seededRandom(seed + 1000);
@@ -45,8 +43,8 @@ describe('ZoneRoom determinism', () => {
       players.forEach((p, i) => {
         if (p.removed) return;
         const r = rnd();
-        if (r < 0.1) return; // late packet: starve this tick
-        const n = r > 0.95 ? 2 : 1; // occasional burst
+        if (r < 0.1) return;
+        const n = r > 0.95 ? 2 : 1;
         for (let k = 0; k < n; k++) {
           const msg = input(seqs[i]!++, {
             moveX: rnd() * 2 - 1,
@@ -148,7 +146,6 @@ describe('anti-cheat: the client cannot move faster than the simulation allows',
     const x0 = p.state.x;
     for (let t = 0; t < 60; t++) room.step();
     expect(p.state.vx).toBe(0);
-    // Coasting: at most a handful of decaying ticks plus deceleration.
     expect(p.state.x - x0).toBeLessThan(MOVEMENT.groundSpeed * 6 * MOVEMENT_DT);
   });
 
@@ -174,7 +171,7 @@ describe('snapshots', () => {
       room.step();
       const snap = sink.lastSnap();
       if (snap?.tick === room.tick) {
-        expect(snap.ack).toBe(seq); // seq k is applied on tick k + 1
+        expect(snap.ack).toBe(seq);
         expect(snap.you).toBe(p.state);
         checked++;
       }
@@ -184,8 +181,8 @@ describe('snapshots', () => {
 
   it('each player gets snapshots at snapshotRate, staggered across ticks', () => {
     const room = new ZoneRoom(roomOptions({ ticksPerSnapshot: 2 }));
-    const a = joinAt(room, 'pl_a', 0, 0); // handle 1 -> odd ticks
-    const b = joinAt(room, 'pl_b', 1, 0); // handle 2 -> even ticks
+    const a = joinAt(room, 'pl_a', 0, 0);
+    const b = joinAt(room, 'pl_b', 1, 0);
     for (let t = 0; t < 30; t++) room.step();
     expect(a.sink.of('snap').length).toBe(15);
     expect(b.sink.of('snap').length).toBe(15);
@@ -201,7 +198,6 @@ describe('snapshots', () => {
     a.sink.clear();
     for (let t = 0; t < 20; t++) room.step();
     expect(a.sink.of('snap').every((s) => s.ents.length === 0)).toBe(true);
-    // b starts moving: a hears about it in the next snapshot.
     room.queueInput(b.p, input(0, RIGHT));
     room.step();
     room.step();
@@ -241,7 +237,6 @@ describe('AOI', () => {
     steps(room, 2);
     expect(a.sink.of('enter')).toEqual([]);
 
-    // b walks toward a until it enters a's view.
     let seq = 0;
     let enteredAt = Number.NaN;
     steps(room, 300, () => {
@@ -253,10 +248,8 @@ describe('AOI', () => {
     const enter = a.sink.of('enter')[0]!.ents[0]!;
     expect(enter).toMatchObject({ id: 'pl_b', kind: 'player', name: 'pl_b' });
     expect(enter.view.h).toBe(b.p.handle);
-    // And a symmetric enter for b.
     expect(b.sink.of('enter')[0]!.ents[0]!.id).toBe('pl_a');
 
-    // b walks away: still visible between 60 and 70 m, gone beyond 70 m.
     let leftAt = Number.NaN;
     let seenAt65 = false;
     steps(room, 600, () => {

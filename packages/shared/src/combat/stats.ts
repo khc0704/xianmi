@@ -30,6 +30,10 @@ export const COMBAT = {
   maxRootMotionSpeed: 40,
   moveSpeedThreshold: 0.25,
   walkableEdgeMargin: 0.5,
+  maxRewindTicks: 12,
+  pvpDamageScale: 0.5,
+  pvpStunDiminishWindowTicks: 300,
+  pvpStunImmuneAfterRepeats: 3,
 } as const;
 
 export const WEIGHT_RANK: Readonly<Record<HitWeight, number>> = {

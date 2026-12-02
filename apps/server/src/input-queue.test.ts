@@ -40,7 +40,7 @@ describe('InputQueue', () => {
   it('a dropped flight toggle is folded into the next input (two toggles cancel)', () => {
     const q = queue(1);
     q.push(0, TOGGLE);
-    q.push(1, RIGHT); // overflow: drops seq 0, carries its toggle
+    q.push(1, RIGHT);
     expect(q.next()).toEqual({ ...RIGHT, toggleFlight: true });
 
     const q2 = queue(1);
@@ -65,7 +65,6 @@ describe('InputQueue', () => {
     const q = new InputQueue({ max: 8, starveDecay: 0.5, starveMaxRepeat: 3, driftWindowTicks: 60 });
     let seq = 0;
     let maxLen = 0;
-    // The client clock runs 1% fast: 101 inputs per 100 ticks, plus bursty delivery (jitter).
     for (let t = 0; t < 30 * 120; t++) {
       if (t % 3 === 0) for (let i = 0; i < 3; i++) q.push(seq++, RIGHT);
       if (t % 100 === 0) q.push(seq++, RIGHT);

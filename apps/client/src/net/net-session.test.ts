@@ -35,7 +35,6 @@ function scripted(k: number): MovementInput {
 
 const IDLE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
 
-/** Run the client's own 30 Hz loop (phase-shifted from the server's) for `ms` of client time. */
 function drive(env: Env, ms: number, input: (k: number) => MovementInput, onTick?: (k: number) => void): void {
   const end = env.timers.now() + ms;
   for (;;) {

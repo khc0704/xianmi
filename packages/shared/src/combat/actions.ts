@@ -1,6 +1,7 @@
 import { MOVEMENT, stepMovement, type MovementInput, type MovementState } from '../movement';
 import { CC_PRIORITY, isFree, type Actor, type Intent, type TickContext } from './actor';
 import { placeShape, toGroundShape } from './geometry';
+import { isHostile, type PvpMode } from './hostility';
 import { SKILLS, type SkillDef } from './skills';
 import { COMBAT } from './stats';
 import type { ActionState, CombatButton, EntityId } from './types';
@@ -117,7 +118,7 @@ function startSkill(
   ctx: TickContext,
 ): void {
   const { now, events } = ctx;
-  const [dirX, dirZ] = castDirection(a, skill, it, ctx.actors.values());
+  const [dirX, dirZ] = castDirection(a, skill, it, ctx);
   a.skill = skill;
   setAction(a, skill.actionState, now);
   a.castDirX = dirX;
@@ -152,12 +153,7 @@ function startSkill(
   }
 }
 
-function castDirection(
-  a: Actor,
-  skill: SkillDef,
-  it: Intent,
-  opponents: Iterable<Actor>,
-): [number, number] {
+function castDirection(a: Actor, skill: SkillDef, it: Intent, ctx: TickContext): [number, number] {
   let dx = 0;
   let dz = 0;
   if (skill.aimSource === 'movement') {
@@ -170,7 +166,7 @@ function castDirection(
   } else if (a.bufferedAimX !== 0 || a.bufferedAimZ !== 0) {
     [dx, dz] = [a.bufferedAimX, a.bufferedAimZ];
   } else {
-    const target = autoAimTarget(a, opponents);
+    const target = autoAimTarget(a, ctx.actors.values(), ctx.pvp);
     if (target) [dx, dz] = [target.movement.x - a.movement.x, target.movement.z - a.movement.z];
   }
   const len = Math.sqrt(dx * dx + dz * dz);
@@ -178,13 +174,17 @@ function castDirection(
   return [Math.sin(a.movement.facing), Math.cos(a.movement.facing)];
 }
 
-export function autoAimTarget(a: Actor, opponents: Iterable<Actor>): Actor | undefined {
+export function autoAimTarget(
+  a: Actor,
+  candidates: Iterable<Actor>,
+  pvp: PvpMode | undefined,
+): Actor | undefined {
   const fx = Math.sin(a.movement.facing);
   const fz = Math.cos(a.movement.facing);
   let best: Actor | undefined;
   let bestD2 = COMBAT.autoAimRange * COMBAT.autoAimRange;
-  for (const t of opponents) {
-    if (t.team === a.team || t.action === 'dead') continue;
+  for (const t of candidates) {
+    if (t.action === 'dead' || !isHostile(pvp, a, t)) continue;
     const dx = t.movement.x - a.movement.x;
     const dz = t.movement.z - a.movement.z;
     const d2 = dx * dx + dz * dz;

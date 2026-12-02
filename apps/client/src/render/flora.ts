@@ -17,7 +17,7 @@ import { attribute, positionLocal, sin, time, vec3 } from 'three/tsl';
 import { windVector } from './context';
 import { createInkMaterial } from './materials';
 import { mergeGeometries, paintBy, tube } from './geometry';
-import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DIR, STREAM_ORIGIN } from './layout';
+import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DIR, STREAM_ORIGIN } from '@xianmi/shared';
 import { fbm2, rng, valueNoise3 } from './random';
 import type { Footprint } from './terrain';
 

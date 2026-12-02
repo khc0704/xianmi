@@ -1,11 +1,4 @@
-// Usage: node scripts/touch-check.mjs [baseUrl] [--shots=dir]
-// Drives the on-screen touch controls in headless Chromium (phone emulation) and asserts the
-// player moves / takes off. Needs a dev server (the `window.__xianmi` hook is dev-only).
-//   1. Real multi-touch through CDP Input.dispatchTouchEvent (Chromium turns these into
-//      PointerEvents with pointerType 'touch'): joystick drag + flight-button tap with a second
-//      finger while the first keeps steering.
-//   2. Synthetic PointerEvents (pointerType 'touch') dispatched on the joystick zone.
-//   3. Portrait: rotate hint shown, does not block the joystick.
+// Usage: node scripts/touch-check.mjs [baseUrl] [--shots=dir]   (needs a dev server: window.__xianmi is dev-only)
 import { createRequire } from 'node:module';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
@@ -13,7 +6,7 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2);
 const base = args.find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 const shots = (args.find((a) => a.startsWith('--shots=')) ?? '--shots=screenshots').slice(8);
-const url = `${base.replace(/\/$/, '')}/?backend=webgl2`;
+const url = `${base.replace(/\/$/, '')}/?backend=webgl2&arena=0`;
 
 let failures = 0;
 const check = (ok, msg) => {
@@ -31,7 +24,6 @@ async function open(viewport) {
   await page.waitForFunction(() => window.__xianmi && window.__xianmi.frames > 5, null, {
     timeout: 30000,
   });
-  // Record the pointer types the controls actually receive.
   await page.evaluate(() => {
     window.__pointerTypes = [];
     document.addEventListener(
@@ -45,8 +37,7 @@ async function open(viewport) {
 }
 
 const state = (page) => page.evaluate(() => window.__xianmi.state);
-// Points are [x, y] (id = index) or [x, y, id]. Note CDP semantics: touchStart/touchMove carry
-// every active point; touchEnd lists the points being lifted (empty list = lift all).
+// CDP: touchStart/touchMove carry every active point; touchEnd lists the lifted ones (empty = all).
 const touch = (cdp, type, points) =>
   cdp.send('Input.dispatchTouchEvent', {
     type,
@@ -60,7 +51,7 @@ const touch = (cdp, type, points) =>
     })),
   });
 
-// --- 1. Landscape phone, real multi-touch --------------------------------------------------
+// --- 1. Landscape phone, real multi-touch ---
 {
   const { context, page, cdp } = await open({ width: 844, height: 390 });
   check(await page.locator('.xm-touch').isVisible(), 'touch overlay shown (quality.isTouch)');
@@ -68,7 +59,6 @@ const touch = (cdp, type, points) =>
   const btn = await page.locator('.xm-flight').boundingBox();
   const s0 = await state(page);
 
-  // Thumb lands on the left half and drags up-right (screen up = world -Z, right = +X).
   const sx = 170;
   const sy = 250;
   await touch(cdp, 'touchStart', [[sx, sy]]);
@@ -93,7 +83,6 @@ const touch = (cdp, type, points) =>
     `analog magnitude at full tilt (${Math.hypot(li.moveX, li.moveY).toFixed(2)}, device ${li.device})`,
   );
 
-  // Second finger taps 御劍 while the first keeps steering.
   const bx = btn.x + btn.width / 2;
   const by = btn.y + btn.height / 2;
   await touch(cdp, 'touchStart', [held, [bx, by]]);
@@ -126,7 +115,6 @@ const touch = (cdp, type, points) =>
   );
   await page.screenshot({ path: `${shots}/ce-mobile-flying.png` });
 
-  // Release: the stick hides back to rest and the player coasts to a stop.
   await touch(cdp, 'touchEnd', []);
   await page.waitForTimeout(1200);
   const s3 = await state(page);
@@ -144,7 +132,7 @@ const touch = (cdp, type, points) =>
   }));
   check(scroll.x === 0 && scroll.y === 0 && scroll.s === 1, 'page did not scroll or zoom');
 
-  // --- 2. Synthetic PointerEvents (pointerType 'touch') on the joystick zone --------------
+  // --- 2. Synthetic touch PointerEvents ---
   const before = await state(page);
   await page.evaluate(() => {
     const zone = document.querySelector('.xm-stick-zone');
@@ -174,7 +162,142 @@ const touch = (cdp, type, points) =>
   await context.close();
 }
 
-// --- 3. Portrait phone: hint visible, play not blocked ---------------------------------------
+// --- 3. Combat buttons ---
+{
+  const { context, page, cdp } = await open({ width: 844, height: 390 });
+  const slots = ['attack', 'skill1', 'skill2', 'dodge'];
+  const boxes = {};
+  for (const slot of slots) {
+    const el = page.locator(`.xm-act-${slot}`);
+    check(await el.isVisible(), `${slot} button shown`);
+    boxes[slot] = await el.boundingBox();
+  }
+  boxes.flight = await page.locator('.xm-flight').boundingBox();
+  const names = Object.keys(boxes);
+  const overlap = (a, b) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const clashes = [];
+  for (let i = 0; i < names.length; i++)
+    for (let j = i + 1; j < names.length; j++)
+      if (overlap(boxes[names[i]], boxes[names[j]])) clashes.push(`${names[i]}/${names[j]}`);
+  check(!clashes.length, `combat buttons do not overlap (${clashes.join(', ') || 'none'})`);
+  check(
+    names.every(
+      (n) =>
+        boxes[n].x >= 844 / 2 &&
+        boxes[n].x + boxes[n].width <= 844 &&
+        boxes[n].y + boxes[n].height <= 390,
+    ),
+    'combat cluster sits on screen, right half',
+  );
+  check(
+    boxes.attack.width > boxes.skill1.width * 1.3,
+    `attack is the largest button (${boxes.attack.width.toFixed(0)}px vs ${boxes.skill1.width.toFixed(0)}px)`,
+  );
+
+  const centre = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+  const pressed = () => page.evaluate(() => window.__xianmi.pressed);
+  const settle = () => page.waitForTimeout(500);
+  const tap = async (slot, holdMs = 60) => {
+    const [x, y] = centre(boxes[slot]);
+    await touch(cdp, 'touchStart', [[x, y]]);
+    await page.waitForTimeout(holdMs);
+    await touch(cdp, 'touchEnd', []);
+  };
+
+  let p0 = await pressed();
+  await tap('attack');
+  await settle();
+  let p1 = await pressed();
+  check(
+    p1.attack - p0.attack === 1,
+    `attack tap reaches the sim exactly once (+${p1.attack - p0.attack})`,
+  );
+
+  await page.waitForTimeout(900);
+  p0 = await pressed();
+  await tap('skill1');
+  await page.waitForTimeout(250);
+  p1 = await pressed();
+  check(p1.skill1 - p0.skill1 === 1, `驚雷步 tap reaches the sim (+${p1.skill1 - p0.skill1})`);
+  await page
+    .waitForFunction(
+      () => document.querySelector('.xm-act-skill1')?.classList.contains('is-cooling'),
+      null,
+      { timeout: 5000 },
+    )
+    .catch(() => {});
+  check(
+    await page.locator('.xm-act-skill1.is-cooling').count(),
+    '驚雷步 shows the cooldown sweep after casting',
+  );
+  const cd = await page.evaluate(() =>
+    Number(getComputedStyle(document.querySelector('.xm-act-skill1')).getPropertyValue('--cd')),
+  );
+  check(cd > 0 && cd <= 1, `cooldown fraction in (0, 1] (${cd})`);
+  await page.screenshot({ path: `${shots}/ce-m1-mobile-cooldown.png` });
+
+  await page.waitForTimeout(1200);
+  p0 = await pressed();
+  await tap('skill2');
+  await settle();
+  await page.waitForTimeout(1500);
+  await tap('dodge');
+  await settle();
+  p1 = await pressed();
+  check(
+    p1.skill2 - p0.skill2 === 1 && p1.dodge - p0.dodge === 1,
+    `天雷引 and 閃避 taps reach the sim (+${p1.skill2 - p0.skill2}, +${p1.dodge - p0.dodge})`,
+  );
+
+  await page.waitForTimeout(1500);
+  p0 = await pressed();
+  await tap('attack', 900);
+  await settle();
+  p1 = await pressed();
+  check(p1.attack - p0.attack >= 3, `holding attack repeats (+${p1.attack - p0.attack})`);
+
+  await page.waitForTimeout(1200);
+  const s0 = await state(page);
+  p0 = await pressed();
+  const [ax, ay] = centre(boxes.attack);
+  await touch(cdp, 'touchStart', [[170, 250]]);
+  for (let i = 1; i <= 5; i++) {
+    await touch(cdp, 'touchMove', [[170 - i * 12, 250]]);
+    await page.waitForTimeout(30);
+  }
+  const held = [110, 250];
+  await page.waitForTimeout(400);
+  await touch(cdp, 'touchStart', [held, [ax, ay]]);
+  await page.waitForTimeout(60);
+  await touch(cdp, 'touchEnd', [[ax, ay, 1]]);
+  await page.waitForTimeout(300);
+  check(
+    await page.locator('.xm-stick.is-active').isVisible(),
+    'stick stays active while the other thumb attacks',
+  );
+  await page.waitForTimeout(900);
+  await touch(cdp, 'touchEnd', []);
+  await settle();
+  const s1 = await state(page);
+  p1 = await pressed();
+  check(p1.attack - p0.attack === 1, `attack while steering (+${p1.attack - p0.attack})`);
+  check(s1.x < s0.x - 0.5, `player kept moving left (Δx ${(s1.x - s0.x).toFixed(2)})`);
+
+  const [fx, fy] = centre(boxes.flight);
+  await touch(cdp, 'touchStart', [[fx, fy]]);
+  await page.waitForTimeout(60);
+  await touch(cdp, 'touchEnd', []);
+  await page.waitForTimeout(1200);
+  check(
+    await page.locator('.xm-actions.is-combat-disabled').count(),
+    'combat buttons dim while flying',
+  );
+  await page.screenshot({ path: `${shots}/ce-m1-mobile-flying.png` });
+  await context.close();
+}
+
+// --- 4. Portrait phone ---
 {
   const { context, page, cdp } = await open({ width: 390, height: 844 });
   await page.waitForTimeout(300);

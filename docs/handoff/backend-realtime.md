@@ -25,18 +25,29 @@ M2 第一個網路垂直切片：單一區域地圖多人同屏、伺服器權�
   已依新規則刪除註解。
 - 客戶端網路層：`transport.ts`、`clock-sync.ts`、`prediction.ts`、`interpolation.ts`、`net-client.ts`、
   `net-session.ts`（給遊戲迴圈的門面）、`index.ts`、`test-harness.ts`（手動計時器 + 延遲連線 + 假伺服器）。
+- `scripts/load-test.mjs`、`docs/tech/netcode.md`（含整合草稿）、`docs/tech/server.md`（含壓測結果）。
+- 效能：JSON codec 以 `WeakMap` 快取每個 `EntityView` 的片段（`EntityView` 因此是 `readonly`）；AOI 只在進入與離開半徑之間才查遲滯集合。
 - 測試全綠：協議、輸入佇列、AOI、ZoneRoom（可重現、反加速、AOI 進出）、真實 socket 整合、
   客戶端（固定 120 ms RTT 下預測零校正；抖動下收斂到位元相同；外力校正；內插誤差 < 5 cm；時鐘同步；重連續玩）。
 
 ## 進行中
 
-- `scripts/load-test.mjs`。
+- 無。M2 網路基礎已完成，等總監審查並把 `apps/client/src/net/` 接進 `game/game.ts`（步驟見 `docs/tech/netcode.md` §12）。
 
-## 下一步
+## 已驗證
 
-1. 壓測 200 / 500 機器人，記錄 tick p50/p99、每客戶端頻寬。
-2. 寫 `docs/tech/netcode.md`（含 `game/game.ts` 整合草稿）與 `docs/tech/server.md`。
-3. `pnpm typecheck`、`pnpm test`，回報總監。
+- `pnpm test`：24 個檔案、269 個測試全過（本任務 128 個）。
+- `pnpm -r --no-bail typecheck`：只剩 `packages/shared/src/combat/world.ts`（戰鬥組進行中）的錯誤，本任務檔案無錯誤。
+- `pnpm dev:server` 手動啟動、20 個機器人連線、SIGINT 優雅關閉。
+- 壓測：200 人 p50 2 ms / p99 3.4–6.5 ms；500 人 p50 6 ms / p99 10–12.6 ms；500 人擠在一起 p99 23.7 ms。
+  完整數據見 `docs/tech/server.md` §6。
+
+## 下一步（建議）
+
+1. 總監整合：`main.ts` 建 `NetSession`（`?server=`），`game.ts` 用 `net.tick()` / `net.previous` / `net.remoteViews()`。
+2. 戰鬥上網：`input` 加技能欄位、新增戰鬥事件訊息，伺服器跑 `stepCombat`；需要戰鬥組提供覆寫玩家 `MovementState` 的入口。
+3. AOI 改 5 Hz 重算（快照仍 15 Hz）；二進位 codec；熱門地圖 `LINE_CAPACITY` 250–300。
+4. M3：`input` 帶客戶端 `renderTick` 做延遲補償。
 
 ## 注意事項
 

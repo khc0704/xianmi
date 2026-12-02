@@ -38,7 +38,7 @@ describe('validateC2S accepts well-formed messages', () => {
       expect(r.ok).toBe(true);
       if (r.ok) {
         expect(r.msg).toEqual(m);
-        expect(r.msg).not.toBe(m); // fresh object, never the caller's
+        expect(r.msg).not.toBe(m);
       }
     },
   );
@@ -59,7 +59,6 @@ describe('validateC2S rejects bad messages', () => {
     ['unknown type', { ...GOOD_INPUT, t: 'teleport' }],
     ['missing type', { seq: 1, mx: 0, mz: 0, fl: false }],
     ['missing field', { t: 'input', seq: 1, mx: 0, fl: false }],
-    // Inputs are intents only: a client cannot smuggle positions or speeds.
     ['extra position field', { ...GOOD_INPUT, x: 999 }],
     ['extra speed field', { ...GOOD_INPUT, speed: 100 }],
     ['seq as string', { ...GOOD_INPUT, seq: '7' }],
@@ -94,7 +93,7 @@ describe('validateC2S rejects bad messages', () => {
 
   it('rejects malformed frames before validation', () => {
     expect(jsonCodec.decode('{not json')).toBeUndefined();
-    expect(jsonCodec.decode(new Uint8Array([123, 125]))).toBeUndefined(); // binary frame on a text codec
+    expect(jsonCodec.decode(new Uint8Array([123, 125]))).toBeUndefined();
     expect(decodeC2S('').ok).toBe(false);
   });
 
@@ -117,7 +116,7 @@ describe('validateC2S rejects bad messages', () => {
 
 describe('display names', () => {
   it('counts code points, not UTF-16 units', () => {
-    expect(isValidName('𠀀'.repeat(16))).toBe(true); // astral CJK: 2 units each
+    expect(isValidName('𠀀'.repeat(16))).toBe(true);
     expect(isValidName('𠀀'.repeat(17))).toBe(false);
   });
 });
@@ -216,17 +215,16 @@ describe('JSON codec round trip', () => {
   it('packs snapshots compactly', () => {
     const text = jsonCodec.encode({ t: 'snap', tick: 1, ack: 0, you: s, ents: [view] }) as string;
     expect(text).not.toContain('"altitude"');
-    // A quantized remote entity costs well under 60 bytes of JSON.
     const one = (jsonCodec.encode({ t: 'snap', tick: 1, ack: 0, you: s, ents: [view, view] }) as string).length;
     expect(one - text.length).toBeLessThan(60);
   });
 
   it('rejects malformed snapshot tuples', () => {
     const bad = [
-      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,9,0,0,0,0],"ents":[]}', // mode index out of range
-      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0],"ents":[]}', // short state tuple
-      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0,0],"ents":[[0,1,2,3,4,0,5,6]]}', // handle 0
-      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0,0],"ents":[[1,1,2,3,4,0,5]]}', // short view
+      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,9,0,0,0,0],"ents":[]}',
+      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0],"ents":[]}',
+      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0,0],"ents":[[0,1,2,3,4,0,5,6]]}',
+      '{"t":"snap","tick":1,"ack":0,"you":[0,0,0,0,0,0,0,0,0],"ents":[[1,1,2,3,4,0,5]]}',
       '{"t":"snap","tick":-1,"ack":0,"you":[0,0,0,0,0,0,0,0,0],"ents":[]}',
       '{"t":"leave","tick":1,"hs":[1.5]}',
       '{"t":"teleport"}',

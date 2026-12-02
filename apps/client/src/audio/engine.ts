@@ -25,14 +25,25 @@ import {
 } from './sounds';
 import { CENTER, place, type Placement } from './spatial';
 import type { SfxContext } from './sfx';
-import { RULES, createVoicePool, type SoundKind, type SoundRequest, type VoicePool } from './voices';
+import {
+  RULES,
+  createVoicePool,
+  type SoundKind,
+  type SoundRequest,
+  type VoicePool,
+} from './voices';
 
 export interface SfxEngine {
   onEvents(events: readonly CombatEvent[], ctx: SfxContext, now: number): void;
   readonly pool: VoicePool;
 }
 
-const WEIGHT_PRIORITY: Readonly<Record<HitWeight, number>> = { light: 0, medium: 1, heavy: 2, burst: 3 };
+const WEIGHT_PRIORITY: Readonly<Record<HitWeight, number>> = {
+  light: 0,
+  medium: 1,
+  heavy: 2,
+  burst: 3,
+};
 const SELF_RADIUS = 0.25;
 const BIG_TELL_AREA = { min: 3, span: 20 } as const;
 
@@ -47,7 +58,8 @@ function shapeArea(s: GroundShape): number {
   }
 }
 
-const isBlade = (skillId: string) => skillId.startsWith('sword.') || skillId === 'thunder.dashSlash';
+const isBlade = (skillId: string) =>
+  skillId.startsWith('sword.') || skillId === 'thunder.dashSlash';
 
 const pitched =
   (factor: number, build: (s: Synth) => number) =>
@@ -84,7 +96,16 @@ export function createSfxEngine(
         extra: Partial<SoundRequest> = {},
       ) => {
         if (placement.gain <= 0.02) return;
-        reqs.push({ kind, key, priority: RULES[kind].priority, placement, delay: 0, gain: 1, build, ...extra });
+        reqs.push({
+          kind,
+          key,
+          priority: RULES[kind].priority,
+          placement,
+          delay: 0,
+          gain: 1,
+          build,
+          ...extra,
+        });
       };
       const interrupt = (id: EntityId) => {
         pool.cancelOwner(id, now);
@@ -103,8 +124,14 @@ export function createSfxEngine(
             const p = place(ctx.listener, e.x, e.z);
             const owner = e.caster;
             if (e.skillId === 'thunder.heavenCall') {
-              add('charge', `charge:${owner}`, p, (s) => charge(s, lead), { owner, interruptible: true });
-              add('thunder', 'thunder', p, (s) => thunder(s, { big: true }), { owner, delay: lead });
+              add('charge', `charge:${owner}`, p, (s) => charge(s, lead), {
+                owner,
+                interruptible: true,
+              });
+              add('thunder', 'thunder', p, (s) => thunder(s, { big: true }), {
+                owner,
+                delay: lead,
+              });
             } else if (e.skillId === 'thunder.dashSlash') {
               add('dash', `dash:${owner}`, p, dash, { owner });
             } else if (skill?.actionState === 'dodge') {
@@ -113,10 +140,16 @@ export function createSfxEngine(
               const heavy = e.skillId === 'sword.basic3';
               const delay = Math.max(0, lead - SWISH_PEAK[heavy ? 'heavy' : 'light']);
               const factor = e.skillId === 'sword.basic2' ? 1.08 : 1;
-              add('swish', `swish:${owner}`, p, pitched(factor, (s) => swish(s, { heavy })), {
-                owner,
-                delay,
-              });
+              add(
+                'swish',
+                `swish:${owner}`,
+                p,
+                pitched(factor, (s) => swish(s, { heavy })),
+                {
+                  owner,
+                  delay,
+                },
+              );
             }
             break;
           }
@@ -130,10 +163,16 @@ export function createSfxEngine(
               blade: isBlade(e.skillId),
               hurt,
             };
-            add(hurt ? 'hurt' : 'impact', hurt ? 'hurt' : `impact:${e.weight}`, place(ctx.listener, e.x, e.z), (s) => impact(s, params), {
-              priority: RULES[hurt ? 'hurt' : 'impact'].priority + WEIGHT_PRIORITY[e.weight],
-              gain: e.crit ? 1.15 : 1,
-            });
+            add(
+              hurt ? 'hurt' : 'impact',
+              hurt ? 'hurt' : `impact:${e.weight}`,
+              place(ctx.listener, e.x, e.z),
+              (s) => impact(s, params),
+              {
+                priority: RULES[hurt ? 'hurt' : 'impact'].priority + WEIGHT_PRIORITY[e.weight],
+                gain: e.crit ? 1.15 : 1,
+              },
+            );
             break;
           }
           case 'thunderBurst':
@@ -153,17 +192,29 @@ export function createSfxEngine(
           case 'telegraph': {
             const size = clamp((shapeArea(e.shape) - BIG_TELL_AREA.min) / BIG_TELL_AREA.span, 0, 1);
             const big = size > 0.5;
-            add('drum', big ? 'drum:big' : 'drum', place(ctx.listener, e.shape.x, e.shape.z), (s) => warDrum(s, size), {
-              priority: RULES.drum.priority + (big ? 2 : 0),
-            });
+            add(
+              'drum',
+              big ? 'drum:big' : 'drum',
+              place(ctx.listener, e.shape.x, e.shape.z),
+              (s) => warDrum(s, size),
+              {
+                priority: RULES.drum.priority + (big ? 2 : 0),
+              },
+            );
             break;
           }
           case 'death': {
             interrupt(e.target);
             const big = e.kind !== 'inkling';
-            add('death', big ? 'death:big' : 'death', place(ctx.listener, e.x, e.z), (s) => inkPoof(s, { big }), {
-              priority: RULES.death.priority + (big ? 3 : 0),
-            });
+            add(
+              'death',
+              big ? 'death:big' : 'death',
+              place(ctx.listener, e.x, e.z),
+              (s) => inkPoof(s, { big }),
+              {
+                priority: RULES.death.priority + (big ? 3 : 0),
+              },
+            );
             break;
           }
           case 'thunderMark':

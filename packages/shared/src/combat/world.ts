@@ -5,11 +5,13 @@ import { clearIntent, type Actor, type Intent, type TickContext } from './actor'
 import { ticksIntoAction, updateActor } from './actions';
 import { thinkEnemy } from './ai';
 import { toGroundShape } from './geometry';
+import { createStateHistory, recordState } from './history';
 import { isInvulnerable, placeHitbox, resolveHits } from './hits';
+import { isHostile, pvpModeOf } from './hostility';
 import { BUTTONS_BY_PRIORITY, readIntent } from './input';
 import { createRng, rngIntInclusive, type Rng } from './rng';
 import { skillPhaseAt } from './skills';
-import { ENTITY_STATS } from './stats';
+import { COMBAT, ENTITY_STATS } from './stats';
 import type {
   CombatEntityView,
   CombatEvent,
@@ -64,11 +66,12 @@ function newId(world: CombatWorld): EntityId {
 /** Re-using an existing id replaces that entity. */
 export function spawnPlayer(
   world: CombatWorld,
-  opts: { id?: EntityId; x: number; z: number },
+  opts: { id?: EntityId; x: number; z: number; faction?: string },
 ): EntityId {
   const id = opts.id ?? newId(world);
   if (world.actors.has(id)) removeEntity(world, id);
-  addActor(world, id, 'player', 'cultivator', opts.x, opts.z);
+  const faction = typeof opts.faction === 'string' ? opts.faction : undefined;
+  addActor(world, id, 'player', 'cultivator', opts.x, opts.z, faction);
   return id;
 }
 
@@ -86,6 +89,7 @@ function addActor(
   kind: EntityKind,
   rawX: number,
   rawZ: number,
+  faction?: string,
 ): Actor {
   const x = Number.isFinite(rawX) ? rawX : 0;
   const z = Number.isFinite(rawZ) ? rawZ : 0;
@@ -95,6 +99,7 @@ function addActor(
     id,
     team,
     kind,
+    ...(faction !== undefined ? { faction } : {}),
     movement,
     hp: stats.maxHp,
     maxHp: stats.maxHp,
@@ -111,9 +116,11 @@ function addActor(
     spawnSerial,
     team,
     kind,
+    faction,
     stats,
     view,
     intent: clearIntent({} as Intent),
+    history: createStateHistory(COMBAT.maxRewindTicks),
     movement,
     hp: stats.maxHp,
     action: 'idle',
@@ -134,6 +141,8 @@ function addActor(
     thunderMarksExpireTick: 0,
     poise: stats.maxPoise,
     lastPoiseDamageTick: 0,
+    stunRepeats: 0,
+    stunRepeatsExpireTick: 0,
     slotReadyTick: { attack: 0, skill1: 0, skill2: 0, dodge: 0 },
     bufferedPress: undefined,
     bufferedTick: 0,
@@ -197,17 +206,26 @@ export function stepCombat(
     actors,
     rng: world.rng,
     walkable: world.options.walkable,
+    pvp: pvpModeOf(world.options),
   };
   for (const a of actors.values()) updateActor(a, ctx);
   for (const a of actors.values()) if (a.skill) resolveHits(a, ctx);
 
   for (const a of actors.values()) {
     const corpseExpired = a.action === 'dead' && a.removeAtTick >= 0 && now >= a.removeAtTick;
-    if (corpseExpired) removeEntity(world, a.id);
-    else syncView(a, now);
+    if (corpseExpired) {
+      removeEntity(world, a.id);
+    } else {
+      syncView(a, now);
+      recordState(a.history, now, a.movement, a.view.invulnerable);
+    }
   }
   world.tick = now + 1;
   return events;
+}
+
+export function areHostile(world: CombatWorld, a: CombatEntityView, b: CombatEntityView): boolean {
+  return isHostile(pvpModeOf(world.options), a, b);
 }
 
 /** Debug overlay: hitboxes live on the last simulated tick (rect x/z = centre). */

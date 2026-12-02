@@ -2,6 +2,8 @@ import { MOVEMENT } from '../movement';
 import { CC_PRIORITY, type Actor, type TickContext } from './actor';
 import { setAction, ticksIntoAction } from './actions';
 import { circleHitsShape, placeShape, type PlacedShape } from './geometry';
+import { readPose, recordedSlotFrom, type HitTestPose } from './history';
+import { isHostile, type PvpMode } from './hostility';
 import { rngNext, type Rng } from './rng';
 import type { HitboxDef } from './skills';
 import { COMBAT, WEIGHT_RANK } from './stats';
@@ -21,23 +23,44 @@ export function placeHitbox(a: Actor, hb: HitboxDef): PlacedShape {
   return placeShape(hb.shape, x, z, a.castDirX, a.castDirZ, a.rootMotionThisTick);
 }
 
-export function resolveHits(a: Actor, { actors, rng, now, events }: TickContext): void {
+export function rewindTickFor(a: Actor, now: number): number {
+  const viewTick = a.intent.viewTick;
+  if (viewTick === undefined) return now;
+  return Math.min(now, Math.max(now - COMBAT.maxRewindTicks, viewTick));
+}
+
+const pose: HitTestPose = { x: 0, z: 0, altitude: 0, invulnerable: false };
+
+function poseForHitTest(t: Actor, rewindTick: number, now: number): HitTestPose {
+  const slot = rewindTick < now ? recordedSlotFrom(t.history, rewindTick, now) : -1;
+  if (slot >= 0) return readPose(t.history, slot, pose);
+  pose.x = t.movement.x;
+  pose.z = t.movement.z;
+  pose.altitude = t.movement.altitude;
+  pose.invulnerable = isInvulnerable(t, now);
+  return pose;
+}
+
+export function resolveHits(a: Actor, ctx: TickContext): void {
+  const { actors, now, events } = ctx;
   const skill = a.skill!;
   const st = ticksIntoAction(a, now);
   if (st < skill.activeFromTick || st >= skill.recoveryFromTick) return;
+  const rewindTick = rewindTickFor(a, now);
   skill.hitboxes.forEach((hb, i) => {
     if (st < hb.fromTick || st >= hb.toTick) return;
     const shape = placeHitbox(a, hb);
     const alreadyHit = a.hitTargetsPerHitbox[i]!;
     for (const t of actors.values()) {
-      if (t.team === a.team || t.action === 'dead' || alreadyHit.has(t.id)) continue;
-      if (t.movement.altitude > COMBAT.maxHittableAltitude) continue;
-      if (!circleHitsShape(shape, t.movement.x, t.movement.z, t.stats.bodyRadius)) continue;
+      if (t.action === 'dead' || alreadyHit.has(t.id) || !isHostile(ctx.pvp, a, t)) continue;
+      const p = poseForHitTest(t, rewindTick, now);
+      if (p.altitude > COMBAT.maxHittableAltitude) continue;
+      if (!circleHitsShape(shape, p.x, p.z, t.stats.bodyRadius)) continue;
       alreadyHit.add(t.id);
-      if (isInvulnerable(t, now)) {
+      if (p.invulnerable) {
         events.push({ type: 'evade', tick: now, target: t.id, attacker: a.id });
       } else {
-        applyHit(a, t, hb, shape, rng, now, events);
+        applyHit(a, t, hb, shape, ctx);
       }
     }
   });
@@ -47,18 +70,13 @@ function rollVariance(rng: Rng): number {
   return 1 + (rngNext(rng) * 2 - 1) * COMBAT.damageVariance;
 }
 
-function applyHit(
-  a: Actor,
-  t: Actor,
-  hb: HitboxDef,
-  shape: PlacedShape,
-  rng: Rng,
-  now: number,
-  events: CombatEvent[],
-): void {
+function applyHit(a: Actor, t: Actor, hb: HitboxDef, shape: PlacedShape, ctx: TickContext): void {
+  const { rng, now, events } = ctx;
   const variance = rollVariance(rng);
   const crit = rngNext(rng) < a.stats.critChance;
   const knockedDown = t.action === 'knockdown';
+  const playerVsPlayer = a.team === 'player' && t.team === 'player';
+  const pvpScale = playerVsPlayer ? COMBAT.pvpDamageScale : 1;
   const damage = Math.max(
     1,
     Math.round(
@@ -66,7 +84,8 @@ function applyHit(
         hb.power *
         variance *
         (crit ? COMBAT.critMultiplier : 1) *
-        (knockedDown ? COMBAT.knockdownDamageTakenScale : 1),
+        (knockedDown ? COMBAT.knockdownDamageTakenScale : 1) *
+        pvpScale,
     ),
   );
 
@@ -86,7 +105,9 @@ function applyHit(
     burstStacks > 0 && !killedByHit
       ? Math.max(
           1,
-          Math.round(a.stats.attack * COMBAT.burstPowerPerStack * burstStacks * rollVariance(rng)),
+          Math.round(
+            a.stats.attack * COMBAT.burstPowerPerStack * burstStacks * rollVariance(rng) * pvpScale,
+          ),
         )
       : 0;
   const killedByBurst = burstDamage > 0 && burstDamage >= hpAfterHit;
@@ -168,24 +189,35 @@ function applyHit(
     events.push({ type: 'poiseBreak', tick: now, target: t.id });
     applyCrowdControl(t, 'knockdown', t.stats.knockdownTicks, now);
   }
-  if (burstStacks > 0) {
-    const stunTicks = burstStunTicks(t, burstStacks);
-    if (applyCrowdControl(t, 'stunned', stunTicks, now)) {
-      events.push({
-        type: 'stun',
-        tick: now,
-        target: t.id,
-        duration: stunTicks / MOVEMENT.tickRate,
-      });
-    }
-  } else if (!superArmor) {
+  const stunTicks = burstStacks > 0 ? burstStunTicks(t, burstStacks, ctx.pvp, now) : 0;
+  if (stunTicks > 0 && applyCrowdControl(t, 'stunned', stunTicks, now)) {
+    if (diminishesStuns(t, ctx.pvp)) countStunRepeat(t, now);
+    events.push({ type: 'stun', tick: now, target: t.id, duration: stunTicks / MOVEMENT.tickRate });
+  } else if (stunTicks === 0 && !superArmor) {
     applyCrowdControl(t, 'hitstun', COMBAT.hitstunTicks[hb.weight], now);
   }
 }
 
-function burstStunTicks(t: Actor, stacks: number): number {
+function diminishesStuns(t: Actor, pvp: PvpMode | undefined): boolean {
+  return pvp !== undefined && t.team === 'player';
+}
+
+function activeStunRepeats(t: Actor, now: number): number {
+  return now < t.stunRepeatsExpireTick ? t.stunRepeats : 0;
+}
+
+function countStunRepeat(t: Actor, now: number): void {
+  t.stunRepeats = activeStunRepeats(t, now) + 1;
+  t.stunRepeatsExpireTick = now + COMBAT.pvpStunDiminishWindowTicks;
+}
+
+function burstStunTicks(t: Actor, stacks: number, pvp: PvpMode | undefined, now: number): number {
   const ticks = COMBAT.burstStunBaseTicks + COMBAT.burstStunTicksPerStack * stacks;
-  return t.stats.maxPoise > 0 ? Math.round(ticks * COMBAT.eliteStunScale) : ticks;
+  if (t.stats.maxPoise > 0) return Math.round(ticks * COMBAT.eliteStunScale);
+  if (!diminishesStuns(t, pvp)) return ticks;
+  const repeats = activeStunRepeats(t, now);
+  if (repeats >= COMBAT.pvpStunImmuneAfterRepeats) return 0;
+  return Math.round(ticks / 2 ** repeats);
 }
 
 function knockbackDirection(

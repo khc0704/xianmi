@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, WaveSpawner, mulberry32, planWave } from './arena';
+import { isLand } from '@xianmi/shared';
+import { ARENA, PLAYER_SPAWN, WaveSpawner, mulberry32, planWave } from './arena';
 
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
 
@@ -23,12 +24,38 @@ describe('planWave', () => {
     }
   });
 
-  it('keeps the packs on the plateau when the player stands near the middle', () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      for (const p of planWave(mulberry32(seed), 0, 0, 0)) {
-        expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(ARENA.maxDistance + 1e-9);
+  it('spawns only on land, even when the player stands by the stream or near the rim', () => {
+    const spots: Array<[number, number]> = [
+      [0, 0],
+      [1, -10],
+      [20, -20],
+      [0, -38],
+      [55, 10],
+    ];
+    for (const [px, pz] of spots) {
+      for (let seed = 1; seed <= 30; seed++) {
+        const plan = planWave(mulberry32(seed), px, pz, seed % 4);
+        expect(plan.length).toBeGreaterThan(0);
+        for (const p of plan) expect(isLand(p.x, p.z)).toBe(true);
       }
     }
+  });
+
+  it('honours a custom spawn predicate and keeps enemies apart', () => {
+    const plan = planWave(mulberry32(9), 0, 0, 3, (x) => x > 0);
+    expect(plan.length).toBeGreaterThan(0);
+    for (const p of plan) expect(p.x).toBeGreaterThan(0);
+    for (let i = 0; i < plan.length; i++) {
+      for (let j = i + 1; j < plan.length; j++) {
+        expect(dist(plan[i]!.x, plan[i]!.z, plan[j]!.x, plan[j]!.z)).toBeGreaterThanOrEqual(
+          ARENA.separation,
+        );
+      }
+    }
+  });
+
+  it('returns an empty wave rather than spawning off the plateau', () => {
+    expect(planWave(mulberry32(1), 0, 0, 0, () => false)).toEqual([]);
   });
 
   it('spawns one stone golem and a growing, capped number of inklings', () => {
@@ -43,6 +70,12 @@ describe('planWave', () => {
 
   it('is deterministic for a seed', () => {
     expect(planWave(mulberry32(3), 1, 2, 1)).toEqual(planWave(mulberry32(3), 1, 2, 1));
+  });
+});
+
+describe('PLAYER_SPAWN', () => {
+  it('is on land with room around it', () => {
+    expect(isLand(PLAYER_SPAWN.x, PLAYER_SPAWN.z, 10)).toBe(true);
   });
 });
 

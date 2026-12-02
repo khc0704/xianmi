@@ -1,6 +1,6 @@
 # CLAUDE.md — 仙覓 (Xianmi)
 
-2.5D ink-wash (水墨) xianxia MMORPG + PvP for desktop and mobile browsers. Read `docs/` before working:
+2.5D xianxia MMORPG + PvP for desktop and mobile browsers; realistic-lit, bright, heroic Eastern art style (see docs/art-direction.md — the earlier ink-wash direction was cancelled, D-020). Read `docs/` before working:
 `docs/vision.md` (what), `docs/architecture.md` (how), `docs/art-direction.md`, `docs/roadmap.md`
 (current milestone + acceptance criteria), `docs/combat.md` (combat design), `docs/decisions.md`
 (decision log — append, never rewrite).

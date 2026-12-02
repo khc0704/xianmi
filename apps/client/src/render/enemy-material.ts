@@ -222,9 +222,10 @@ export function createEnemyFxMaterial(o: EnemyFxOptions): MeshBasicNodeMaterial 
   const wash = noiseAt(uv.mul(0.55).add(0.3), 'g').sub(0.5);
   let shadowA: FloatNode;
   if (o.pool) {
-    const blot = d.add(wash.mul(0.55));
-    const splat = smoothstep(0.62, 0.7, noiseAt(uv.mul(1.6).add(1.7), 'b')).mul(smoothstep(1.0, 0.75, d));
-    shadowA = max(smoothstep(0.66, 0.6, blot), splat).mul(0.9);
+    const blot = d.add(noiseAt(uv.mul(0.42).add(0.2), 'r').sub(0.5).mul(0.55)).add(wash.mul(0.18));
+    const ring = smoothstep(0.5, 0.62, d).mul(smoothstep(1.0, 0.85, d));
+    const drops = smoothstep(0.7, 0.74, noiseAt(uv.mul(0.33).add(1.7), 'g')).mul(ring);
+    shadowA = max(smoothstep(0.66, 0.6, blot), drops).mul(0.88);
   } else {
     shadowA = smoothstep(1.0, 0.3, d.add(wash.mul(0.4))).mul(0.6);
   }

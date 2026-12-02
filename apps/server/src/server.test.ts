@@ -1,4 +1,3 @@
-// Integration: the real server on a random port, real `ws` clients over TCP.
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
@@ -38,7 +37,7 @@ class TestClient {
     ws.on('message', (data) => {
       const r = validateS2C(jsonCodec.decode(data.toString()));
       if (r.ok) this.messages.push(r.msg);
-      else this.invalid.push(r.reason); // every server message must pass client validation
+      else this.invalid.push(r.reason);
       this.notify();
     });
     ws.on('close', (code, reason) => {
@@ -74,7 +73,6 @@ class TestClient {
     for (const w of this.waiters.splice(0)) w();
   }
 
-  /** Resolve with the first message (scanning history, then new ones) for which `pick` returns a value. */
   async waitFor<T>(pick: (m: S2CMessage) => T | undefined, timeoutMs = 3000): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     let scanned = 0;
@@ -121,13 +119,11 @@ describe('server integration', () => {
     expect(a.welcome.id).not.toBe(b.welcome.id);
     expect(b.welcome.line).toBe(a.welcome.line);
 
-    // Each sees the other enter.
     const bSeesA = await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === a.welcome.id) : undefined));
     await a.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === b.welcome.id) : undefined));
     expect(bSeesA.view.h).toBe(a.welcome.h);
     const startX = bSeesA.view.x;
 
-    // A walks +X at 30 inputs/s for ~1 s.
     let seq = 0;
     const timer = setInterval(() => {
       a.c.send(jsonCodec.encode(encodeMovementInput(seq++, { moveX: 1, moveZ: 0, toggleFlight: false })));
@@ -138,14 +134,12 @@ describe('server integration', () => {
         4000,
       );
       expect(moved.vx).toBeGreaterThan(0);
-      // A's own authoritative state moved too, and its inputs are acknowledged.
       const own = await a.c.waitFor((m) => (m.t === 'snap' && m.ack >= 20 ? m : undefined), 4000);
       expect(own.you.x).toBeGreaterThan(a.welcome.state.x + 3);
     } finally {
       clearInterval(timer);
     }
 
-    // A disconnects: B is told it left.
     a.c.ws.close();
     const left = await b.c.waitFor((m) => (m.t === 'leave' && m.hs.includes(a.welcome.h) ? m : undefined));
     expect(left.hs).toContain(a.welcome.h);
@@ -177,8 +171,7 @@ describe('server integration', () => {
     const again = await TestClient.join(server.url, 'other name', first.welcome.resume);
     expect(again.welcome.id).toBe(first.welcome.id);
     expect(again.welcome.state.z).toBeGreaterThanOrEqual(moved.you.z);
-    expect(again.welcome.resume).not.toBe(first.welcome.resume); // rotated
-    // The old token is spent.
+    expect(again.welcome.resume).not.toBe(first.welcome.resume);
     const third = await TestClient.join(server.url, 'x', first.welcome.resume);
     expect(third.welcome.id).not.toBe(first.welcome.id);
   });
@@ -248,7 +241,6 @@ describe('gateway abuse handling', () => {
     for (let i = 0; i < 400; i++) c.send({ t: 'ping', id: i, ct: 0 });
     expect((await c.waitClose()).code).toBe(CloseCode.RateLimited);
     expect(server.metrics.counters.get('net.in.throttled')).toBeGreaterThan(90);
-    // Throttled messages were dropped, not answered.
     expect(c.messages.filter((m) => m.t === 'pong').length).toBeLessThanOrEqual(91);
   });
 
@@ -289,7 +281,6 @@ describe('gateway abuse handling', () => {
     const b = await TestClient.join(server.url, 'b');
     const c = await TestClient.join(server.url, 'c');
     expect([a.welcome.line, b.welcome.line, c.welcome.line]).toEqual([1, 1, 2]);
-    // Players on different lines never see each other.
     await new Promise((r) => setTimeout(r, 200));
     expect(c.c.messages.some((m) => m.t === 'enter')).toBe(false);
   });

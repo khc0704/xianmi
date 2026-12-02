@@ -219,7 +219,7 @@ export class ZoneRoom {
       const dx = e.state.x - x;
       const dz = e.state.z - z;
       const d2 = dx * dx + dz * dz;
-      if (d2 <= (o.visible.has(e) ? this.leave2 : this.enter2)) {
+      if (d2 <= this.enter2 || (d2 <= this.leave2 && o.visible.has(e))) {
         cand[n] = e;
         dist[n] = d2;
         n++;

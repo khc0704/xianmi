@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>仙覓 audio lab</title>
+    <style>
+      :root {
+        --paper: #efe6d2;
+        --ink: #1a1714;
+        --wash: #a59d8e;
+        --seal: #b22222;
+        --thunder: #e0a526;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      body {
+        font:
+          15px/1.5 system-ui,
+          'PingFang TC',
+          'Noto Sans TC',
+          sans-serif;
+        padding: 16px;
+        max-width: 980px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-weight: 600;
+        font-size: 22px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 14px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #6b645a;
+        margin: 20px 0 8px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: #6b645a;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        align-items: center;
+      }
+      .grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      button {
+        font: inherit;
+        padding: 8px 12px;
+        border: 1.5px solid var(--ink);
+        background: transparent;
+        color: var(--ink);
+        border-radius: 3px;
+        cursor: pointer;
+        min-height: 40px;
+      }
+      button:hover {
+        background: var(--ink);
+        color: var(--paper);
+      }
+      button:active {
+        background: var(--seal);
+        border-color: var(--seal);
+        color: var(--paper);
+      }
+      label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+      input[type='range'] {
+        width: min(240px, 60vw);
+        accent-color: var(--ink);
+      }
+      select {
+        font: inherit;
+        padding: 4px;
+        background: var(--paper);
+        border: 1.5px solid var(--ink);
+      }
+      #stats {
+        font:
+          12px/1.4 ui-monospace,
+          monospace;
+        color: #3a352f;
+        border-top: 1px solid var(--wash);
+        padding-top: 8px;
+        margin-top: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>仙覓 audio lab</h1>
+    <p>
+      Synthesized combat SFX through the real <code>createSfx()</code> path. The listener stands at
+      the origin; screen right is +X.
+    </p>
+
+    <h2>Source position</h2>
+    <div class="row">
+      <label
+        >X <input id="x" type="range" min="-30" max="30" step="0.5" value="2" />
+        <span id="x-value"></span
+      ></label>
+      <label
+        >Z <input id="z" type="range" min="-30" max="30" step="0.5" value="-1" />
+        <span id="z-value"></span
+      ></label>
+    </div>
+
+    <h2>Hit options</h2>
+    <div class="row">
+      <label
+        >Element
+        <select id="element">
+          <option value="none">none</option>
+          <option value="thunder">thunder</option>
+          <option value="earth">earth</option>
+        </select>
+      </label>
+      <label><input id="crit" type="checkbox" /> crit</label>
+      <label><input id="self" type="checkbox" /> hits the player</label>
+      <label><input id="muted" type="checkbox" /> muted</label>
+      <label><input id="ambience" type="checkbox" /> ambience</label>
+    </div>
+
+    <h2>Single sounds</h2>
+    <div id="singles" class="grid"></div>
+
+    <h2>Scenarios</h2>
+    <div id="scenarios" class="grid"></div>
+
+    <div id="stats"></div>
+    <script type="module" src="../src/audio/lab/audio-lab.ts"></script>
+  </body>
+</html>

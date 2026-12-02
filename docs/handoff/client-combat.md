@@ -22,22 +22,23 @@
 
 - 輸入：`input/mouse.ts`（滑鼠瞄準 + 左鍵攻擊）、鍵盤 Q/E/Space、手把 X/A/B/RB/Y + 右搖桿瞄準、
   觸控四顆水墨按鈕（冷卻掃描）、`input/hold-repeat.ts`（按住連擊）。
-- 純邏輯：`game/hitfeel.ts`（逐實體卡肉時鐘）、`game/entity-history.ts`（快照歷史取樣）、
-  `game/arena.ts`（波次生成）、`game/combat-input.ts`（按鍵鎖存、瞄準換算）。
-- 表現：`game/entities.ts`（實體外觀生命週期）、`ui/damage-numbers.ts`、`ui/combat-hud.ts`、
-  `ui/screen-flash.ts`、`ui/strings.ts`（新字串）。
+- 純邏輯：`game/hitfeel.ts`、`game/entity-history.ts`、`game/arena.ts`（只生在 `isLand`）、`game/combat-input.ts`、`game/combat-text.ts`。
+- 表現：`game/entities.ts`、`ui/damage-numbers.ts`、`ui/combat-hud.ts`、`ui/screen-flash.ts`、`ui/strings.ts`。
+- `game/game.ts` 重寫完成：戰鬥世界（`walkable: PLATEAU_WALKABLE`）、波次、事件分派（卡肉/特效/音效/傷害數字）、
+  復活、HUD、`game/dev-hook.ts`（`window.__xianmi`，含假事件）。`main.ts` 只多傳 `quality`。
+- 音效只呼叫合約：第一個手勢 `unlock()`、每 tick `onEvents`、M 鍵 `setMuted` 並存 localStorage。
+- 單元測試：hitfeel、combat-input、hold-repeat、arena、entity-history、combat-text（全綠）。
+- 依新規則刪除 M0/M1 檔案註解（只留 5 行瀏覽器/規格怪癖），概念移到 `docs/tech/{movement,input,hit-feel,client-loop}.md`。
 
 ## 進行中
 
-- 重寫 `game/game.ts`：接上戰鬥世界、事件分派、開發用假事件掛鉤 `window.__xianmi.fake`。
+- 對真模擬做瀏覽器驗證、截圖、擴充 `scripts/touch-check.mjs`。
 
 ## 下一步
 
-1. `game.ts` 整合 + `main.ts` 傳入 `quality`。
-2. 單元測試：hitfeel、combat-input、hold-repeat、arena、entity-history。
-3. 依新規則刪減 M0/M1 檔案註解，概念移到 `docs/tech/`。
-4. typecheck / test / build；5202 埠截圖；擴充 `scripts/touch-check.mjs`。
-5. 對真模擬重跑驗證，回報總監。
+1. `scripts/touch-check.mjs` 加戰鬥鍵檢查（按鍵經由 `__xianmi.pressed` 確認送進模擬）。
+2. 截圖（桌機/手機、傷害數字、怪物血條、冷卻掃描）；typecheck / test / build。
+3. 回報總監。
 
 ## 注意事項
 

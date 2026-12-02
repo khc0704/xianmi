@@ -21,6 +21,7 @@ export function sanitizeCombatInput(raw: unknown): CombatInput {
     aimX: it.aimX,
     aimZ: it.aimZ,
     pressed,
+    ...(it.viewTick !== undefined ? { viewTick: it.viewTick } : {}),
   };
 }
 
@@ -52,6 +53,9 @@ export function readIntent(raw: unknown, out: Intent): Intent {
   if (isObject(r.pressed)) {
     const pressed = r.pressed as Record<string, unknown>;
     for (const b of BUTTONS_BY_PRIORITY) if (pressed[b] === true) out.press = b;
+  }
+  if (typeof r.viewTick === 'number' && Number.isFinite(r.viewTick)) {
+    out.viewTick = Math.floor(r.viewTick);
   }
   return out;
 }

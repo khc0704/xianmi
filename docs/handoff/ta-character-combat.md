@@ -18,15 +18,19 @@
 
 ## 已完成
 
-- （進行中，見下）
+- **第 1 項 zones**：`packages/shared/src/zones/plateau.ts`（＋ `exact-math.ts`、`index.ts`、`plateau.test.ts` 6 項測試通過）。
+  - 匯出：`CLEAR_RADIUS`、`WALK_EDGE_MARGIN`（0.6 m）、`rimRadius(θ)`、`rimDistance(x,z)`（徑向，崖緣內為正）、`walkableDistance(x,z)`（近似歐氏距離到可行走邊界，內正外負）、`PLATEAU_WALKABLE = { distanceToEdge }`（可直接傳給 `CombatWorldOptions.walkable`）、`STREAM_ORIGIN`、`STREAM_DIR`、`STREAM`、`LAKE`、`streamCoords`、`waterDistance`、`isLand(x,z,margin=2)`。
+  - **只用 IEEE 精確運算**（+ − × ÷ sqrt floor）：sin 用多項式（`exactSin`，誤差 < 1e-9），角度用方向向量的複數乘冪而非 atan2，相位常數寫成字面值 → 各 JS 引擎結果位元相同（與 `movement.ts` 的決定性規則一致）。
+  - 崖緣北拉形狀由 `north^1.4` 改為 `north·√north`（精確運算）；實測佈局與三角形數完全不變。
+  - `render/layout.ts` 只剩 `GROUND_EXTENT`；`terrain.ts`、`flora.ts`、`atmosphere.ts` 改從 `@xianmi/shared` 匯入；`terrain.ts` 的 TSL 鏡像同步改為 `north·√north`、`STREAM.widthPhase`。
 
 ## 進行中
 
-- 第 1 項：zones。
+- 第 2 項：戰鬥姿勢（`render/character-pose.ts` 新檔＋ `characters.ts` 骨架）。
 
 ## 下一步
 
-- 第 2、3、4 項。
+- 第 3 項劍光（`render/character-trail.ts`）、第 4 項調光台姿勢輪播／對照表。
 
 ## 注意事項（坑）
 

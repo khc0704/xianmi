@@ -2,6 +2,7 @@ import { Vector3, type Scene } from 'three/webgpu';
 import {
   MOVEMENT,
   MOVEMENT_DT,
+  PLATEAU_WALKABLE,
   createCombatWorld,
   getEntities,
   getEntity,
@@ -28,7 +29,7 @@ import { createDamageNumbers, type DamageNumbers, type Projector } from '../ui/d
 import type { Hud } from '../ui/hud';
 import { createScreenFlash, type ScreenFlash } from '../ui/screen-flash';
 import { t } from '../ui/strings';
-import { WaveSpawner } from './arena';
+import { PLAYER_SPAWN, WaveSpawner } from './arena';
 import type { CameraHint, FollowCamera } from './camera';
 import { COMBAT_SLOTS, CombatButtonLatch, aimToward, screenToWorld } from './combat-input';
 import { combatTexts } from './combat-text';
@@ -67,6 +68,10 @@ function seedFromUrl(): number {
   return Number.isInteger(raw) && raw > 0 ? raw : DEFAULT_SEED;
 }
 
+function arenaEnabledByUrl(): boolean {
+  return new URLSearchParams(location.search).get('arena') !== '0';
+}
+
 function readStoredMute(): boolean {
   try {
     return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
@@ -90,7 +95,7 @@ export class Game {
   private readonly inputs = new Map<EntityId, CombatInput>();
   private readonly presenter: EntityPresenter;
   private readonly hitfeel: HitFeel;
-  private readonly spawner: WaveSpawner;
+  private readonly spawner: WaveSpawner | null;
   private readonly vfx: Vfx;
   private readonly sfx: Sfx;
   private readonly floats: DamageNumbers;
@@ -134,9 +139,13 @@ export class Game {
     const { container, scene, quality, player, camera } = deps;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    this.world = createCombatWorld({ seed: seedFromUrl(), idPrefix: 'local' });
-    this.playerId = spawnPlayer(this.world, { x: 0, z: 0 });
-    this.spawner = new WaveSpawner(this.world.options.seed);
+    this.world = createCombatWorld({
+      seed: seedFromUrl(),
+      idPrefix: 'local',
+      walkable: PLATEAU_WALKABLE,
+    });
+    this.playerId = spawnPlayer(this.world, PLAYER_SPAWN);
+    this.spawner = arenaEnabledByUrl() ? new WaveSpawner(this.world.options.seed) : null;
     this.presenter = new EntityPresenter(scene, player, () => this.playerId);
     this.screenFlash = createScreenFlash(container);
     this.hitfeel = new HitFeel(
@@ -332,15 +341,16 @@ export class Game {
     this.stats.aliveEnemies = alive;
 
     const player = getEntity(world, this.playerId);
-    const plan = this.spawner.update(
+    const spawner = this.spawner;
+    const plan = spawner?.update(
       MOVEMENT_DT,
       alive,
       player?.movement.x ?? 0,
       player?.movement.z ?? 0,
     );
-    if (plan) {
+    if (spawner && plan?.length) {
       for (const s of plan) spawnEnemy(world, s.kind, s.x, s.z);
-      this.stats.wave = this.spawner.wave;
+      this.stats.wave = spawner.wave;
       this.combatHud.banner(t('waveIncoming'), WAVE_BANNER_SECONDS, 'seal');
     }
 
@@ -356,7 +366,7 @@ export class Game {
     this.respawnIn -= MOVEMENT_DT;
     if (this.respawnIn > 0) return;
     this.respawnIn = null;
-    spawnPlayer(this.world, { id: this.playerId, x: 0, z: 0 });
+    spawnPlayer(this.world, { id: this.playerId, ...PLAYER_SPAWN });
     this.presenter.resetHistory(this.playerId);
     this.hitfeel.forget(this.playerId);
     this.deps.camera.snap();
