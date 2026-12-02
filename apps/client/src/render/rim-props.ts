@@ -16,10 +16,10 @@ interface Kind {
 
 const KINDS: Kind[] = [
   {
-    models: ['rock_07', 'rock_09', 'stone_01', 'rock_moss_set_02'],
+    models: ['rock_09', 'stone_01', 'rock_moss_set_02'],
     count: { low: 12, medium: 20, high: 36 },
     size: [0.9, 2.4],
-    ring: [-0.2, 1.2],
+    ring: [0.2, 1.1],
     sink: 0.18,
     shadow: false,
   },
@@ -152,7 +152,7 @@ export function scatterRimProps(tier: QualityTier, keepout: Keepout[], accents: 
     kind.models.forEach((id, j) => placeModel(id, plan[j]!, { sink: kind.sink, shadow: kind.shadow, lowTier }, group, meshes, isAlive));
   });
   const split = <T,>(list: T[], n: number) => Array.from({ length: n }, (_, i) => list.filter((_, j) => j % n === i));
-  const rockIds: ModelId[] = ['rock_07', 'rock_09', 'stone_01'];
+  const rockIds: ModelId[] = ['rock_09', 'stone_01', 'rock_moss_set_02'];
   split(accents.rocks, rockIds.length).forEach((spots, i) => placeModel(rockIds[i]!, spots, { sink: 0.12, shadow: true, lowTier }, group, meshes, isAlive));
   const shrubIds: ModelId[] = ['shrub_03', 'shrub_04', 'fern_02'];
   split(accents.shrubs, shrubIds.length).forEach((spots, i) => placeModel(shrubIds[i]!, spots, { sink: 0.03, shadow: true, lowTier }, group, meshes, isAlive));

@@ -15,7 +15,7 @@
 - bloom：發光經 `applyGlowMRT` 寫進 `emissive` MRT（#1 的 `post.ts` 只對它做 bloom）。依賴細節見 `docs/tech/vfx.md` §5。
 - 實驗台：`lab/vfx.html` + `render/lab/vfx-lab.ts`，`fx` / `t` 定格參數、`stress` 混戰、`vfx=0` 基準（`docs/tech/vfx.md` §9）。
 - 修正：著色器 NaN（`pow` 負底、`smoothstep` 相等邊界）曾讓 medium/high 的遊戲畫面整片白；已修，遊戲 `index.html` 載入無錯誤。地面四邊形改雙面（原本被背面剔除，看不到）。
-- 截圖（`screenshots/ta3-*.png`，gitignored）：每個效果一張，見最終回報。
+- 截圖（`screenshots/ta3-*.png`，gitignored）：每個效果一張，見最終回報。另在遊戲出生點的淺色石廣場（`at=0,0`）檢查過預警與法陣的可讀性（法陣加了較寬的深色襯底）。
 
 ## 進行中
 

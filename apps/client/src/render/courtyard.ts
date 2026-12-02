@@ -15,7 +15,15 @@ import {
   type Node,
 } from 'three/webgpu';
 import { abs, atan, float, floor, fract, length, max, min, mix, mod, select, sin, smoothstep, step, vec2 } from 'three/tsl';
-import { STREAM_DIR, isLand, rimDistance, streamCoords, waterDistance } from '@xianmi/shared';
+import {
+  GATE_PILLAR_OFFSET,
+  PLATEAU_PROPS,
+  STREAM_DIR,
+  isLand,
+  streamCoords,
+  waterDistance,
+  type PlateauPropKind,
+} from '@xianmi/shared';
 import { mergeGeometries, paint, place } from './geometry';
 import { colorUniform } from './materials';
 import { worldColor } from './palette';
@@ -188,7 +196,7 @@ function lantern(): Kit {
 
 function gate(): Kit {
   const k = kit();
-  for (const x of [-2.2, 2.2]) {
+  for (const x of [-GATE_PILLAR_OFFSET, GATE_PILLAR_OFFSET]) {
     k.stone.push(box(0.8, 0.7, 0.8, [x, 0.35, 0]));
     k.stone.push(box(0.42, 4.2, 0.42, [x, 2.1, 0]));
   }
@@ -238,15 +246,11 @@ export interface CourtyardLayout {
   kerb: Placement[];
 }
 
+function placedProps(kind: PlateauPropKind): Placement[] {
+  return PLATEAU_PROPS.filter((p) => p.kind === kind).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, scale: p.size }));
+}
+
 export function planCourtyard(): CourtyardLayout {
-  const lanterns: Placement[] = [];
-  for (const z of [PATH_START.z - 5.5, PATH_START.z - 11]) {
-    const x = pathX(z);
-    lanterns.push({ x: x - 2.1, z, yaw: 0 }, { x: x + 2.1, z, yaw: 0 });
-  }
-  const gz = PATH_START.z - 2.6;
-  let pz = PATH_END_Z - 1.5;
-  while (rimDistance(pathX(pz), pz) < 4.5) pz += 0.5;
   const steppingStones: Placement[] = [];
   for (let i = -2; i <= 2; i++) {
     steppingStones.push({
@@ -256,21 +260,8 @@ export function planCourtyard(): CourtyardLayout {
     });
   }
   const dry = (x: number, z: number, margin: number) => isLand(x, z, 2) && waterDistance(x, z) > margin;
-  for (const [th0, step] of [[-0.35, -0.12], [0.3, 0.12], [Math.PI + 0.35, 0.12], [Math.PI - 0.3, -0.12]] as const) {
-    let th = th0;
-    for (let k = 0; k < 12 && !dry(Math.cos(th) * 11.6, Math.sin(th) * 11.6, 2.2); k++) th += step;
-    lanterns.push({ x: Math.cos(th) * 11.6, z: Math.sin(th) * 11.6, yaw: -th });
-  }
   const accent = (list: [number, number, number][]): Placement[] =>
     list.filter(([x, z]) => dry(x, z, 1.6)).map(([x, z, size], i) => ({ x, z, yaw: i * 2.4 + 0.7, scale: size }));
-  const boulders = accent([
-    [-13.5, -0.5, 2.6],
-    [13.8, 0.8, 3.0],
-    [-9.5, -14.5, 2.2],
-    [7.5, -15, 1.8],
-    [-15.5, 9, 2.4],
-    [16, 8.5, 2.0],
-  ]);
   const shrubs = accent([
     [-13.2, 6.8, 1.8],
     [13.6, 6.2, 1.6],
@@ -290,12 +281,12 @@ export function planCourtyard(): CourtyardLayout {
     kerb.push({ x, z, yaw: -th - Math.PI / 2 });
   }
   return {
-    lanterns,
+    lanterns: placedProps('lantern'),
     shrubs,
-    boulders,
+    boulders: placedProps('boulder'),
     kerb,
-    gates: [{ x: pathX(gz), z: gz, yaw: Math.atan(PATH_SLOPE) }],
-    pavilions: [{ x: pathX(pz), z: pz, yaw: Math.atan(PATH_SLOPE) }],
+    gates: placedProps('gate'),
+    pavilions: placedProps('pavilion'),
     steppingStones,
   };
 }

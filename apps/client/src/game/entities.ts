@@ -89,6 +89,11 @@ export class EntityPresenter {
 
   afterTick(views: Iterable<CombatEntityView>, tick: number, events: readonly CombatEvent[]): void {
     for (const e of this.entries.values()) e.seenThisTick = false;
+    for (const ev of events) {
+      if (ev.type !== 'spawn') continue;
+      this.retired.delete(ev.id);
+      this.resetHistory(ev.id);
+    }
     const stillRetired = new Set<EntityId>();
 
     for (const v of views) {
@@ -110,8 +115,10 @@ export class EntityPresenter {
       const e = this.entries.get(ev.target);
       if (e && !e.dying && !e.local) this.startDeath(e, DEATH_LINGER);
     }
+    const localId = this.localId();
     for (const e of this.entries.values()) {
-      if (!e.seenThisTick && !e.dying && !e.local) this.startDeath(e, VANISH_LINGER);
+      if (e.local && e.id !== localId) this.entries.delete(e.id);
+      else if (!e.seenThisTick && !e.dying && !e.local) this.startDeath(e, VANISH_LINGER);
     }
   }
 

@@ -10,6 +10,7 @@ export const STRINGS = {
   dodgeButton: { 'zh-Hant': '閃避', en: 'Dodge' },
   hpLabel: { 'zh-Hant': '氣血', en: 'HP' },
   energyLabel: { 'zh-Hant': '雷勁', en: 'Thunder charge' },
+  wandererName: { 'zh-Hant': '散修', en: 'Wanderer' },
   poiseLabel: { 'zh-Hant': '破防', en: 'Poise' },
   defeated: { 'zh-Hant': '力竭', en: 'Defeated' },
   reviving: { 'zh-Hant': '調息中…', en: 'Recovering…' },

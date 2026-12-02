@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   EquirectangularReflectionMapping,
   LinearMipmapLinearFilter,
   Matrix4,
@@ -90,6 +91,23 @@ export function loadTextureSet(id: TextureSetId): Promise<PbrMaps> {
 
 let gltfLoader: GLTFLoader | null = null;
 
+function dequantized(geometry: BufferGeometry): BufferGeometry {
+  for (const name of Object.keys(geometry.attributes)) {
+    const a = geometry.getAttribute(name);
+    if (a instanceof BufferAttribute && a.array instanceof Float32Array) continue;
+    const n = a.itemSize;
+    const out = new Float32Array(a.count * n);
+    for (let i = 0; i < a.count; i++) {
+      out[i * n] = a.getX(i);
+      if (n > 1) out[i * n + 1] = a.getY(i);
+      if (n > 2) out[i * n + 2] = a.getZ(i);
+      if (n > 3) out[i * n + 3] = a.getW(i);
+    }
+    geometry.setAttribute(name, new BufferAttribute(out, n));
+  }
+  return geometry;
+}
+
 export function loadModel(id: ModelId): Promise<ModelPart[]> {
   let p = models.get(id);
   if (!p) {
@@ -101,7 +119,7 @@ export function loadModel(id: ModelId): Promise<ModelPart[]> {
       gltf.scene.traverse((o) => {
         const mesh = o as Mesh;
         if (!mesh.isMesh) return;
-        const geometry = mesh.geometry.clone().applyMatrix4(m.copy(mesh.matrixWorld));
+        const geometry = dequantized(mesh.geometry.clone()).applyMatrix4(m.copy(mesh.matrixWorld));
         parts.push({ geometry, material: Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material });
       });
       return parts;

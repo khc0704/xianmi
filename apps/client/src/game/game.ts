@@ -19,6 +19,7 @@ import {
 } from '@xianmi/shared';
 import { createSfx, type Sfx, type SfxContext } from '../audio/sfx';
 import type { InputFrame, InputSource } from '../input/input';
+import type { NetFrame, NetSession, RemoteView } from '../net';
 import type { QualitySettings } from '../platform/quality';
 import type { CharacterVisual } from '../render/characters';
 import type { Gfx } from '../render/renderer';
@@ -55,10 +56,12 @@ export interface GameDeps {
   input: InputSource;
   hud: Hud;
   quality: QualitySettings;
+  net?: NetSession;
 }
 
 const DEFAULT_SEED = 20261202;
 const RESPAWN_DELAY = 3;
+const ONLINE_RESPAWN_BANNER = 4.6;
 const WAVE_BANNER_SECONDS = 1.6;
 const BAR_LIFT = 0.35;
 const TEXT_LIFT = 0.15;
@@ -96,7 +99,7 @@ function storeMute(muted: boolean): void {
 
 export class Game {
   private readonly world: CombatWorld;
-  private readonly playerId: EntityId;
+  private playerId: EntityId;
   private readonly clock = new FixedStepClock(MOVEMENT_DT);
   private readonly flightLatch = new EdgeLatch();
   private readonly buttons = new CombatButtonLatch();
@@ -135,6 +138,10 @@ export class Game {
   private viewHeight = 1;
   private wasAirborne = false;
   private couldFight = true;
+  private netFrame: NetFrame | undefined;
+  private netTickOffset = 0;
+  private presentTick = 0;
+  private readonly remoteById = new Map<EntityId, RemoteView>();
 
   private readonly cameraTarget = new Vector3();
   private readonly cameraHint: CameraHint = { velocityX: 0, velocityZ: 0, flight01: 0 };
@@ -154,7 +161,8 @@ export class Game {
       walkable: PLATEAU_WALKABLE,
     });
     this.playerId = spawnPlayer(this.world, PLAYER_SPAWN);
-    this.spawner = arenaEnabledByUrl() ? new WaveSpawner(this.world.options.seed) : null;
+    this.spawner =
+      arenaEnabledByUrl() && !deps.net ? new WaveSpawner(this.world.options.seed) : null;
     this.presenter = new EntityPresenter(scene, player, () => this.playerId);
     this.screenFlash = createScreenFlash(container);
     this.hitfeel = new HitFeel(
@@ -225,6 +233,7 @@ export class Game {
   dispose(): void {
     void this.deps.gfx.renderer.setAnimationLoop(null);
     for (const fn of this.cleanup.splice(0)) fn();
+    this.deps.net?.close();
     this.sfx.stopAmbience?.();
     this.presenter.dispose();
     this.vfx.dispose();
@@ -306,6 +315,82 @@ export class Game {
   }
 
   private tick(): number {
+    const net = this.deps.net;
+    return (net?.online ? this.tickOnline(net) : undefined) ?? this.tickLocal();
+  }
+
+  private tickOnline(net: NetSession): number | undefined {
+    const aim = this.aimFor(this.netFrame?.self);
+    const pressed = this.buttons.consume();
+    const frame = net.tick({
+      move: { moveX: this.moveX, moveZ: this.moveZ, toggleFlight: this.flightLatch.consume() },
+      aimX: aim.x,
+      aimZ: aim.z,
+      pressed,
+    });
+    if (!frame) return undefined;
+    for (const slot of COMBAT_SLOTS) if (pressed[slot]) this.stats.pressed[slot]++;
+    if (frame.self.id !== this.playerId) this.adoptPlayer(frame.self.id);
+    this.netFrame = frame;
+    this.remoteById.clear();
+    for (const r of frame.remotes) this.remoteById.set(r.id, r);
+
+    let tick = frame.tick + this.netTickOffset;
+    if (tick <= this.presentTick) {
+      this.netTickOffset = this.presentTick + 1 - frame.tick;
+      tick = this.presentTick + 1;
+    }
+    this.presentTick = tick;
+
+    const events = this.injected.length
+      ? [...frame.events, ...this.injected.splice(0)]
+      : frame.events;
+    this.presenter.afterTick(frame.views, tick, events);
+    this.hitfeel.onTick(events, tick * MOVEMENT_DT, this.playerId);
+    this.vfx.onEvents(events, this.vfxContext);
+    this.sfx.onEvents(events, this.sfxContext);
+    this.spawnCombatText(events);
+    this.updateOnline(frame, events);
+
+    for (const e of events)
+      this.stats.eventCounts[e.type] = (this.stats.eventCounts[e.type] ?? 0) + 1;
+    this.stats.ticks++;
+    return events.length;
+  }
+
+  private adoptPlayer(id: EntityId): void {
+    this.hitfeel.forget(this.playerId);
+    this.playerId = id;
+    this.sfxContext.self = id;
+    this.respawnIn = null;
+    this.deps.camera.snap();
+  }
+
+  private updateOnline(frame: NetFrame, events: readonly CombatEvent[]): void {
+    const self = frame.self;
+    const selfUp = self.action !== 'dead';
+    let alive = 0;
+    let engaged = false;
+    for (const r of frame.remotes) {
+      if (!r.hostile || r.action === 'dead') continue;
+      alive++;
+      const d = Math.hypot(r.movement.x - self.movement.x, r.movement.z - self.movement.z);
+      if (selfUp && d <= ENGAGE_RADIUS) engaged = true;
+    }
+    this.stats.aliveEnemies = alive;
+    this.cameraHint.combat01 = engaged ? 1 : 0;
+
+    for (const e of events) {
+      if (e.type === 'death' && e.target === this.playerId) {
+        this.combatHud.banner(t('defeated'), ONLINE_RESPAWN_BANNER, 'defeat');
+      } else if (e.type === 'spawn' && e.id === this.playerId) {
+        this.hitfeel.forget(this.playerId);
+        this.deps.camera.snap();
+      }
+    }
+  }
+
+  private tickLocal(): number {
     const world = this.world;
     this.updateRespawn();
 
@@ -323,6 +408,7 @@ export class Game {
     const events = stepCombat(world, this.inputs);
     if (this.injected.length) events.push(...this.injected.splice(0));
 
+    this.presentTick = world.tick;
     this.presenter.afterTick(getEntities(world), world.tick, events);
     this.hitfeel.onTick(events, world.tick * MOVEMENT_DT, this.playerId);
     this.vfx.onEvents(events, this.vfxContext);
@@ -414,7 +500,7 @@ export class Game {
     input: InputFrame,
   ): void {
     const { camera, scenery, gfx, hud } = this.deps;
-    const renderTime = (this.world.tick - 1 + this.clock.alpha) * MOVEMENT_DT;
+    const renderTime = (this.presentTick - 1 + this.clock.alpha) * MOVEMENT_DT;
     const dt = Math.max(0, renderTime - this.renderTime);
     this.renderTime = renderTime;
 
@@ -439,7 +525,7 @@ export class Game {
 
     const uiDt = Math.min(realDt, UI_MAX_DT);
     this.floats.update(uiDt, this.project);
-    const view = getEntity(this.world, this.playerId);
+    const view = this.selfView();
     const thunderCharge = 1 - this.heavenCallCooldown.update(view?.cooldowns?.skill2);
     this.combatHud.update(
       uiDt,
@@ -478,12 +564,22 @@ export class Game {
     return true;
   };
 
+  private selfView(): CombatEntityView | undefined {
+    return this.netFrame?.self.id === this.playerId
+      ? this.netFrame.self
+      : getEntity(this.world, this.playerId);
+  }
+
   private enemyBars(): EnemyBarInfo[] {
     const bars: EnemyBarInfo[] = [];
     const screen = { x: 0, y: 0 };
     for (const e of this.presenter.all()) {
       const s = e.sample;
-      if (e.team !== 'enemy' || !s) continue;
+      if (!s || e.id === this.playerId) continue;
+      const remote = this.remoteById.get(e.id);
+      const isPlayer = e.team === 'player';
+      if (!isPlayer && e.team !== 'enemy') continue;
+      if (isPlayer && !remote) continue;
       const onScreen = this.project(
         e.position.x,
         e.position.y + BODY_HEIGHT[e.kind] + BAR_LIFT,
@@ -501,6 +597,8 @@ export class Game {
         sx: onScreen ? screen.x : undefined,
         sy: onScreen ? screen.y : undefined,
         dying: e.dying,
+        name: isPlayer ? remote?.name : undefined,
+        hostile: remote?.hostile,
       });
     }
     return bars;
@@ -526,6 +624,8 @@ export class Game {
     this.cleanup.push(
       installDevHook({
         world: this.world,
+        views: () => this.netFrame?.views ?? getEntities(this.world),
+        online: () => this.netFrame !== undefined,
         camera: this.deps.camera,
         stats: this.stats,
         playerId: () => this.playerId,

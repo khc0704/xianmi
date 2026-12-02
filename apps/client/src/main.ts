@@ -10,6 +10,7 @@ import { createFollowCamera } from './game/camera';
 import { createInput } from './input/input';
 import { createHud } from './ui/hud';
 import { Game } from './game/game';
+import { createNetSessionFromUrl } from './game/online';
 
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
@@ -25,7 +26,20 @@ async function boot(): Promise<void> {
   const input = createInput(container, quality);
   const hud = createHud(container, { backend: gfx.backend, quality });
 
-  const game = new Game({ container, gfx, scene, scenery, camera, player, input, hud, quality });
+  const net = createNetSessionFromUrl();
+  net?.connect();
+  const game = new Game({
+    container,
+    gfx,
+    scene,
+    scenery,
+    camera,
+    player,
+    input,
+    hud,
+    quality,
+    net,
+  });
   game.start();
 }
 

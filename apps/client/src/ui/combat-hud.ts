@@ -14,6 +14,8 @@ export interface EnemyBarInfo {
   sx?: number;
   sy?: number;
   dying: boolean;
+  name?: string;
+  hostile?: boolean;
 }
 
 export interface PlayerBarInfo {
@@ -46,6 +48,8 @@ interface ChipState {
 
 interface EnemyBar {
   el: HTMLDivElement;
+  name: HTMLSpanElement;
+  frame: HTMLDivElement;
   fill: HTMLDivElement;
   chip: HTMLDivElement;
   poise: HTMLDivElement;
@@ -129,11 +133,15 @@ export function createCombatHud(container: HTMLElement): CombatHud {
     const pipRow = document.createElement('div');
     pipRow.className = 'xm-pips';
     const pips = [0, 1, 2].map(() => pipRow.appendChild(document.createElement('span')));
-    el.append(b.frame, poise, pipRow);
+    const name = document.createElement('span');
+    name.className = 'xm-ebar-name';
+    el.append(name, b.frame, poise, pipRow);
     el.style.display = 'none';
     ebarLayer.appendChild(el);
     pool.push({
       el,
+      name,
+      frame: b.frame,
       fill: b.fill,
       chip: b.chip,
       poise,
@@ -197,19 +205,26 @@ export function createCombatHud(container: HTMLElement): CombatHud {
       const hasPoise = e.poise !== undefined && e.maxPoise !== undefined && e.maxPoise > 0;
       const poise01 = hasPoise ? clamp01(e.poise! / e.maxPoise!) : 1;
       const engaged = e.hp < e.maxHp || e.marks > 0 || poise01 < 1;
-      if (!engaged || e.sx === undefined || e.sy === undefined) continue;
+      if ((!engaged && !e.name) || e.sx === undefined || e.sy === undefined) continue;
       const b = claim(e);
       if (!b) continue;
       seen.add(e.id);
       const hp01 = e.maxHp > 0 ? clamp01(e.hp / e.maxHp) : 0;
       stepChip(b.chip01, hp01, dt);
       b.el.style.transform = `translate3d(${e.sx.toFixed(1)}px, ${e.sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-      const key = `${hp01.toFixed(3)}|${b.chip01.value.toFixed(3)}|${poise01.toFixed(3)}|${e.marks}|${e.dying}`;
+      const key = `${hp01.toFixed(3)}|${b.chip01.value.toFixed(3)}|${poise01.toFixed(3)}|${e.marks}|${e.dying}|${engaged}|${e.name}|${e.hostile}`;
       if (key === b.shownKey) continue;
       b.shownKey = key;
+      b.name.textContent = e.name ?? '';
+      b.name.style.display = e.name ? '' : 'none';
+      b.frame.style.display = engaged ? '' : 'none';
+      b.el.classList.toggle('is-hostile', e.hostile === true);
+      b.el.classList.toggle('is-friendly', e.hostile === false);
       b.fill.style.transform = scaleX(hp01);
       b.chip.style.transform = scaleX(b.chip01.value);
-      b.poise.style.display = hasPoise ? '' : 'none';
+      b.poise.style.display = hasPoise && engaged ? '' : 'none';
+      const pipRow = b.pips[0]?.parentElement;
+      if (pipRow) pipRow.style.display = engaged ? '' : 'none';
       b.poiseFill.style.transform = scaleX(poise01);
       b.poise.classList.toggle('is-broken', hasPoise && poise01 === 0);
       b.pips.forEach((p, i) => p.classList.toggle('is-lit', i < e.marks));

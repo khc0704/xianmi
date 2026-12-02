@@ -71,7 +71,7 @@ const cooldowns: Partial<Record<CombatButton, number>> = {
 };
 let last = performance.now();
 let elapsed = Number(params.get('t') ?? 0);
-let floatTimer = Number.isFinite(frozenAt) ? 1.4 - Math.max(0, frozenAt - 0.3) : 0;
+let floatTimer = Number.isFinite(frozenAt) ? 1.4 - Math.max(0, frozenAt - elapsed - 0.3) : 0;
 if (params.get('toast')) hud.toast(t(params.get('toast') === 'on' ? 'unmuted' : 'muted'));
 const bannerParam = params.get('banner');
 if (bannerParam !== '0') {

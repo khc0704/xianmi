@@ -78,11 +78,115 @@ export function rimDistance(x: number, z: number): number {
   return rimAt(dir).radius - r;
 }
 
-export function walkableDistance(x: number, z: number): number {
+export type PlateauPropKind = 'gate' | 'pavilion' | 'lantern' | 'boulder' | 'pine' | 'peach' | 'bamboo';
+
+export interface PlateauProp {
+  readonly kind: PlateauPropKind;
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly size: number;
+}
+
+export interface Obstacle {
+  readonly x: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+const prop = (kind: PlateauPropKind, x: number, z: number, yaw: number, size = 1): PlateauProp => ({ kind, x, z, yaw, size });
+
+export const PLATEAU_PROPS: readonly PlateauProp[] = [
+  prop('gate', -4.42, -9.91, -0.09),
+  prop('pavilion', -1.12, -38.5, -0.09),
+  prop('lantern', -6.54, -12.81, 0),
+  prop('lantern', -2.34, -12.81, 0),
+  prop('lantern', -6.38, -18.31, 0),
+  prop('lantern', -2.18, -18.31, 0),
+  prop('lantern', 10.9, -3.98, 0.35),
+  prop('lantern', 11.08, 3.43, -0.3),
+  prop('lantern', -11.08, 3.43, -2.84),
+  prop('boulder', -13.5, -0.5, 0.7, 2.6),
+  prop('boulder', 13.8, 0.8, 3.1, 3),
+  prop('boulder', -9.5, -14.5, 5.5, 2.2),
+  prop('boulder', 7.5, -15, 7.9, 1.8),
+  prop('boulder', -15.5, 9, 10.3, 2.4),
+  prop('boulder', 16, 8.5, 12.7, 2),
+  prop('pine', -15.5, 4, 0.49, 0.75),
+  prop('pine', 16.5, -1.5, 2.58, 0.75),
+  prop('pine', -19.96, -38.42, 4.68, 1.16),
+  prop('pine', 10.5, -40.97, 5.5, 0.96),
+  prop('pine', 40.08, -28.61, 1.14, 1.08),
+  prop('pine', -39.11, -32.38, 1.37, 1.19),
+  prop('pine', -8.49, -40.01, 2.82, 0.98),
+  prop('pine', 22.54, -36.69, 0.03, 1.05),
+  prop('pine', -31, -8, 2.81, 0.86),
+  prop('pine', -54, 6, 3.42, 0.9),
+  prop('pine', -27, 34, 0.59, 1.02),
+  prop('pine', -12, 45, 5.02, 1.02),
+  prop('pine', 24, 40, 3.06, 0.91),
+  prop('pine', 47, 28, 1.44, 1.18),
+  prop('pine', -49, -18, 3.53, 1.04),
+  prop('pine', 12, -36, 5.5, 1.03),
+  prop('peach', 12.5, 9.5, 0.96, 1.05),
+  prop('peach', -12.5, 10.5, 2.16, 1.05),
+  prop('peach', -26, -12, 2.25, 1.05),
+  prop('peach', 27, -15, 4.02, 1.11),
+  prop('peach', -30, 13, 3.4, 1),
+  prop('bamboo', 39.6, -1.52, 0.89, 0.93),
+  prop('bamboo', 35.44, 15.58, 1.39, 1.12),
+  prop('bamboo', 47.65, 10.58, 2.11, 1.13),
+  prop('bamboo', 35.24, 11.79, 5.12, 0.92),
+  prop('bamboo', 44.51, -2.13, 2.85, 1),
+  prop('bamboo', 42.61, 13.83, 1.77, 1.1),
+  prop('bamboo', 36.91, 11.56, 3.71, 1.14),
+  prop('bamboo', 37.72, 16.04, 2.32, 0.98),
+  prop('bamboo', 40.86, 13.77, 2.67, 1.03),
+];
+
+export const GATE_PILLAR_OFFSET = 2.2;
+
+const OBSTACLE_RADIUS: Record<Exclude<PlateauPropKind, 'gate'>, number> = {
+  pavilion: 3.1,
+  lantern: 0.45,
+  boulder: 0.42,
+  pine: 0.55,
+  peach: 0.5,
+  bamboo: 0.9,
+};
+
+function obstaclesOf(p: PlateauProp): Obstacle[] {
+  if (p.kind !== 'gate') return [{ x: p.x, z: p.z, r: OBSTACLE_RADIUS[p.kind] * p.size }];
+  const ox = exactCos(p.yaw) * GATE_PILLAR_OFFSET;
+  const oz = -exactSin(p.yaw) * GATE_PILLAR_OFFSET;
+  return [
+    { x: p.x - ox, z: p.z - oz, r: 0.55 },
+    { x: p.x + ox, z: p.z + oz, r: 0.55 },
+  ];
+}
+
+export const PLATEAU_OBSTACLES: readonly Obstacle[] = PLATEAU_PROPS.flatMap(obstaclesOf);
+
+export function obstacleDistance(x: number, z: number): number {
+  let best = Infinity;
+  for (const o of PLATEAU_OBSTACLES) {
+    const dx = x - o.x;
+    const dz = z - o.z;
+    const d = Math.sqrt(dx * dx + dz * dz) - o.r;
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function rimWalkableDistance(x: number, z: number): number {
   const { r, dir } = polar(x, z);
   const rim = rimAt(dir);
   const tilt = rim.slope / rim.radius;
   return (rim.radius - r) / Math.sqrt(1 + tilt * tilt) - WALK_EDGE_MARGIN;
+}
+
+export function walkableDistance(x: number, z: number): number {
+  return Math.min(rimWalkableDistance(x, z), obstacleDistance(x, z));
 }
 
 export const PLATEAU_WALKABLE = { distanceToEdge: walkableDistance } as const;
@@ -124,5 +228,5 @@ export function waterDistance(x: number, z: number): number {
 }
 
 export function isLand(x: number, z: number, margin = 2): boolean {
-  return rimDistance(x, z) > margin && waterDistance(x, z) > 0.4;
+  return rimDistance(x, z) > margin && waterDistance(x, z) > 0.4 && obstacleDistance(x, z) > margin;
 }

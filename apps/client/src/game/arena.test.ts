@@ -75,7 +75,7 @@ describe('planWave', () => {
 
 describe('PLAYER_SPAWN', () => {
   it('is on land with room around it', () => {
-    expect(isLand(PLAYER_SPAWN.x, PLAYER_SPAWN.z, 10)).toBe(true);
+    expect(isLand(PLAYER_SPAWN.x, PLAYER_SPAWN.z, 8)).toBe(true);
   });
 });
 

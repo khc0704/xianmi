@@ -28,6 +28,8 @@ export interface DevAccess {
   camera: FollowCamera;
   stats: GameStats;
   playerId(): EntityId;
+  views(): Iterable<CombatEntityView>;
+  online(): boolean;
   press(slot: CombatButton, count: number): void;
   inject(events: CombatEvent[]): void;
   muted(): boolean;
@@ -73,6 +75,7 @@ export interface XianmiDebugHook {
   screenOf(id: EntityId): { x: number; y: number } | undefined;
   project(x: number, y: number, z: number): { x: number; y: number } | undefined;
   readonly cameraZoom: number;
+  readonly online: boolean;
   readonly cameraLookAt: { x: number; y: number; z: number };
 }
 
@@ -171,7 +174,11 @@ function fakeEvents(
 
 export function installDevHook(access: DevAccess): () => void {
   const { world, camera, stats } = access;
-  const player = () => getEntity(world, access.playerId());
+  const player = () => {
+    const id = access.playerId();
+    for (const v of access.views()) if (v.id === id) return v;
+    return undefined;
+  };
   const hook: XianmiDebugHook = {
     get state() {
       const p = player();
@@ -208,8 +215,11 @@ export function installDevHook(access: DevAccess): () => void {
     get muted() {
       return access.muted();
     },
+    get online() {
+      return access.online();
+    },
     entities: () =>
-      [...getEntities(world)].map((v) => ({
+      [...access.views()].map((v) => ({
         id: v.id,
         kind: v.kind,
         team: v.team,

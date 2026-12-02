@@ -614,7 +614,7 @@ export class Recipes {
       L.emit(now);
     }
     this.flash(x, y, z, 0.4, 1.4, windup, THUNDER, 0.8);
-    this.decal(DecalKind.Sigil, x, z, radius, this.rand() * TAU, 0, windup + 0.08, THUNDER, 0.55, 1, this.rand() * TAU);
+    this.decal(DecalKind.Sigil, x, z, radius, this.rand() * TAU, 0, windup + 0.08, THUNDER, 0.75, 1, this.rand() * TAU);
   }
 
   heavenStrike(x: number, z: number, radius: number): void {

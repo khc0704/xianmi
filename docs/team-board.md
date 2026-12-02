@@ -8,7 +8,7 @@
 | 地圖資料移至共用 | 技術美術 #1 | M1 | `packages/shared/src/zones/` | 完成 | — |
 | 世界觀感重做（寫實光影、材質庫、場景） | 技術美術 #1 | M1 | `render/` 中除生物與特效以外的檔案、`packages/shared/src/zones/` | 第一版完成（寫實 PBR、CC0 貼圖、陰影、牌坊 / 亭 / 石燈 / 松桃、雲海石柱）；障礙資料進行中 | `handoff/ta-world.md` |
 | 所有生物：主角、怪物、戰鬥姿勢、劍光 | 技術美術 #2 | M1 | `render/enemies.ts`、`render/enemy-*.ts`、`render/characters.ts`、`render/character-*.ts` | 完成（PBR 生物三種、戰鬥姿勢、發光劍光、雷印；40 妖 + 1 石魈 83 draw calls） | `handoff/ta-creatures.md` |
-| 戰鬥特效 | 技術美術 #3 | M1 | `render/vfx.ts` 與新增的 `render/vfx-*.ts` | 進行中 | `handoff/ta-vfx.md` |
+| 戰鬥特效 | 技術美術 #3 | M1 | `render/vfx.ts` 與新增的 `render/vfx-*.ts` | 完成（發光特效全套、最多 5 draw calls、特效實驗室）；收尾調整中 | `handoff/ta-vfx.md` |
 | 移動模擬、遊戲迴圈、鏡頭、輸入 | 客戶端 #1 | M0 | — | 完成 | — |
 | 戰鬥操作、整合、卡肉、傷害數字、HUD（邏輯） | 客戶端 #1 | M1 | `game/`、`input/*.ts`、`ui/*.ts`、`platform/`、`main.ts` | 完成（觸控 36 項、桌機輸入、定位檢查通過） | `handoff/client-combat.md` |
 | 戰鬥鏡頭構圖、飄字安全區 | 客戶端 #1 | M1 | `game/camera.ts`、`game/`、`ui/damage-numbers.ts` | 完成（固定 40°、角色佔畫面 13%、角度不變有測試） | `handoff/client-camera.md` |

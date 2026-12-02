@@ -45,7 +45,16 @@ import {
   type SurfaceNodes,
 } from './surfaces';
 import { mergeGeometries, paintBy, tube } from './geometry';
-import { CLEAR_RADIUS, isLand, rimRadius, streamCoords, waterDistance, STREAM_DIR, STREAM_ORIGIN } from '@xianmi/shared';
+import {
+  CLEAR_RADIUS,
+  PLATEAU_PROPS,
+  rimDistance,
+  rimRadius,
+  streamCoords,
+  waterDistance,
+  STREAM_DIR,
+  STREAM_ORIGIN,
+} from '@xianmi/shared';
 import { fbm2, rng, valueNoise3 } from './random';
 import type { Footprint } from './terrain';
 
@@ -285,74 +294,25 @@ export function planProps(keepout: Keepout[] = []): PropPlan {
   const fp = (x: number, z: number, radius: number, ao: number, moss: number) =>
     plan.footprints.push({ x, z, radius, ao, moss });
 
-  const rimPines = [-2.45, -2.05, -1.78, -1.32, -1.02, -0.62];
-  rimPines.forEach((th, i) => {
-    const d = rimRadius(th) - 2.2 - r() * 1.5;
-    const x = Math.cos(th) * d;
-    const z = Math.sin(th) * d;
-    const p: Placement = { x, z, yaw: r() * 6.28, scale: 0.85 + r() * 0.35, tilt: 0.18 + r() * 0.15, tiltDir: th };
-    (i % 2 ? plan.pinesA : plan.pinesB).push(p);
-    fp(x, z, 2.6, 0.5, 0.7);
-  });
-  const pineSpots: [number, number][] = [
-    [-31, -8],
-    [-54, 6],
-    [-27, 34],
-    [-12, 45],
-    [24, 40],
-    [47, 28],
-    [-49, -18],
-    [12, -36],
-  ];
-  const accents: [number, number, 'pine' | 'peach'][] = [
-    [-15.5, 4, 'pine'],
-    [16.5, -1.5, 'pine'],
-    [12.5, 9.5, 'peach'],
-    [-12.5, 10.5, 'peach'],
-  ];
-  accents.forEach(([x, z, kind]) => {
-    if (!isLand(x, z, 3) || waterDistance(x, z) < 3) return;
-    const p = { x, z, yaw: r() * 6.28, scale: kind === 'pine' ? 0.75 : 1.05 };
-    if (kind === 'pine') plan.pinesA.push(p);
-    else plan.plum.push(p);
-    fp(x, z, 2.4, 0.45, 0.5);
-  });
-  pineSpots.forEach(([x, z], i) => {
-    if (!isLand(x, z, 3) || !clearOK(x, z, 2)) return;
-    (i % 2 ? plan.pinesB : plan.pinesA).push({ x, z, yaw: r() * 6.28, scale: 0.8 + r() * 0.4 });
-    fp(x, z, 2.8, 0.45, 0.5);
-  });
-
-  for (let i = 0; i < 9; i++) {
-    const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * 10;
-    const x = 41 + Math.cos(a) * d;
-    const z = 6 + Math.sin(a) * d * 1.3;
-    if (!isLand(x, z, 3) || !clearOK(x, z, 3)) continue;
-    plan.bamboo.push({ x, z, yaw: r() * 6.28, scale: 0.85 + r() * 0.3 });
-    fp(x, z, 2.4, 0.45, 0.4);
-  }
-
-  const plumSpots: [number, number][] = [
-    [-26, -12],
-    [27, -15],
-    [-30, 13],
-  ];
-  plumSpots.forEach(([x, z]) => {
-    let px = x;
-    let pz = z;
-    for (let k = 0; k < 20 && (!isLand(px, pz, 3) || !clearOK(px, pz, 1)); k++) {
-      px = x + (r() - 0.5) * 8;
-      pz = z + (r() - 0.5) * 8;
+  let pines = 0;
+  for (const p of PLATEAU_PROPS) {
+    const place: Placement = { x: p.x, z: p.z, yaw: p.yaw, scale: p.size };
+    if (p.kind === 'pine') {
+      const onEdge = rimDistance(p.x, p.z) < 6;
+      (pines++ % 2 ? plan.pinesB : plan.pinesA).push(onEdge ? { ...place, tilt: 0.24, tiltDir: Math.atan2(p.z, p.x) } : place);
+      fp(p.x, p.z, 2.6, 0.45, 0.6);
+    } else if (p.kind === 'peach') {
+      plan.plum.push(place);
+      fp(p.x, p.z, 2.2, 0.45, 0.6);
+    } else if (p.kind === 'bamboo') {
+      plan.bamboo.push(place);
+      fp(p.x, p.z, 2.4, 0.45, 0.4);
     }
-    if (!isLand(px, pz, 3)) return;
-    plan.plum.push({ x: px, z: pz, yaw: r() * 6.28, scale: 1 + r() * 0.2 });
-    fp(px, pz, 2.2, 0.45, 0.6);
-  });
+  }
 
   for (let i = 0; i < 26; i++) {
     const th = -Math.PI + r() * Math.PI * 2;
-    const d = rimRadius(th) - 1.5 - r() * 4;
+    const d = rimRadius(th) - 0.15 - r() * 0.3;
     const x = Math.cos(th) * d;
     const z = Math.sin(th) * d;
     if (!clearOK(x, z, 2) || waterDistance(x, z) < 1) continue;
@@ -360,26 +320,6 @@ export function planProps(keepout: Keepout[] = []): PropPlan {
     (r() < 0.45 ? plan.rocksTall : plan.rocksFlat).push({ x, z, yaw: r() * 6.28, scale: s });
     fp(x, z, s * 1.3, 0.6, 0.85);
   }
-  for (let i = 0; i < 9; i++) {
-    const a = r() * Math.PI * 2;
-    const x = -40 + Math.cos(a) * 13.5;
-    const z = 19 + Math.sin(a) * 13.5;
-    if (!clearOK(x, z, 1) || !isLand(x, z, 2)) continue;
-    const s = 0.6 + r() * 1.0;
-    (i % 3 ? plan.rocksFlat : plan.rocksTall).push({ x, z, yaw: r() * 6.28, scale: s });
-    fp(x, z, s * 1.3, 0.55, 0.9);
-  }
-  for (const pine of [...plan.pinesA, ...plan.pinesB, ...plan.plum]) {
-    if (r() < 0.4) continue;
-    const a = r() * 6.28;
-    const x = pine.x + Math.cos(a) * 2.2;
-    const z = pine.z + Math.sin(a) * 2.2;
-    if (!clearOK(x, z, 1) || !isLand(x, z, 1)) continue;
-    const s = 0.5 + r() * 0.6;
-    plan.rocksTall.push({ x, z, yaw: r() * 6.28, scale: s });
-    fp(x, z, s * 1.2, 0.5, 0.8);
-  }
-
   return plan;
 }
 

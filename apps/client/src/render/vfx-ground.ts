@@ -268,7 +268,8 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const sigilFade = smoothstep(0, 0.15, age).mul(float(1).sub(smoothstep(0.82, 1, t01)));
   const sigilFlare = float(1).add(smoothstep(0.7, 0.95, t01).mul(0.6));
   const sigilEmit = glow.mul(sigilMask.mul(1.3)).add(core.mul(pow(sigilMask, 2).mul(0.3))).mul(sigilFade).mul(sigilFlare);
-  const sigilA = sigilMask.mul(0.6).mul(sigilFade);
+  const ringShadow = max(max(band(u, 0.96, 0.03), band(u, 0.86, 0.024)), band(u, 0.52, 0.026));
+  const sigilA = max(sigilMask.mul(0.85), ringShadow.mul(0.4).mul(step(u, sigilReveal))).mul(sigilFade);
 
   const emit = select(
     is(kind, DecalKind.Burst),
@@ -307,7 +308,7 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const matter = select(
     is(kind, DecalKind.Portal),
     colorUniform(VFX_HEX.miasma),
-    select(is(kind, DecalKind.Sigil).or(is(kind, DecalKind.Ring)), glow.mul(0.12), colorUniform(VFX_HEX.scorch)),
+    select(is(kind, DecalKind.Sigil).or(is(kind, DecalKind.Ring)), glow.mul(0.08), colorUniform(VFX_HEX.scorch)),
   );
   setOverAdd(m, matter, clamp(alpha.mul(matterOpacity), 0, 1), max(emit.mul(intensity), vec3(0, 0, 0)));
   return m;

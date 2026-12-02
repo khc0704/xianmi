@@ -2,7 +2,6 @@
   --xm-dock-lift: 0px;
   position: absolute;
   inset: 0;
-  z-index: 14;
   pointer-events: none;
   -webkit-user-select: none;
   user-select: none;
@@ -74,6 +73,7 @@
 
 .xm-player {
   position: absolute;
+  z-index: 14;
   left: 50%;
   bottom: calc(var(--xm-dock-bottom) + var(--xm-dock-lift));
   transform: translateX(-50%);
@@ -255,6 +255,7 @@
 .xm-ebars {
   position: absolute;
   inset: 0;
+  z-index: 11;
   overflow: hidden;
 }
 .xm-ebar {
@@ -403,6 +404,7 @@
 
 .xm-banner {
   position: absolute;
+  z-index: 15;
   left: 50%;
   top: 25%;
   display: grid;
@@ -518,6 +520,7 @@
 
 .xm-toast {
   position: absolute;
+  z-index: 15;
   left: 50%;
   top: calc(env(safe-area-inset-top, 0px) + 18px);
   transform: translate(-50%, -6px);

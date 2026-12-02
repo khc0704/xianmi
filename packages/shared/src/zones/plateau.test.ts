@@ -3,12 +3,15 @@ import { exactCos, exactSin } from './exact-math';
 import {
   CLEAR_RADIUS,
   LAKE,
+  PLATEAU_OBSTACLES,
+  PLATEAU_PROPS,
   PLATEAU_WALKABLE,
   STREAM,
   STREAM_DIR,
   STREAM_ORIGIN,
   WALK_EDGE_MARGIN,
   isLand,
+  obstacleDistance,
   rimDistance,
   rimRadius,
   walkableDistance,
@@ -80,6 +83,7 @@ describe('plateau rim', () => {
       const x = r * Math.cos(t);
       const z = r * Math.sin(t);
       const d = walkableDistance(x, z);
+      if (obstacleDistance(x, z) <= Math.abs(d) + 0.5) continue;
       const brute = bruteEdgeDistance(x, z);
       expect(Math.abs(Math.abs(d) - brute)).toBeLessThan(0.08 + 0.06 * brute);
     }
@@ -95,5 +99,40 @@ describe('plateau water', () => {
     expect(waterDistance(x, z)).toBeLessThan(-0.5);
     expect(isLand(x, z)).toBe(false);
     expect(isLand(0, 0)).toBe(true);
+  });
+});
+
+describe('plateau obstacles', () => {
+  it('carves every obstacle out of the walkable area', () => {
+    expect(PLATEAU_OBSTACLES.length).toBeGreaterThan(PLATEAU_PROPS.length - 1);
+    for (const o of PLATEAU_OBSTACLES) {
+      expect(walkableDistance(o.x, o.z)).toBeLessThan(0);
+      expect(walkableDistance(o.x, o.z)).toBeCloseTo(Math.min(-o.r, walkableDistance(o.x, o.z)), 9);
+      expect(isLand(o.x, o.z)).toBe(false);
+      expect(walkableDistance(o.x + o.r + 0.3, o.z)).toBeLessThan(0.31);
+    }
+  });
+
+  it('blocks a walk through an obstacle with keepOnWalkable', async () => {
+    const { keepOnWalkable } = await import('../combat/walkable');
+    const lantern = PLATEAU_PROPS.find((p) => p.kind === 'lantern')!;
+    const from = { x: lantern.x - 1.5, z: lantern.z, vx: 0, vz: 0, mode: 'ground' } as const;
+    const to = { ...from, x: lantern.x, vx: 6 };
+    const kept = keepOnWalkable(PLATEAU_WALKABLE, from as never, to as never, 0.3);
+    expect(Math.hypot(kept.x - lantern.x, kept.z - lantern.z)).toBeGreaterThan(0.45 + 0.29);
+  });
+
+  it('keeps the spawn point and the plaza clear', () => {
+    expect(obstacleDistance(0, 0)).toBeGreaterThan(8.5);
+    for (let t = 0; t < Math.PI * 2; t += 0.05) {
+      expect(walkableDistance(Math.cos(t) * 8, Math.sin(t) * 8)).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('keeps every obstacle on the plateau and off the water', () => {
+    for (const o of PLATEAU_OBSTACLES) {
+      expect(rimDistance(o.x, o.z)).toBeGreaterThan(o.r);
+      expect(waterDistance(o.x, o.z)).toBeGreaterThan(o.r * 0.5);
+    }
   });
 });
