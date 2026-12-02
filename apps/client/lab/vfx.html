@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>仙覓 vfx lab</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #a9cdea; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; width: 100%; height: 100%; }
+      #hud {
+        position: fixed; left: 8px; top: 8px; padding: 4px 8px; white-space: pre;
+        font: 12px/1.4 ui-monospace, monospace; color: #e8eef6; background: rgba(14, 20, 32, 0.72);
+      }
+      #hud[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <script type="module" src="../src/render/lab/vfx-lab.ts"></script>
+  </body>
+</html>

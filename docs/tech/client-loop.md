@@ -75,8 +75,11 @@
 ## 音效整合
 
 - 合約 `apps/client/src/audio/sfx.ts`（客戶端 #2 負責）：`createSfx()` → `unlock()`、`onEvents(events, ctx)`、`setMuted()`、`muted`。
-- 第一個使用者手勢（pointerdown / touchend / keydown，捕獲階段）呼叫 `unlock()`；每 tick 呼叫 `onEvents`，`ctx.listener` 是玩家視覺位置；
-  M 鍵切換靜音並存到 `localStorage['xianmi.muted']`。
+- 第一個使用者手勢（pointerdown / touchend / keydown，捕獲階段）呼叫 `unlock()`；每 tick 呼叫 `onEvents`，
+  `ctx = { listener: { x, z, yaw }, positionOf, self: playerId }`：`listener` 是玩家視覺位置、`yaw` 是鏡頭 yaw（目前固定 0），
+  `positionOf` 給視覺（卡肉延遲後）位置，`self` 讓音效分辨「玩家自己」的受擊與閃避。
+- `start()` 時呼叫 `startAmbience?.()`（解鎖前呼叫會被記住，解鎖後淡入）；`dispose()` 時 `stopAmbience?.()`。
+- M 鍵切換靜音並存到 `localStorage['xianmi.muted']`。
 
 ## 開發掛勾 `window.__xianmi`（僅 dev）
 

@@ -225,7 +225,7 @@ function getAssets(): Assets {
     glowColor: '#ff2a14',
     glowGain: 5,
     rimColor: '#ff2d55',
-    rimGain: 0.35,
+    rimGain: 0.2,
     rimPower: 3,
     emberColor: '#ff4a1a',
     height: 0.95,

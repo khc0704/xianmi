@@ -268,7 +268,7 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
   const fromTop = clamp(p.y.div(o.height), 0, 1);
   const keep = erosion.mul(0.7).add(float(1).sub(fromTop).mul(0.28)).add(0.02);
   const dissolve = fx.y;
-  const edge = float(1).sub(smoothstep(0, 0.09, keep.sub(dissolve))).mul(step(0.001, dissolve));
+  const edge = float(1).sub(smoothstep(0, 0.05, keep.sub(dissolve))).mul(step(0.001, dissolve));
 
   const flash = fx.x;
   const view = positionView.negate().normalize();
@@ -285,7 +285,7 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
     .mul(glow.x)
     .add(vcol(o.rimColor).mul(rim))
     .add(vec3(1, 0.95, 0.86).mul(flash.mul(1.4)))
-    .add(vcol(o.emberColor).mul(edge.mul(4)));
+    .add(vcol(o.emberColor).mul(edge.mul(2.5)));
   if (s.height && o.bump) m.normalNode = bumpedNormal(s.height, o.bump);
   m.maskNode = keep.greaterThan(dissolve);
   return m;

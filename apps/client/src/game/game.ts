@@ -133,7 +133,7 @@ export class Game {
   private readonly cameraHint: CameraHint = { velocityX: 0, velocityZ: 0, flight01: 0 };
   private readonly projected = new Vector3();
   private readonly rayPoint = new Vector3();
-  private readonly listener = { x: 0, z: 0 };
+  private readonly listener = { x: 0, z: 0, yaw: 0 };
   private readonly vfxContext: VfxContext;
   private readonly sfxContext: SfxContext;
 
@@ -163,7 +163,12 @@ export class Game {
     this.floats = createDamageNumbers(container, { reducedMotion });
     this.combatHud = createCombatHud(container);
     this.vfxContext = { positionOf: this.presenter.positionOf };
-    this.sfxContext = { listener: this.listener, positionOf: this.presenter.positionOf };
+    this.listener.yaw = camera.yaw;
+    this.sfxContext = {
+      listener: this.listener,
+      positionOf: this.presenter.positionOf,
+      self: this.playerId,
+    };
   }
 
   start(): void {
@@ -206,12 +211,14 @@ export class Game {
     onResize();
     this.paused = document.hidden;
     this.installDevHook();
+    this.sfx.startAmbience?.();
     void gfx.renderer.setAnimationLoop((now: number) => this.frame(now));
   }
 
   dispose(): void {
     void this.deps.gfx.renderer.setAnimationLoop(null);
     for (const fn of this.cleanup.splice(0)) fn();
+    this.sfx.stopAmbience?.();
     this.presenter.dispose();
     this.vfx.dispose();
     this.floats.dispose();
@@ -399,6 +406,7 @@ export class Game {
       this.cameraHint.flight01 = s.altitude / MOVEMENT.flightAltitude;
       this.listener.x = s.x;
       this.listener.z = s.z;
+      this.listener.yaw = camera.yaw;
     }
     camera.update(frameDt, this.cameraTarget, this.cameraHint);
     scenery.update(frameDt, camera.focus);

@@ -3,12 +3,12 @@
 // CONTRACT: `buildScenery` + `Scenery` are consumed by main.ts and game/.
 import type { Scene, Vector3 } from 'three/webgpu';
 import type { QualitySettings } from '../platform/quality';
-import { applyWorldFog, createMist, createPetals, type FogKnobs } from './atmosphere';
+import { applyWorldFog, createCloudSea, createMist, createPetals, type FogKnobs } from './atmosphere';
 import { focusPoint } from './context';
 import { buildProps, planProps } from './flora';
 import { createLights } from './lighting';
 import { createSkyEnvironment } from './sky';
-import { buildTerrain } from './terrain';
+import { CLOUD_SEA_LEVEL, buildTerrain } from './terrain';
 
 export interface Scenery {
   /** Per-frame update for ambient animation. `focus` is the point the camera follows. */
@@ -33,8 +33,9 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const petalCount = Math.max(40, Math.min(600, Math.round(quality.particleBudget * 0.3)));
   const petals = createPetals(petalCount);
   const mist = createMist(tier === 'low' ? 10 : 18);
+  const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
 
-  const objects = [...terrain.meshes, ...props.meshes, petals.mesh, mist.mesh];
+  const objects = [...terrain.meshes, ...props.meshes, cloudSea.mesh, petals.mesh, mist.mesh];
   for (const o of objects) scene.add(o);
 
   return {
@@ -43,6 +44,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       focusPoint.value.copy(focus);
       lights.follow(focus);
       mist.update(dt, focus);
+      cloudSea.update(focus);
     },
     dispose: () => {
       for (const o of objects) scene.remove(o);
@@ -53,6 +55,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       props.dispose();
       petals.dispose();
       mist.dispose();
+      cloudSea.dispose();
     },
   };
 }

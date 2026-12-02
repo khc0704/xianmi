@@ -28,7 +28,8 @@
 - 表現：`game/entities.ts`、`ui/damage-numbers.ts`、`ui/combat-hud.ts`、`ui/screen-flash.ts`、`ui/strings.ts`。
 - `game/game.ts`：戰鬥世界（`walkable: PLATEAU_WALKABLE`）、波次、事件分派（卡肉/特效/音效/傷害數字）、
   復活、HUD（含「雷勁」能量線 = 天雷引冷卻恢復進度）、`game/dev-hook.ts`（`window.__xianmi`，含假事件 `fake(kind, target?)`）。
-- 音效只呼叫合約：第一個手勢 `unlock()`、每 tick `onEvents`、M 鍵 `setMuted` 並存 localStorage。
+- 音效只呼叫合約：第一個手勢 `unlock()`、每 tick `onEvents`（ctx 含 `self: playerId`、`listener.yaw`）、
+  `start()` 時 `startAmbience?.()`、`dispose()` 時 `stopAmbience?.()`、M 鍵 `setMuted` 並存 localStorage。
 - 單元測試：hitfeel、combat-input、hold-repeat、arena、entity-history、combat-text、cooldown-tracker（全綠）。
 - `scripts/touch-check.mjs` 第 3 節：戰鬥鍵可見/不重疊、點擊各 +1（經 `__xianmi.pressed`）、冷卻掃描、按住連擊、搖桿 + 攻擊同時、飛行時戰鬥鍵停用。
 - 第一版 D-020 改色（已被監製否決，視覺改由 UI 視覺設計師負責；結構與類別名保留）。

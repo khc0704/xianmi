@@ -472,7 +472,7 @@ function twoPartMaterial(
   m.positionNode = positionNode;
   const isCrown = smoothstep(0.04, 0.07, inkAttr().y);
   applySurface(m, mixSurfaces(wood, crown, isCrown), 0);
-  m.normalNode = bumpNormal(mix(wood.height, crown.height, isCrown), mix(float(0.5), float(crownBump), isCrown));
+  m.normalNode = bumpNormal(mix(wood.height, crown.height, isCrown), mix(float(0.04), float(crownBump), isCrown));
   return m;
 }
 
@@ -496,14 +496,14 @@ export function buildProps(plan: PropPlan): Props {
     'pine',
     surfaceNodes('bark', { scale: 1.6, moss: 0.3 }),
     surfaceNodes('needles', { scale: 1.2 }),
-    0.25,
+    0.05,
     windSway(0.25, 0.9),
   );
   const bambooMat = twoPartMaterial(
     'bamboo',
     surfaceNodes('bamboo', { scale: 2 }),
     surfaceNodes('foliage', { scale: 2 }),
-    0.1,
+    0.01,
     windSway(0.45, 1.4),
     DoubleSide,
   );
@@ -511,7 +511,7 @@ export function buildProps(plan: PropPlan): Props {
     'peach',
     surfaceNodes('bark', { scale: 2, moss: 0.15 }),
     surfaceNodes('blossom', { scale: 2 }),
-    0.1,
+    0.01,
     windSway(0.12, 1.1),
   );
   const rockMat = createSurfaceMaterial('rock', { name: 'rocks', scale: 1.1, moss: 0.75 });

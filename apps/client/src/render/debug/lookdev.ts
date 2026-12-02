@@ -1,10 +1,9 @@
-// Look-dev harness (not in the game build). URL params: docs/tech/ink-rendering.md.
+// Look-dev harness (not in the game build). URL params: docs/tech/rendering.md.
 import { PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
 import { detectQuality } from '../../platform/quality';
 import { createRenderer } from '../renderer';
 import { buildScenery } from '../scenery';
 import { createCultivator } from '../characters';
-import { paperColor } from '../palette';
 
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -35,8 +34,14 @@ async function main(): Promise<void> {
   }
   const target = new Vector3(ch.root.position.x, ch.root.position.y * 0.85 + 1.0, ch.root.position.z);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
+  const vec = (k: string) => q.get(k)?.split(',').map(Number) as [number, number, number] | undefined;
+  const eye = vec('eye');
+  const look = vec('look');
+  if (eye) camera.position.set(...eye);
+  if (look) target.set(...look);
+  if (eye || look) camera.far = 900;
+  camera.updateProjectionMatrix();
   camera.lookAt(target);
-  scene.background ??= paperColor;
 
   const preroll = num('t', 1.5);
   for (let t = 0; t < preroll; t += 1 / 60) ch.update(1 / 60, { speed01: speed, flying: fly });

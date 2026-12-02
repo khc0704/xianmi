@@ -26,7 +26,7 @@ export const skyColor = Fn(([dirIn]: [Vec3Node]) => {
 });
 
 export function skyBackgroundNode(): Vec3Node {
-  return skyColor(positionWorldDirection).mul(1.05);
+  return skyColor(positionWorldDirection).mul(1.3);
 }
 
 export function createSkyEnvironment(): Texture | null {

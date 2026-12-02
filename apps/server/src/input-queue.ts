@@ -1,4 +1,4 @@
-import type { MovementInput } from '@xianmi/shared';
+import { NO_BUTTONS, type DecodedInput } from '@xianmi/shared/protocol';
 
 export interface InputQueueOptions {
   max: number;
@@ -12,10 +12,16 @@ export type PushResult = 'queued' | 'stale' | 'overflow';
 
 interface Item {
   seq: number;
-  input: MovementInput;
+  input: DecodedInput;
 }
 
-const IDLE: MovementInput = { moveX: 0, moveZ: 0, toggleFlight: false };
+export const IDLE_INPUT: DecodedInput = {
+  move: { moveX: 0, moveZ: 0, toggleFlight: false },
+  aimX: 0,
+  aimZ: 0,
+  buttons: NO_BUTTONS,
+  viewTick: undefined,
+};
 
 export class InputQueue {
   private readonly items: Item[] = [];
@@ -23,7 +29,7 @@ export class InputQueue {
   private readonly driftTarget: number;
   lastQueuedSeq = -1;
   ackSeq = -1;
-  private last: MovementInput = IDLE;
+  private last: DecodedInput = IDLE_INPUT;
   private starved = 0;
   private windowMin = Number.POSITIVE_INFINITY;
   private windowTicks = 0;
@@ -38,7 +44,7 @@ export class InputQueue {
     return this.items.length;
   }
 
-  push(seq: number, input: MovementInput): PushResult {
+  push(seq: number, input: DecodedInput): PushResult {
     if (seq <= this.lastQueuedSeq) {
       this.stats.stale++;
       return 'stale';
@@ -53,7 +59,7 @@ export class InputQueue {
     return 'queued';
   }
 
-  next(): MovementInput {
+  next(): DecodedInput {
     this.windowMin = Math.min(this.windowMin, this.items.length);
     if (++this.windowTicks >= this.driftWindow) {
       let excess = Math.min(this.windowMin, this.items.length) - 1;
@@ -77,16 +83,35 @@ export class InputQueue {
     }
     this.stats.starvedTicks++;
     this.starved++;
-    if (this.starved > this.opts.starveMaxRepeat) return IDLE;
+    const viewTick = this.last.viewTick;
+    if (this.starved > this.opts.starveMaxRepeat) return viewTick === undefined ? IDLE_INPUT : { ...IDLE_INPUT, viewTick };
     const k = this.opts.starveDecay ** this.starved;
-    return { moveX: this.last.moveX * k, moveZ: this.last.moveZ * k, toggleFlight: false };
+    const move = this.last.move;
+    return {
+      move: { moveX: move.moveX * k, moveZ: move.moveZ * k, toggleFlight: false },
+      aimX: 0,
+      aimZ: 0,
+      buttons: NO_BUTTONS,
+      viewTick,
+    };
   }
 
   private dropOldest(): void {
     const dropped = this.items.shift();
     const head = this.items[0];
-    if (dropped?.input.toggleFlight && head) {
-      head.input = { ...head.input, toggleFlight: !head.input.toggleFlight };
-    }
+    if (!dropped || !head) return;
+    const d = dropped.input;
+    const h = head.input;
+    const toggle = d.move.toggleFlight !== h.move.toggleFlight;
+    const buttons = h.buttons | d.buttons;
+    const takeAim = d.buttons !== NO_BUTTONS && h.aimX === 0 && h.aimZ === 0;
+    if (toggle === h.move.toggleFlight && buttons === h.buttons && !takeAim) return;
+    head.input = {
+      ...h,
+      move: { ...h.move, toggleFlight: toggle },
+      buttons,
+      aimX: takeAim ? d.aimX : h.aimX,
+      aimZ: takeAim ? d.aimZ : h.aimZ,
+    };
   }
 }

@@ -1,7 +1,8 @@
-// Enemy visuals. Owner: technical artist #2 (enemies). CONTRACT: `createEnemyVisual` (consumed by game/).
-// Concepts, tuning knobs and costs: docs/tech/enemies.md.
+// Enemy visuals. Owner: technical artist #2 (creatures). CONTRACT: `createEnemyVisual` (consumed by game/).
+// Concepts, tuning knobs and costs: docs/tech/creatures.md.
 import type { EnemyKind } from '@xianmi/shared';
 import type { CharacterVisual } from './characters';
+import { createGolem, disposeGolemAssets } from './enemy-golem';
 import { createInkling, disposeInklingAssets } from './enemy-inkling';
 
 /**
@@ -11,6 +12,8 @@ import { createInkling, disposeInklingAssets } from './enemy-inkling';
  */
 export function createEnemyVisual(kind: EnemyKind): CharacterVisual {
   switch (kind) {
+    case 'stoneGolem':
+      return createGolem();
     case 'inkling':
     default:
       return createInkling();
@@ -20,4 +23,5 @@ export function createEnemyVisual(kind: EnemyKind): CharacterVisual {
 /** Free the shared per-kind assets. Only call once every enemy visual has been disposed. */
 export function disposeEnemyAssets(): void {
   disposeInklingAssets();
+  disposeGolemAssets();
 }

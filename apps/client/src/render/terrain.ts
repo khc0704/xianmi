@@ -204,9 +204,9 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   const n2 = surfaceNoiseAt(p.mul(0.07), 'g');
   const n3 = surfaceNoiseAt(p.mul(0.23), 'b');
 
-  const grass = surfaceNodes('grassGround');
-  const earth = surfaceNodes('earth', { scale: 1.3 });
-  const rock = surfaceNodes('rock', { scale: 1.4, moss: 0.35 });
+  const grass = surfaceNodes('grassGround', { projection: 'top' });
+  const earth = surfaceNodes('earth', { scale: 1.3, projection: 'top' });
+  const rock = surfaceNodes('rock', { scale: 1.4, moss: 0.35, projection: 'top' });
   const bank = smoothstep(2.4, 0.15, wd.add(n2.sub(0.5).mul(1.4))).mul(step(-0.3, wd));
   const worn = smoothstep(0.35, 0.8, contact).mul(0.7);
   const rimRock = smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6)));
@@ -224,7 +224,7 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   m.colorNode = surface.color.mul(float(1).sub(contact.mul(0.3)));
   m.roughnessNode = surface.roughness;
   m.metalnessNode = surface.metalness;
-  //m.normalNode = bumpNormal(surface.height, mix(float(0.28), float(0.5), water));
+  m.normalNode = bumpNormal(surface.height, mix(float(0.03), float(0.02), water));
   return m;
 }
 
@@ -276,60 +276,55 @@ function buildCliffGeometry(): BufferGeometry {
   return g;
 }
 
+export const CLOUD_SEA_LEVEL = -22;
+const PEAK_BASE = -70;
+const PEAK_RINGS = [0, 0.015, 0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.5, 0.66, 0.83, 1];
+
 function buildPeaksGeometry(): BufferGeometry {
   const r = rng(0xbeef);
   const pos: number[] = [];
   const ink: number[] = [];
   const idx: number[] = [];
-  const rings = 12;
-  const seg = 16;
+  const seg = 18;
   const peaks: { x: number; z: number; d: number }[] = [];
   const bands = [
-    { d0: 0, d1: 18, n: 16 },
-    { d0: 18, d1: 50, n: 18 },
-    { d0: 50, d1: 105, n: 18 },
-    { d0: 105, d1: 190, n: 14 },
+    { d0: 4, d1: 30, n: 18 },
+    { d0: 30, d1: 80, n: 20 },
+    { d0: 80, d1: 170, n: 20 },
+    { d0: 170, d1: 320, n: 16 },
   ];
   for (const b of bands) {
     for (let i = 0; i < b.n; i++) {
-      const north = r() < 0.7;
+      const north = r() < 0.72;
       const th = north ? -Math.PI + ((i + r()) / b.n) * Math.PI : ((i + r()) / b.n) * Math.PI;
-      const rim = rimRadius(th);
-      const d = rim + 24 + b.d0 + r() * (b.d1 - b.d0);
+      const d = rimRadius(th) + 14 + b.d0 + r() * (b.d1 - b.d0);
       peaks.push({ x: Math.cos(th) * d, z: Math.sin(th) * d, d });
     }
   }
-  const addCone = (
-    cx: number,
-    cz: number,
-    summit: number,
-    height: number,
-    radius: number,
-    sharp: number,
-    seed: number,
-    toneBias: number,
-  ) => {
-    const lean = { x: (r() - 0.5) * radius * 0.35, z: (r() - 0.5) * radius * 0.35 };
+  const addPillar = (cx: number, cz: number, summit: number, radius: number, seed: number) => {
+    const height = summit - PEAK_BASE;
+    const lean = { x: (r() - 0.5) * radius * 0.5, z: (r() - 0.5) * radius * 0.5 };
     const base = pos.length / 3;
     pos.push(cx + lean.x, summit, cz + lean.z);
-    ink.push(0.2 + toneBias, 0.3, 0);
-    for (let k = 1; k <= rings; k++) {
-      const t = k / rings;
-      const y = summit - height * Math.pow(t, 1.2);
+    ink.push(0, 0, 0);
+    for (let k = 1; k < PEAK_RINGS.length; k++) {
+      const t = PEAK_RINGS[k]!;
+      const y = summit - height * t;
+      const dome = Math.sqrt(Math.min(1, t / 0.1));
+      const ledge = 1 + (valueNoise3(seed, y * 0.11, 0) - 0.5) * 0.22;
       for (let s = 0; s < seg; s++) {
         const th = (s / seg) * Math.PI * 2;
-        const n1 = valueNoise3(Math.cos(th) * 2.2 + seed, Math.sin(th) * 2.2, t * 2.5);
-        const n2 = valueNoise3(Math.cos(th) * 5.5 - seed, Math.sin(th) * 5.5, t * 4.0);
-        const ridge = (n1 - 0.5) * 0.9 + (Math.abs(n2 - 0.5) * 2 - 0.5) * 0.35;
-        const rr = radius * Math.pow(t, sharp) * (1 + ridge);
+        const n1 = valueNoise3(Math.cos(th) * 1.8 + seed, Math.sin(th) * 1.8, y * 0.02);
+        const n2 = valueNoise3(Math.cos(th) * 4.5 - seed, Math.sin(th) * 4.5, y * 0.05);
+        const ridge = (n1 - 0.5) * 0.7 + (Math.abs(n2 - 0.5) * 2 - 0.5) * 0.3;
+        const rr = radius * dome * (1 + 0.35 * t) * ledge * (1 + ridge);
         const leanK = 1 - t;
         pos.push(cx + Math.cos(th) * rr + lean.x * leanK, y, cz + Math.sin(th) * rr + lean.z * leanK);
-        const tone = 0.2 + toneBias + 0.42 * Math.pow(t, 0.7) - ridge * 0.25;
-        ink.push(tone, 0.35 * (1 - t), t);
+        ink.push(0, 0, t);
       }
     }
     for (let s = 0; s < seg; s++) idx.push(base, base + 1 + ((s + 1) % seg), base + 1 + s);
-    for (let k = 1; k < rings; k++) {
+    for (let k = 1; k < PEAK_RINGS.length - 1; k++) {
       const a0 = base + 1 + (k - 1) * seg;
       const b0 = base + 1 + k * seg;
       for (let s = 0; s < seg; s++) {
@@ -340,25 +335,16 @@ function buildPeaksGeometry(): BufferGeometry {
     }
   };
   for (const pk of peaks) {
-    const summit = 20 - 0.52 * pk.d + (r() - 0.5) * 14;
-    const height = 90 + pk.d * 0.5;
-    const radius = (15 + pk.d * 0.17) * (0.7 + r() * 0.6);
-    const toneBias = Math.min(0.15, pk.d / 900);
-    addCone(pk.x, pk.z, summit, height, radius, 0.6 + r() * 0.25, r() * 100, toneBias);
-    const shoulders = r() < 0.6 ? 1 : 2;
+    const far = Math.min(1, (pk.d - 60) / 300);
+    const summit = CLOUD_SEA_LEVEL + 12 + r() * 30 + far * (20 + r() * 50);
+    const radius = (7 + far * 16) * (0.7 + r() * 0.6);
+    addPillar(pk.x, pk.z, summit, radius, r() * 100);
+    const shoulders = Math.floor(r() * 3);
     for (let i = 0; i < shoulders; i++) {
       const a = r() * Math.PI * 2;
-      const off = radius * (0.45 + r() * 0.35);
-      addCone(
-        pk.x + Math.cos(a) * off,
-        pk.z + Math.sin(a) * off,
-        summit - height * (0.12 + r() * 0.15),
-        height * 0.8,
-        radius * (0.55 + r() * 0.25),
-        0.55 + r() * 0.2,
-        r() * 100,
-        toneBias + 0.04,
-      );
+      const off = radius * (1.1 + r() * 0.8);
+      const lower = CLOUD_SEA_LEVEL + (summit - CLOUD_SEA_LEVEL) * (0.3 + r() * 0.5);
+      addPillar(pk.x + Math.cos(a) * off, pk.z + Math.sin(a) * off, lower, radius * (0.45 + r() * 0.3), r() * 100);
     }
   }
   const g = new BufferGeometry();
@@ -386,13 +372,14 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
   cliffs.name = 'cliffs';
   cliffs.receiveShadow = true;
 
-  const inkAttr = attribute<'vec3'>('ink', 'vec3');
-  const peakRock = surfaceNodes('rock', { scale: 0.06, moss: 1.0 });
-  const cloudLine = smoothstep(0.38, 0.86, inkAttr.z.add(surfaceNoiseAt(positionWorld.xz.mul(0.004), 'r').sub(0.5).mul(0.5)));
+  const fromSummit = attribute<'vec3'>('ink', 'vec3').z;
+  const peakRock = surfaceNodes('rock', { scale: 0.12, moss: 1.0 });
+  const crownNoise = surfaceNoiseAt(positionWorld.xz.mul(0.05), 'g');
+  const crown = smoothstep(0.16, 0.05, fromSummit.add(crownNoise.sub(0.5).mul(0.08)));
+  const canopy = mix(surfaceColor('needle'), surfaceColor('needleLight'), crownNoise).mul(surfaceNoiseAt(positionWorld.xz.mul(0.4), 'b').mul(0.3).add(0.8));
   const peakMat = new MeshStandardNodeMaterial();
   peakMat.name = 'peaks';
-  applySurface(peakMat, { ...peakRock, color: mix(peakRock.color, surfaceColor('cloud').mul(1.05), cloudLine) }, 0.5);
-  peakMat.roughnessNode = mix(peakRock.roughness, float(1), cloudLine);
+  applySurface(peakMat, { ...peakRock, color: mix(peakRock.color, canopy, crown) }, 2.5);
   const peaks = new Mesh(buildPeaksGeometry(), peakMat);
   peaks.name = 'peaks';
 

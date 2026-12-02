@@ -31,7 +31,6 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import type { QualitySettings } from '../platform/quality';
-import { colorUniform } from './materials';
 
 type Vec3Node = Node<'vec3'>;
 
@@ -58,8 +57,8 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
     bloomStrength: uniform(1.15),
     bloomRadius: uniform(0.55),
     bloomThreshold: uniform(0.05),
-    warmHighlights: uniform(0.16),
-    tealShadows: uniform(0.2),
+    warmHighlights: uniform(0.5),
+    tealShadows: uniform(0.6),
     saturation: uniform(1.08),
     vignette: uniform(0.22),
     aoStrength: uniform(0.75),
@@ -87,13 +86,15 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
   }
   hdr = hdr.add(glow.rgb);
 
-  const warm = colorUniform('#ffd9a3');
-  const teal = colorUniform('#2f8c9a');
+  const warmShift = vec3(0.045, 0.018, -0.03);
+  const tealShift = vec3(-0.035, 0.012, 0.03);
   const grade = Fn(() => {
     let c: Vec3Node = renderOutput(vec4(hdr, 1)).rgb;
     const lum = luminance(c);
-    c = mix(c, c.mul(warm.mul(1.12)), smoothstep(0.45, 1.0, lum).mul(knobs.warmHighlights));
-    c = mix(c, c.mul(teal.mul(2.2)), smoothstep(0.42, 0.0, lum).mul(knobs.tealShadows));
+    const highlights = smoothstep(0.35, 0.75, lum).mul(smoothstep(1.0, 0.8, lum));
+    const shadows = smoothstep(0.45, 0.05, lum);
+    c = c.add(warmShift.mul(highlights.mul(knobs.warmHighlights)));
+    c = c.add(tealShift.mul(shadows.mul(knobs.tealShadows)));
     c = mix(vec3(luminance(c)), c, knobs.saturation);
     const aspect = screenSize.x.div(screenSize.y);
     const d = length(uv().sub(0.5).mul(vec2(aspect, 1))).div(length(vec2(aspect, 1).mul(0.5)));

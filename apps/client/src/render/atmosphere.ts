@@ -3,7 +3,9 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
+  Mesh,
   MeshBasicNodeMaterial,
+  MeshStandardNodeMaterial,
   PlaneGeometry,
   Quaternion,
   Vector3,
@@ -43,6 +45,7 @@ import { focusPoint, towardSun, windVector } from './context';
 import { applyTransparentMRT, colorUniform } from './materials';
 import { worldColor } from './palette';
 import { hazeColor, skyBackgroundNode } from './sky';
+import { bumpNormal, surfaceNoiseAt } from './surfaces';
 import { noiseTexture } from './textures';
 import { rimRadius } from '@xianmi/shared';
 import { rng } from './random';
@@ -63,8 +66,8 @@ export function applyWorldFog(scene: Scene): FogKnobs {
     near: uniform(45),
     far: uniform(460),
     max: uniform(0.82),
-    cloudTop: uniform(-5),
-    cloudBottom: uniform(-55),
+    cloudTop: uniform(-10),
+    cloudBottom: uniform(-34),
     sunScatter: uniform(0.45),
   };
   const toFrag = positionWorld.sub(cameraPosition);
@@ -73,10 +76,49 @@ export function applyWorldFog(scene: Scene): FogKnobs {
   const height = smoothstep(knobs.cloudTop, knobs.cloudBottom, positionWorld.y);
   const scatter = pow(max(dot(toFrag.div(dist), towardSun), 0), float(8)).mul(knobs.sunScatter);
   const haze = mix(hazeColor(), colorUniform(worldColor('sunGlow')), scatter);
-  const cloud = colorUniform(worldColor('cloud')).mul(1.05);
+  const cloud = colorUniform(worldColor('cloud')).mul(1.25);
   const f = float(1).sub(float(1).sub(distance).mul(float(1).sub(height)));
   scene.fogNode = fog(mix(haze, cloud, height), f);
   return knobs;
+}
+
+export interface CloudSea {
+  mesh: Mesh;
+  update(focus: Vector3): void;
+  dispose(): void;
+}
+
+export function createCloudSea(level: number): CloudSea {
+  const geo = new PlaneGeometry(1800, 1800, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const m = new MeshStandardNodeMaterial();
+  m.name = 'cloud-sea';
+  const p = positionWorld.xz;
+  const drift = vec2(windVector.x, windVector.y).mul(time).mul(0.6);
+  const big = surfaceNoiseAt(p.add(drift).mul(0.0045), 'r');
+  const mid = surfaceNoiseAt(p.add(drift.mul(1.4)).mul(0.013).add(vec2(0.3, 0.7)), 'g');
+  const small = surfaceNoiseAt(p.sub(drift.mul(0.5)).mul(0.04), 'b');
+  const billow = big.mul(0.55).add(mid.mul(0.33)).add(small.mul(0.12));
+  const tops = smoothstep(0.3, 0.75, billow);
+  m.colorNode = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), tops.mul(0.8).add(0.2)).mul(1.15);
+  m.roughnessNode = float(1);
+  m.metalnessNode = float(0);
+  m.normalNode = bumpNormal(billow, 14);
+  const mesh = new Mesh(geo, m);
+  mesh.name = 'cloud-sea';
+  mesh.position.y = level;
+  mesh.renderOrder = -1;
+  return {
+    mesh,
+    update: (focus) => {
+      mesh.position.x = Math.round(focus.x / 50) * 50;
+      mesh.position.z = Math.round(focus.z / 50) * 50;
+    },
+    dispose: () => {
+      geo.dispose();
+      m.dispose();
+    },
+  };
 }
 
 interface Veil {
