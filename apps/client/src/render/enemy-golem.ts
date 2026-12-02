@@ -1,5 +1,5 @@
 // 石魈 (stoneGolem) — ~3 m elite: mossy blue-grey boulders, magma cracks that spread as hp drops.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §6.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §7.
 import {
   Group,
   Mesh,

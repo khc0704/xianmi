@@ -1,4 +1,4 @@
-// Character visuals. Owner: technical artist #2 (creatures). See docs/tech/creatures.md §4.
+// Character visuals. Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
 // CONTRACT: `createCultivator` + `CharacterVisual` + `CharacterAnimState` are consumed by main.ts and game/.
 import {
   Group,

@@ -7,7 +7,6 @@ import type { CombatAnimState } from './combat-anim';
 
 export interface BoneDef {
   readonly parent: number;
-  /** Rest position in model space (feet at the origin, facing +Z). */
   readonly at: readonly [number, number, number];
 }
 
@@ -29,10 +28,6 @@ export const smooth = (x: number): number => {
 export const easeOut = (x: number): number => 1 - (1 - clamp01(x)) ** 3;
 export const easeIn = (x: number): number => clamp01(x) ** 2;
 
-/**
- * Skinned body with two pose layers per bone (rotation xyz, offset xyz, scale xyz):
- * `pose` is smoothed toward each frame (damped), `shake` is applied unsmoothed on top (jitter).
- */
 export class Rig {
   readonly mesh: SkinnedMesh;
   readonly bones: Bone[];
@@ -96,7 +91,6 @@ export class Rig {
     add(this.extra, b * STRIDE + 3, x, y, z);
   }
 
-  /** Damp the smoothed layer toward the target (`rate` 1/s; Infinity snaps) and pose the bones. */
   apply(dt: number, rate: number): void {
     const k = rate === Infinity ? 1 : 1 - Math.exp(-rate * dt);
     const { target, current, extra, rest } = this;
@@ -120,7 +114,6 @@ export class Rig {
   }
 }
 
-/** Normalised view of the anim state; tolerates a plain CharacterAnimState. */
 export interface EnemyAnim {
   action: ActionState;
   skillId: SkillId | undefined;
@@ -164,14 +157,11 @@ export interface PhaseTiming {
 
 export interface SkillProgress {
   phase: SkillPhase;
-  /** 0..1 within the current phase. */
   t: number;
-  /** Seconds spent in the current phase. */
   elapsed: number;
   timing: PhaseTiming;
 }
 
-/** Phase + progress of a cast from the shared skill table; unknown ids use `fallback` timings. */
 export function skillProgress(
   skillId: SkillId | undefined,
   phase: SkillPhase | undefined,
@@ -209,11 +199,7 @@ export const newProgress = (): SkillProgress => ({
   timing: { windup: 0.3, active: 0.1, recovery: 0.3 },
 });
 
-/**
- * 雷印 orbit: per-rune scale springs (pop in with overshoot, shrink out) and evenly spaced angles.
- * Writes `scales` (x, y, z = runes 0..2, w = shadow alpha set by the caller) and
- * `angles` (x, y, z = orbit angles, w = glow pulse).
- */
+/** Writes `scales` (runes 0..2, w = shadow alpha set by the caller) and `angles` (orbit angles, w = glow pulse). */
 export class RuneOrbit {
   readonly scales = new Vector4();
   readonly angles = new Vector4();
@@ -256,7 +242,6 @@ export class RuneOrbit {
 
 let instanceCounter = 0;
 
-/** Deterministic per-instance random in [0, 1) (creation order), so lab captures are repeatable. */
 export function instanceSeed(): number {
   instanceCounter = (instanceCounter + 1) | 0;
   let h = Math.imul(instanceCounter ^ 0x9e3779b9, 0x85ebca6b);
@@ -264,7 +249,6 @@ export function instanceSeed(): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Cheap smooth pseudo-random wiggle in [-1, 1] (sum of incommensurate sines). */
 export const wiggle = (t: number, seed: number): number =>
   (Math.sin(t * 1.0 + seed * 12.9) + Math.sin(t * 2.31 + seed * 47.1) * 0.6 + Math.sin(t * 4.67 + seed * 3.7) * 0.3) /
   1.9;

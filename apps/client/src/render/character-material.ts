@@ -56,7 +56,6 @@ type Vec2Node = Node<'vec2'>;
 type Vec3Node = Node<'vec3'>;
 type Vec4Node = Node<'vec4'>;
 
-/** Per-object data keys (object.userData) read by the shared materials. */
 export const FX_KEY = 'creatureFx';
 export const GLOW_KEY = 'creatureGlow';
 export const RUNE_SCALE_KEY = 'creatureRuneScale';
@@ -71,10 +70,6 @@ const vcol = (hex: string): Vec3Node => {
   const c = new Color(hex);
   return vec3(c.r, c.g, c.b);
 };
-
-// ---------------------------------------------------------------------------------------------
-// Procedural texture: R broad fbm, G medium fbm, B fine grain, A Worley cell-edge distance.
-// ---------------------------------------------------------------------------------------------
 
 let noiseTex: DataTexture | null = null;
 
@@ -171,7 +166,6 @@ export function creatureNoiseTexture(): DataTexture {
 
 export const noiseAt = (uv: Vec2Node): Vec4Node => texture(creatureNoiseTexture(), uv) as unknown as Vec4Node;
 
-/** Triplanar sample of the creature texture in bind-pose space (sticks to the skinned body). */
 export function triplanar(p: Vec3Node, n: Vec3Node, scale: number, offset: FloatNode | number = 0): Vec4Node {
   const w = pow(abs(n), vec3(4, 4, 4));
   const ws = w.div(w.x.add(w.y).add(w.z).add(1e-4));
@@ -182,7 +176,6 @@ export function triplanar(p: Vec3Node, n: Vec3Node, scale: number, offset: Float
     .add(noiseAt(q.xy).mul(ws.z));
 }
 
-/** Derivative bump (Mikkelsen): perturbs the view normal by a scalar height field. */
 export function bumpedNormal(height: FloatNode, strength: number): Vec3Node {
   const dpdx = positionView.dFdx();
   const dpdy = positionView.dFdy();
@@ -196,12 +189,7 @@ export function bumpedNormal(height: FloatNode, strength: number): Vec3Node {
   return abs(det).mul(n).sub(grad).normalize();
 }
 
-// ---------------------------------------------------------------------------------------------
-// Body material
-// ---------------------------------------------------------------------------------------------
-
 export interface SurfaceInput {
-  /** Bind-pose position / normal (model space, metres). */
   p: Vec3Node;
   n: Vec3Node;
   seed: FloatNode;
@@ -221,20 +209,15 @@ export interface SurfaceOut {
 
 export interface CreatureMaterialOptions {
   name: string;
-  /** Colour of `surf.z` glow (eyes, weak points), HDR gain on top. */
   glowColor: string;
   glowGain: number;
   rimColor: string;
   rimGain: number;
   rimPower?: number;
-  /** Glowing rim of the dissolve front. */
   emberColor: string;
-  /** Body height (m): dissolve eats top-down over it. */
   height: number;
-  /** Dissolve blob frequency (1/m). */
   dissolveScale: number;
   flatShading?: boolean;
-  /** Bump strength for `SurfaceOut.height` (0 = off). */
   bump?: number;
   side?: Side;
   surface?: (i: SurfaceInput, base: SurfaceOut) => SurfaceOut;
@@ -291,17 +274,12 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
   return m;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Effect mesh: contact shadow + three 雷印 rune billboards in one transparent draw.
-// ---------------------------------------------------------------------------------------------
-
 export interface CreatureFxOptions {
   name: string;
   shadowRadius: number;
   shadowAlpha: number;
   runeOrbit: number;
   runeHeight: number;
-  /** Rune quad half-size (m). */
   runeSize: number;
 }
 
@@ -371,7 +349,7 @@ export function createFxMaterial(o: CreatureFxOptions): MeshBasicNodeMaterial {
   const d = length(uv);
   const shadowA = smoothstep(1.0, 0.25, d.add(noiseAt(uv.mul(0.3)).g.sub(0.5).mul(0.25))).mul(scales.w).mul(o.shadowAlpha);
 
-  const glyph = noiseFreeGlyph(uv);
+  const glyph = glyphAt(uv);
   const pulse = angles.w;
   const stroke = vcol(THUNDER_CORE).mul(float(1.1).add(pulse.mul(2.2)));
   const halo = vcol(THUNDER_GLOW).mul(glyph.b.mul(float(0.6).add(pulse.mul(1.6))));
@@ -385,7 +363,7 @@ export function createFxMaterial(o: CreatureFxOptions): MeshBasicNodeMaterial {
   return m;
 }
 
-const noiseFreeGlyph = (uv: Vec2Node): Vec4Node => texture(runeTexture(), uv.mul(0.5).add(0.5)) as unknown as Vec4Node;
+const glyphAt = (uv: Vec2Node): Vec4Node => texture(runeTexture(), uv.mul(0.5).add(0.5)) as unknown as Vec4Node;
 
 let glyphTexture: DataTexture | null = null;
 

@@ -1,5 +1,5 @@
 // Cultivator (修士) model: skinned body in white / azure robes with gold trim, hair crown, sword + scabbard.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §4.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
 import { LatheGeometry, Quaternion, TorusGeometry, Vector2, Vector3, type BufferGeometry, type MeshStandardNodeMaterial } from 'three/webgpu';
 import { float, mix, smoothstep } from 'three/tsl';
 import {
@@ -83,9 +83,8 @@ export const CULTIVATOR_BONES: BoneDef[] = [
   { parent: B.HIPS, at: J.robeB },
 ];
 
-/** Sword grip offset from the right wrist joint, in hand space. */
 export const HAND_SOCKET: Vec3 = [0, -0.075, 0.01];
-/** Hilt position + blade direction of the sheathed sword, in chest space (relative to the chest joint). */
+/** Chest space, relative to the chest joint. */
 export const BACK_SOCKET = { at: [-0.15, 0.24, -0.15] as Vec3, dir: [0.42, -0.9, -0.02] as Vec3 };
 export const BLADE = { base: 0.32, tip: 0.93 };
 
@@ -305,7 +304,6 @@ export function cultivatorBodyGeometry(): BufferGeometry {
   return mergeParts([...torso(), skirt(), ...head(), ...hair(), ...arm(1), ...arm(-1), ...legs(1), ...legs(-1), ...scabbard()]);
 }
 
-/** Sword along +Y with the grip centre at the origin. */
 export function swordGeometry(): BufferGeometry {
   const blade = limb([0, BLADE.base - 0.03, 0], [0, BLADE.tip + 0.015, 0], 0.021, 0.0015, 4);
   blade.scale(1, 1, 0.22);

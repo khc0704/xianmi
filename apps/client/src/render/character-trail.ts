@@ -1,5 +1,5 @@
 // Sword trail (劍光): pooled world-space glow ribbon, white-hot core with a thunder-blue edge.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §7.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §8.
 import {
   BufferAttribute,
   BufferGeometry,

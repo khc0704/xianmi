@@ -1,5 +1,5 @@
 // 小墨妖 (inkling) — a shadow imp (~0.9 m): dark corrupted hide, crimson eyes / maw / chest core.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
+// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §6.
 import { Group, Mesh, Vector3, Vector4, type BufferGeometry, type MeshBasicNodeMaterial, type MeshStandardNodeMaterial } from 'three/webgpu';
 import { float, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';

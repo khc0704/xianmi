@@ -2,53 +2,82 @@ import type { Actor } from './actor';
 import { COMBAT } from './stats';
 import { keepOnWalkable, type Walkable } from './walkable';
 
+const xs: number[] = [];
+const zs: number[] = [];
+const radii: number[] = [];
 const pushX: number[] = [];
 const pushZ: number[] = [];
-const contact = { dirX: 0, dirZ: 0, depth: 0 };
 
 export function separateBodies(
   players: readonly Actor[],
   enemies: readonly Actor[],
   walkable: Walkable | undefined,
 ): void {
-  const n = enemies.length;
-  pushX.length = n;
-  pushZ.length = n;
-  pushX.fill(0);
-  pushZ.fill(0);
+  const n = load(enemies);
   for (let i = 0; i < n; i++) {
-    const e = enemies[i]!;
-    if (!isGrounded(e)) continue;
+    const ri = radii[i]!;
+    if (ri < 0) continue;
+    const xi = xs[i]!;
+    const zi = zs[i]!;
     for (const p of players) {
-      if (!isGrounded(p) || !touches(e, p)) continue;
-      pushX[i]! += contact.dirX * contact.depth;
-      pushZ[i]! += contact.dirZ * contact.depth;
+      if (p.movement.mode !== 'ground') continue;
+      const reach = ri + p.stats.bodyRadius;
+      const dx = xi - p.movement.x;
+      if (dx > reach || dx < -reach) continue;
+      const depth = overlap(dx, zi - p.movement.z, reach);
+      if (depth > 0) push(i, i, enemies[i]!, dx, zi - p.movement.z, depth);
     }
     for (let j = i + 1; j < n; j++) {
-      const o = enemies[j]!;
-      if (!isGrounded(o) || !touches(o, e)) continue;
-      const half = contact.depth / 2;
-      pushX[j]! += contact.dirX * half;
-      pushZ[j]! += contact.dirZ * half;
-      pushX[i]! -= contact.dirX * half;
-      pushZ[i]! -= contact.dirZ * half;
+      const rj = radii[j]!;
+      if (rj < 0) continue;
+      const reach = ri + rj;
+      const dx = xs[j]! - xi;
+      if (dx > reach || dx < -reach) continue;
+      const dz = zs[j]! - zi;
+      const depth = overlap(dx, dz, reach);
+      if (depth > 0) push(j, i, enemies[j]!, dx, dz, depth / 2);
     }
   }
   for (let i = 0; i < n; i++) applyPush(enemies[i]!, pushX[i]!, pushZ[i]!, walkable);
 }
 
-/** Fills `contact` with the direction from `other` to `mover` and the overlap depth. */
-function touches(mover: Actor, other: Actor): boolean {
-  const dx = mover.movement.x - other.movement.x;
-  const dz = mover.movement.z - other.movement.z;
-  const reach = mover.stats.bodyRadius + other.stats.bodyRadius;
+function load(enemies: readonly Actor[]): number {
+  const n = enemies.length;
+  xs.length = zs.length = radii.length = pushX.length = pushZ.length = n;
+  for (let i = 0; i < n; i++) {
+    const m = enemies[i]!.movement;
+    xs[i] = m.x;
+    zs[i] = m.z;
+    radii[i] = m.mode === 'ground' ? enemies[i]!.stats.bodyRadius : -1;
+    pushX[i] = 0;
+    pushZ[i] = 0;
+  }
+  return n;
+}
+
+function overlap(dx: number, dz: number, reach: number): number {
   const d2 = dx * dx + dz * dz;
-  if (d2 >= reach * reach) return false;
-  const d = Math.sqrt(d2);
-  contact.dirX = d === 0 ? mover.overlapPushX : dx / d;
-  contact.dirZ = d === 0 ? mover.overlapPushZ : dz / d;
-  contact.depth = reach - d;
-  return true;
+  return d2 >= reach * reach ? 0 : reach - Math.sqrt(d2);
+}
+
+/** Moves `mover` by `amount` away from the other body; an enemy pair also moves `other` back. */
+function push(
+  mover: number,
+  other: number,
+  moverActor: Actor,
+  dx: number,
+  dz: number,
+  amount: number,
+): void {
+  const d = Math.sqrt(dx * dx + dz * dz);
+  const ux = d === 0 ? moverActor.overlapPushX : dx / d;
+  const uz = d === 0 ? moverActor.overlapPushZ : dz / d;
+  pushX[mover]! += ux * amount;
+  pushZ[mover]! += uz * amount;
+  if (other !== mover) {
+    pushX[other]! -= ux * amount;
+    pushZ[other]! -= uz * amount;
+  }
 }
 
 function applyPush(a: Actor, px: number, pz: number, walkable: Walkable | undefined): void {
@@ -60,8 +89,4 @@ function applyPush(a: Actor, px: number, pz: number, walkable: Walkable | undefi
   a.movement = walkable
     ? keepOnWalkable(walkable, before, moved, COMBAT.walkableEdgeMargin)
     : moved;
-}
-
-function isGrounded(a: Actor): boolean {
-  return a.movement.mode === 'ground';
 }

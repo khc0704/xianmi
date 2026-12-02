@@ -1,12 +1,12 @@
-import { MOVEMENT_DT, type CombatEntityView, type MovementMode, type MovementState } from '@xianmi/shared';
 import {
-  combatFieldsAt,
-  type CombatView,
-  type EntityEnter,
+  MOVEMENT_DT,
+  type CombatEntityView,
   type EntityKind,
-  type EntityView,
+  type MovementMode,
+  type MovementState,
   type Team,
-} from '@xianmi/shared/protocol';
+} from '@xianmi/shared';
+import { combatFieldsAt, type CombatView, type EntityEnter, type EntityView } from '@xianmi/shared/protocol';
 
 export interface RemoteView extends CombatEntityView {
   handle: number;

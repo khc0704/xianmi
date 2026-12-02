@@ -146,23 +146,25 @@
 }
 
 .xm-title {
+  --edge: #241302;
+  --edge-w: 0.035em;
   font-family: var(--xm-font-title);
   font-weight: 700;
   color: var(--xm-gold);
   background: linear-gradient(
     180deg,
-    #fffbea 0%,
-    var(--xm-gold-100) 28%,
-    var(--xm-gold-300) 52%,
-    #c58f35 78%,
-    #f6d98f 100%
+    #fffdf2 0%,
+    var(--xm-gold-100) 30%,
+    #f5cf72 50%,
+    #d08f2c 74%,
+    #f8dc92 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 0.06em rgba(40, 22, 2, 0.9);
-  paint-order: stroke fill;
-  filter: drop-shadow(0 2px 0 rgba(5, 11, 14, 0.75)) drop-shadow(0 0 8px rgba(5, 11, 14, 0.45));
+  filter: drop-shadow(var(--edge-w) 0 0 var(--edge)) drop-shadow(calc(-1 * var(--edge-w)) 0 0 var(--edge))
+    drop-shadow(0 var(--edge-w) 0 var(--edge)) drop-shadow(0 calc(-1 * var(--edge-w)) 0 var(--edge))
+    drop-shadow(0 0.05em 0.04em rgba(3, 8, 10, 0.6));
 }
 
 .xm-icon {
