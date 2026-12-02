@@ -22,7 +22,6 @@ import { worldColor } from './palette';
 import { createSurfaceMaterial, surfaceNoiseAt } from './surfaces';
 import { hash12 } from './tsl-utils';
 import { blob } from './flora';
-import { rng } from './random';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
@@ -262,18 +261,24 @@ export function planCourtyard(): CourtyardLayout {
     for (let k = 0; k < 12 && !dry(Math.cos(th) * 11.6, Math.sin(th) * 11.6, 2.2); k++) th += step;
     lanterns.push({ x: Math.cos(th) * 11.6, z: Math.sin(th) * 11.6, yaw: -th });
   }
-  const shrubs: Placement[] = [];
-  const boulders: Placement[] = [];
-  const r = rng(0xc0a7);
-  for (let i = 0; i < 60 && shrubs.length + boulders.length < 14; i++) {
-    const th = r() * Math.PI * 2;
-    const d = 11.2 + r() * 4.5;
-    const x = Math.cos(th) * d;
-    const z = Math.sin(th) * d;
-    if (!dry(x, z, 2.2) || lanterns.some((l) => Math.hypot(l.x - x, l.z - z) < 2.2)) continue;
-    if ([...shrubs, ...boulders].some((o) => Math.hypot(o.x - x, o.z - z) < 3)) continue;
-    (r() < 0.45 ? shrubs : boulders).push({ x, z, yaw: r() * 6.28, scale: r() < 0.5 ? 1.4 + r() * 0.6 : 2.2 + r() * 1.2 });
-  }
+  const accent = (list: [number, number, number][]): Placement[] =>
+    list.filter(([x, z]) => dry(x, z, 1.6)).map(([x, z, size], i) => ({ x, z, yaw: i * 2.4 + 0.7, scale: size }));
+  const boulders = accent([
+    [-13.5, -0.5, 2.6],
+    [13.8, 0.8, 3.0],
+    [-9.5, -14.5, 2.2],
+    [7.5, -15, 1.8],
+    [-15.5, 9, 2.4],
+    [16, 8.5, 2.0],
+  ]);
+  const shrubs = accent([
+    [-13.2, 6.8, 1.8],
+    [13.6, 6.2, 1.6],
+    [4.6, -12.8, 1.5],
+    [-7.2, -12.6, 1.4],
+    [-12.4, -5.6, 1.3],
+    [11.2, -7.4, 1.4],
+  ]);
   const kerb: Placement[] = [];
   const kerbRadius = (PLAZA.kerb + PLAZA.radius) / 2;
   const kerbCount = Math.round((Math.PI * 2 * kerbRadius) / 0.88);

@@ -1,74 +1,58 @@
-# 交接：水墨渲染、場景、佔位角色（技術美術 #1，M0）
+# 交接：世界外觀（技術美術 #1）
 
-> 最後更新：M0 交付（待審查）。接手者請先讀本檔，再讀 `docs/tech/ink-rendering.md`（技術與調參說明）。
+> 最後更新：2026-12-02，美術轉向（D-020 / D-021）第一版完成，待審查。
+> 接手者先讀本檔，再讀 `docs/tech/rendering.md`（管線、API、旋鈕、陷阱）與 `docs/art-direction.md`。
+> 前一份交接（M0 水墨）已由本檔取代；角色工作交給技術美術 #2，見 `docs/handoff/ta-character-combat.md`。
 
 ## 目標
 
-把 M0 的灰盒場景變成「一眼看去是活的水墨山水畫」，而不是「套了濾鏡的 3D 遊戲」。
-依 `docs/art-direction.md`：紙為地、墨為形；墨分五色（焦/濃/重/淡/清）；遠山淡入紙中（留白）；色彩只作點綴（朱砂、藤黃、石青、花青、石綠、赭石）。
+把水墨場景換成「寫實光影的東方正面修仙」：PBR、太陽與跟隨陰影、天光與 IBL、只讓發光物 bloom、色調映射與調色、雲海與喀斯特石柱、仙台與建築、密草與野花。
+鏡頭固定斜俯視（D-029），構圖只為這個角度服務。
 
 ## 擁有的檔案
 
-`apps/client/src/render/` 之下：
+`apps/client/src/render/`：`renderer.ts`、`post.ts`、`sky.ts`、`lighting.ts`、`context.ts`、`surfaces.ts`、`materials.ts`、`palette.ts`、`textures.ts`、`assets.ts`、`terrain.ts`、`courtyard.ts`、`grass.ts`、`flora.ts`、`rim-props.ts`、`atmosphere.ts`、`contact-shadows.ts`、`scenery.ts`、`layout.ts`、`geometry.ts`、`random.ts`、`tsl-utils.ts`、`debug/lookdev.*`。
+`packages/shared/src/zones/**`（區域資料，確定性數學）。
+文件：`docs/tech/rendering.md`、本檔。
 
-| 檔案 | 內容 |
-|---|---|
-| `renderer.ts` | `createRenderer`（契約）＋後處理開關 |
-| `ink-post.ts` | `RenderPipeline` 水墨後處理（描邊、暈染、宣紙、暗角） |
-| `materials.ts` | `createInkMaterial` 與共用 TSL 墨色函式（其他技術美術會引用） |
-| `palette.ts` | 墨五色與顏料色（其他技術美術會引用） |
-| `tsl-utils.ts` | `hash12` / `hash11`（其他技術美術會引用） |
-| `context.ts` | 共用 uniform（太陽方向、風、焦點、紙色）與 `renderState` |
-| `textures.ts` | 程序化貼圖：墨階、雜訊、宣紙 |
-| `random.ts` | CPU 端亂數與雜訊 |
-| `geometry.ts` | `paint` / `place` / `mergeGeometries` / `tube` 等幾何工具 |
-| `layout.ts` | 場景佈局（崖緣、溪流、湖）的唯一來源 |
-| `terrain.ts` | 地面、懸崖、遠山 |
-| `flora.ts` | 松、竹、梅、石、草（instancing） |
-| `atmosphere.ts` | 霧、雲霧片、落花 |
-| `scenery.ts` | `buildScenery`（契約） |
-| `characters.ts` | `createCultivator`（契約）＋御劍動畫 |
-| `debug/lookdev.html`、`debug/lookdev.ts` | 調光台（不進正式建置） |
-
-另有文件：`docs/tech/ink-rendering.md`（技術、共用 API、調參）、本交接檔。
-
-**不可編輯**：`render/enemies.ts`、`render/enemy-*.ts`（技術美術 #2）、`render/vfx.ts`、`render/vfx-*.ts`（技術美術 #3）、`render/combat-anim.ts`（總監的契約）。
+**不可編輯**：`characters.ts`、`character-*.ts`、`enemies.ts`、`enemy-*.ts`、`lab/enemies-lab.ts`（技術美術 #2）；`vfx*.ts`（技術美術 #3）；`combat-anim.ts`、`main.ts`（總監）。
 
 ## 已完成
 
-- 後處理鏈（WebGL2 已驗證；全 TSL，WebGPU 路徑理論上相同）：MRT 法線＋描邊權重、深度/法線描邊（筆壓粗細、飛白、遠景淡出）、墨暈、邊緣積墨、宣紙紋理、暗角淡入紙。
-- 材質工廠 `createInkMaterial`：光照量化成墨五色、濕邊、筆觸雜訊、顏料點綴、淡入紙。低畫質（無後處理）單靠材質仍有水墨感。
-- 場景：仙山之巔平台（半徑 25 m 內淨空）、溪流＋石步、西南湖、懸崖、四周雲海中的遠山層次、松/竹/梅/石/草、雲霧、落花（遵守 `particleBudget`）。
-- 佔位修士：長袍、大袖、髮髻、背劍；呼吸、行走前傾、袍擺擺動；御劍起飛/降落動畫。
-- Draw calls：約 19（角色 6）。
+- 渲染器：ACES、PCF 陰影（low 關）、`Gfx.post`（取代舊的 `Gfx.ink`，型別 `PostKnobs`）。`ink-post.ts` 已刪。
+- 後處理：場景 MRT（output + emissive）、只對自發光 bloom、high 才有 GTAO、顯示空間調色（加法式暖高光 / 青綠陰影，白雲不會變黃）、暗角。
+- 光：太陽在畫面左上後方（影子落向右下）、陰影框跟著焦點並對齊 texel、半球天光、程序化天空 PMREM → HDRI IBL。
+- 霧：距離霧＋向陽暖散射＋高原下方的高度霧（雲海）。
+- 材質庫 `surfaces.ts`（程序化 triplanar PBR、水、貼圖 PBR 圖層），穩定 API 見 rendering.md §5。
+- `createInkMaterial` 改成受光 PBR 相容橋接（#2 的怪物材質仍在用）；`applyOutlineMRT` 是空函式過渡（總監要求），`applyTransparentMRT` 保留真實作（簽名相容）。
+- 地面：程序化備援 → 素材到齊後換成貼圖 PBR（草、樹下落葉、溪岸、崖緣苔岩、仙台大理石、石徑）。
+- 仙台（`courtyard.ts`）：極座標石板＋中央刻紋、乾淨的路緣石圈（shader 路緣＋實體路緣石塊 0.16 m 高）、靠溪側石砌岸、溪北石徑、牌坊（溪北岸、石徑起點）、石徑石燈 2 對、仙台外 4 盞石燈、懸崖邊的亭、5 塊立體踏石。
+- 草：GPU 草叢（焦點周圍平鋪、遮罩、風、角色推開、明度變化）＋野花；舊的散落草簇已移除。
+- 樹：松、竹、桃改 PBR；仙台兩側加了 2 松 2 桃做前景立體感。
+- 崖緣：GLB 岩、灌木、蕨（instancing，在崖唇、可行走區外）；仙台外圍 GLB 岩與灌木。
+- 遠景：喀斯特石柱從雲海（y = −22，受光翻滾雲平面）升起、頂上長綠；遠處雲帶。
+- 接觸陰影：所有角色腳下；low 是唯一陰影。
+- 文件：`docs/tech/rendering.md`（取代 `ink-rendering.md`，舊檔已刪）。
 
-## 進行中
+## 進行中 / 下一步
 
-- 無。M0 交付完成，等總監審查。
+1. 瀑布：溪流在東北崖緣（u = 70）流出處加瀑布（水幕 + 霧 + 落入雲海）。
+2. 懸崖與石柱改用貼圖（`rock_face_03` / `mossy_rock` triplanar）；目前仍是程序化。
+3. 亭、牌坊改用 `grey_roof_tiles_02`、`dark_wooden_planks` 貼圖；目前是程序化瓦與漆。
+4. 地面「高度感」：可行走區必須維持 y = 0（模擬器假設平面），所以立體感目前靠路緣石、建築、樹、岩、懸崖；真正的台階需要模擬器支援高度，需總監決定。
+5. 桃樹花冠重做（目前是小球花簇，偏「塊狀」）；落花改成真的從桃樹飄出。
+6. 草在手機上的成本：若 medium 跑不到 30 fps，先降 `GRASS_TIERS.medium`。
+7. high 畫質的 draw calls / 三角形還沒量（截圖工具很慢），請用 `lookdev.html?quality=high` 看 console 的 `[lookdev]`。
 
-## 本輪檢查點（M0 收尾）
+## 需要總監決定 / 回報
 
-- 飛行姿勢：左袖收到腰後、右手劍指在胸前（`characters.ts` 的 `sleeveL` / `sleeveR` 飛行角度）。
-- 依新團隊規則移除說明性註解；技術與調參移到 `docs/tech/ink-rendering.md`（取代原計畫的 `render/README.md`）。
-- 為了讓命名自我說明，改名：`renderState.mrt` → `renderState.writeOutlineBuffer`，`sunDirection` → `towardSun`（皆只在 render/ 內部使用）。
-- 調光台：`scenery=0` 改為紙色背景；第 10 幀印出 `drawCalls` / `triangles`。
-- 實測 draw calls 19（各畫質），三角形 202k / 167k / 142k（high / medium / low）。
-- `pnpm typecheck`、`pnpm build` 通過。正式遊戲網址（預設、`&quality=low`、`--mobile`、飛行）已重拍，主控台無錯誤；HUD 顯示 25 draws（本模組 19 ＋ 怪物佔位 6）。
+- **阻擋可行走區的道具（目前都只是視覺，沒有碰撞）**：牌坊兩柱（溪北岸，約 (−5.1, −11.6) 左右各 2.2 m）、石徑石燈 4 盞（z ≈ −14、−19.5，石徑兩側 2.1 m）、仙台外 4 盞石燈（半徑 11.6 m）、仙台外圍 GLB 岩與灌木（半徑 11.2–15.7 m，共 14 個）、2 松 2 桃（(−15.5, 4)、(16.5, −1.5)、(12.5, 9.5)、(−12.5, 10.5)）、懸崖邊的亭。位置由 `courtyard.ts` 的 `planCourtyard()` 與 `flora.ts` 產生；要加進模擬資料或移除請指示。
+  M0 留下的松、竹、岩也在可行走區內（同樣只是視覺）。
+- 路緣石塊高 0.16 m，角色走過會稍微穿過。
+- `contact-shadows.ts` 會把場景中不透明角色網格的 `castShadow` 打開（#2 的骨架網格本身已設定）。
 
-## 下一步
+## 陷阱
 
-1. 等總監審查意見。
-2. M1：修士戰鬥姿勢（`CombatAnimState`，`render/combat-anim.ts`）與劍光拖尾，皆在 `characters.ts`。
-3. 可選：起飛中段劍的辨識度（目前飛越頭頂時偏小）、落花再明顯一點。
-
-## 注意事項（坑）
-
-- **`createRenderer` 必須在 `buildScenery` / `createCultivator` 之前呼叫**：它設定 `renderState.mrt`，材質據此決定要不要寫 MRT 法線。無後處理時設 `mrtNode` 會弄壞內部 sRGB 目標。
-- 透明物件（雲霧、影子）的 `normal` 附件寫 alpha 0，且場景 MRT 的 `normal` 用 `MaterialBlending`；否則四邊形邊緣會被描邊。
-- 只能從 `three/webgpu`、`three/tsl` 匯入；`three/addons` 的 BufferGeometryUtils 會引入裸 `three`，故 `geometry.ts` 自寫 `mergeGeometries`。
-- `positionNode` 在 instancing 之後執行（已套用 instance 矩陣）。
-- 遊戲鏡頭俯角 50°，畫面頂端在水平線下 30°：遠山放在平台之下（雲海中），只有走到北緣或飛行時才看得到。
-- 開發伺服器：另一位工程師也在跑 Vite，需 `npx vite --port 5201 --strictPort --bypass-lock`。
-- SwiftShader 很慢，無法在截圖中走遠；用 `debug/lookdev.html?backend=webgl2&cam=game&at=x,z` 取景。
-- 截圖一律 `?backend=webgl2`（無頭 Chromium 無 WebGPU）。
-- 場景沒有任何燈光：`MeshStandardMaterial` 等受光材質會全黑（目前怪物佔位即是）。其他模組請用 `createInkMaterial` 或自訂 NodeMaterial（見 `docs/tech/ink-rendering.md` §3）。
+見 `docs/tech/rendering.md` §9。另外：
+- 共用 Vite（5201）別開 HMR：我用 scratchpad 裡的設定（`server.hmr: false`、加上 `three` → `three/webgpu` 別名）啟動，否則別人存檔會讓截圖變空白。
+- SwiftShader 下每張截圖需要 `--wait=12000` 以上。

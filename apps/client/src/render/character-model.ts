@@ -315,9 +315,9 @@ function scabbard(): BufferGeometry[] {
   const len = Math.hypot(d[0], d[1], d[2]);
   const along = (t: number): Vec3 => [hilt[0] + (d[0] / len) * t, hilt[1] + (d[1] / len) * t, hilt[2] + (d[2] / len) * t];
   return [
-    skinRigid(paint(limb(along(0.1), along(0.96), 0.03, 0.022, 8), S.lacquer), B.CHEST),
-    skinRigid(paint(limb(along(0.1), along(0.17), 0.034, 0.033, 8), S.gold), B.CHEST),
-    skinRigid(paint(limb(along(0.9), along(0.97), 0.025, 0.02, 8), S.gold), B.CHEST),
+    skinRigid(paint(limb(along(0.1), along(0.96), 0.037, 0.026, 8), S.lacquer), B.CHEST),
+    skinRigid(paint(limb(along(0.1), along(0.17), 0.041, 0.04, 8), S.gold), B.CHEST),
+    skinRigid(paint(limb(along(0.9), along(0.97), 0.03, 0.024, 8), S.gold), B.CHEST),
   ];
 }
 
@@ -326,14 +326,14 @@ export function cultivatorBodyGeometry(): BufferGeometry {
 }
 
 export function swordGeometry(): BufferGeometry {
-  const blade = limb([0, 0.09, 0], [0, BLADE.tip + 0.04, 0], 0.027, 0.002, 4);
+  const blade = limb([0, 0.09, 0], [0, BLADE.tip + 0.04, 0], 0.034, 0.003, 4);
   blade.scale(1, 1, 0.22);
-  paintBy(blade, (p) => (Math.abs(p.x) > 0.012 ? S.edge : S.blade));
+  paintBy(blade, (p) => (Math.abs(p.x) > 0.015 ? S.edge : S.blade));
   return mergeParts([
     skinRigid(blade, 0),
     skinRigid(paint(limb([0, -0.085, 0], [0, 0.075, 0], 0.015, 0.016, 8), S.grip), 0),
     skinRigid(paint(ellipsoid([0.02, 0.018, 0.02], [0, -0.1, 0], [0, 0, 0], 8, 6), S.gold), 0),
-    skinRigid(paint(ellipsoid([0.062, 0.016, 0.026], [0, 0.088, 0], [0, 0, 0], 12, 6), S.gold), 0),
+    skinRigid(paint(ellipsoid([0.075, 0.018, 0.03], [0, 0.088, 0], [0, 0, 0], 12, 6), S.gold), 0),
     skinRigid(paint(ellipsoid([0.01, 0.012, 0.012], [0, 0.088, 0.02], [0, 0, 0], 6, 4), S.jade), 0),
   ]);
 }

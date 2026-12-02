@@ -25,10 +25,10 @@ async function main(): Promise<void> {
   const speed = num('speed', 0);
   const camMode = q.get('cam');
   const game = camMode === 'game' || camMode === 'flight';
-  const pitch = ((camMode === 'flight' ? 55 : game ? 50 : num('pitch', 20)) * Math.PI) / 180;
-  const dist = camMode === 'flight' ? 27 : game ? 20 : num('dist', 4.5);
+  const pitch = ((game ? 40 : num('pitch', 20)) * Math.PI) / 180;
+  const dist = camMode === 'flight' ? 22.5 : game ? 16.6 : num('dist', 4.5);
   if (game) {
-    camera.fov = 40;
+    camera.fov = 38;
     camera.near = 0.5;
     camera.far = 600;
     camera.updateProjectionMatrix();

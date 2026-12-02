@@ -1,6 +1,6 @@
 # 交接：權威伺服器、協議、客戶端網路層、壓力測試（後端 #1）
 
-> 接手者先讀本檔，再讀 `docs/tech/netcode.md`（協議、預測/校正、內插、AOI、事件、限流）與
+> 接手者先讀本檔，再讀 `docs/tech/netcode.md`（協議 v2、tick 對應、事件、延遲補償、預測、接線步驟）與
 > `docs/tech/server.md`（伺服器結構、刷怪、設定、指標、壓測）。
 
 ## 目標
@@ -18,31 +18,38 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 
 ## 已完成
 
-- M2 第一部分（前任）：移動權威、預測/校正、內插、AOI、限流、續連、壓測。
-- 協議 v2：`messages.ts`（輸入加 `ax/az/b/vt`、`CombatView`、`SelfView`、`NetEvent`、覆蓋檢查）、
-  `replication.ts`（sim view / 事件 ↔ 線上格式、量化）、`validate.ts`、`codec.ts`（tuple 打包、片段快取）。
-- 伺服器戰鬥權威（檢查點，測試全綠）：`zone-room.ts` 改為持有 `CombatWorld`（seed、idPrefix=房間 id、
-  walkable、pvp）；`Replica`/`Player`；死亡後 `respawnSeconds` 於安全點重生；斷線 `detach`（角色留在世界，
-  寬限期到才 `leave`）、續連 `attach`；`spawner.ts` + `zones.ts`（青雲台 7 個刷怪區）；`event-log.ts`
-  （事件依 AOI 路由、每位觀察者只送一次）；viewTick 依連線 RTT/jitter 夾限並記 strike；輸入速率 strike；
-  飛行 leash（`WORLD_RADIUS`）；gateway 以 ws ping 量 RTT；`/metrics` 加 sim/net/rtt 分位數。
-- 測試：`zone-room.test.ts`（32）、`spawner.test.ts`（4）、`input-queue.test.ts`、`server.test.ts`
-  （含兩個 ws 客戶端打怪、雙方收到 hit 事件）。
+- 協議 v2：`messages.ts`（輸入 `ax/az/b/vt`、`CombatView`、`SelfView`、`NetEvent`、覆蓋檢查、瞄準以最大分量正規化後量化）、
+  `replication.ts`（sim view / 事件 ↔ 線上格式）、`validate.ts`、`codec.ts`（tuple、片段快取）。
+- 伺服器：`zone-room.ts`（CombatWorld、Replica/Player、重生、detach/attach、viewTick 夾限、輸入速率違規、飛行拴繩、
+  事件路由）、`spawner.ts`、`zones.ts`、`event-log.ts`、`input-queue.ts`（DecodedInput）、`gateway.ts`（續連改 attach、
+  ws ping RTT/抖動、welcome 帶 pvp）、`config.ts`（新變數見 server.md §3）、`world.ts`、`metrics.ts`、`server.ts`。
+- 客戶端網路層：`prediction.ts`（`Replay`：自由移動 / 技能 root motion / 移動取消 / 硬直擊退）、`interpolation.ts`
+  （`RemoteView extends CombatEntityView`、戰鬥欄位、重生切斷、`hostile`）、`events.ts`（`EventQueue`、`primaryActor`）、
+  `net-session.ts`（`tick(ClientInput): NetFrame`）、`net-client.ts`（`sendInput(seq, ClientInput)`）、
+  `test-harness.ts`（FakeServer 跑真的戰鬥模擬）。
+- 測試：shared protocol 71、server 65（zone-room 32、spawner 4、input-queue 9、aoi 4、server 整合 16 含「兩個 ws 客戶端、一個打怪、
+  兩個都收到 hit」）、client net 40。全專案 `pnpm test` 389 通過；`pnpm -r --no-bail typecheck` 全綠。
+- 壓測：`scripts/load-test.mjs` 機器人會追怪、普攻、放技能、閃避；`--zone=qingyun|open`。結果見 server.md §6。
+- 文件：netcode.md（全面改寫成 v2，含 game.ts / main.ts 接線步驟）、server.md。
 
 ## 進行中
 
-- 客戶端網路層（`apps/client/src/net/**`）：戰鬥感知預測、遠端戰鬥 view 內插、事件串流。
+- 無（等總監排接線）。
 
 ## 下一步
 
-1. 客戶端網路層與測試。
-2. 壓測（bot 打怪放技能），文件（netcode.md、server.md）。
+1. 客戶端工程師依 netcode.md §16 接線；`EntityPresenter` 要處理遠端玩家同 id 重生（目前會被 `retired` 永久忽略）。
+2. 戰鬥組匯出 `keepOnWalkable` 後，`NetSession` 傳 `constrain`（貼邊時不再校正）。
+3. 擁擠地圖頻寬：二進位 codec、低頻 AOI、青雲台分線容量調低（建議 60–100）。
+4. 技能開始的預測（需要模擬提供單實體步進）。
 
 ## 注意事項
 
-- tick 對應：房間 tick T = 戰鬥 step 的 tick（事件上的 `tick`）+ `tickOffset`；快照 tick T 回報的是
-  「tick T 的狀態」。`viewTick`（線上 `vt`）就是客戶端畫面上遠端實體的快照 tick，伺服器減去 offset 後交給模擬。
-- 伺服器把 `decodeInput`（未 sanitize 的移動）交給模擬；客戶端預測用 `wireMovementInput`。兩邊都剛好
-  sanitize 兩次（模擬 `readIntent` 一次、`stepMovement` 一次），位元一致。
+- tick 對應：房間 tick T 的 step，模擬 `now = T − tickOffset`；事件 tick 與快照 tick 都是 T。`vt` 用房間 tick。
+- `combatViewOf` 的 `as`（動作開始 tick）讓施法中的 view 不必每 tick 重送；客戶端一律用 `combatFieldsAt(view, tick)` 還原。
+- root motion 預測用 `sin/cos(facing)` 重建方向，與伺服器差 < 1e-9 m（不是位元一致）；自由移動位元一致。
+- 斷線玩家不給輸入（模擬讓他站著），仍可被打、會死、會重生；寬限期到才 `leave`。
+- FakeServer 的 `perturbations` 直接改 `world.actors` 的 movement（只限測試用）。
+- 壓測時容器常有其他成員的 headless Chromium / vitest 在跑，tick p99 會大幅浮動；看 `simMs` / `netMs` 分開判斷。
 - 不要動 `packages/shared/src/combat/**`、`apps/client/src/{render,game,input,ui,audio}`、`main.ts`；
   不要跑會改 git 狀態的指令。

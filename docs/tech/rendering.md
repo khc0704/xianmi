@@ -1,0 +1,118 @@
+# 渲染與場景（寫實光影的東方正面修仙）
+
+> 負責：技術美術 #1（世界外觀）。交接狀態見 `docs/handoff/ta-world.md`。美術方向見 `docs/art-direction.md`（D-020 取代水墨方向）。
+> 鏡頭固定為斜俯視（D-029：俯角約 40°、yaw 0、永不旋轉；畫面上方 = 北 = −z）。場景構圖、光向都只為這個角度服務。
+
+## 1. 管線總覽
+
+| 階段 | 檔案 | 內容 |
+|---|---|---|
+| 渲染器 | `renderer.ts` | `WebGPURenderer`（WebGL2 備援）、ACES Filmic、曝光 1.0、`PCFShadowMap`（low 關陰影） |
+| 後處理 | `post.ts` | `RenderPipeline`：場景 MRT（`output` + `emissive`）→ 只對自發光 bloom → high 加 GTAO → `renderOutput` 後在顯示空間調色（暖高光 / 青綠陰影 / 飽和度 / 暗角） |
+| 天空與 IBL | `sky.ts`、`assets.ts` | 程序化天空（背景用）＋ PMREM 環境光（備援）；HDRI 載入後換成 IBL（不當背景） |
+| 光 | `lighting.ts` | 太陽方向光（陰影框跟著玩家並對齊 texel）＋半球天光 |
+| 霧 | `atmosphere.ts` `applyWorldFog` | 距離霧（空氣透視、向陽暖散射）＋高度霧（高原下方漸變成雲海白） |
+| 材質庫 | `surfaces.ts` | 程序化 triplanar PBR（岩、土、草地、樹皮、寺石、瓦、葉、竹、漆、水）＋貼圖 PBR 圖層 |
+| 場景 | `scenery.ts` | `buildScenery`（契約）把下列模組組起來 |
+
+畫質分級（`platform/quality.ts` 的 tier）：
+
+| | low | medium | high |
+|---|---|---|---|
+| 陰影 | 無（改用接觸陰影 blob） | 1024²，半徑 22 m | 2048²，半徑 28 m |
+| bloom | 無（沒有後處理） | 有 | 有 |
+| GTAO | 無 | 無 | 有（半解析度） |
+| 法線貼圖 | 無（地面、GLB 都拿掉） | 有 | 有 |
+| 草叢 | 70² 叢 / 30 m 方塊，無野花 | 120² / 44 m，26² 野花 | 170² / 56 m，34² 野花 |
+| 崖緣道具 | 岩 22、灌木 10、蕨 12 | 36 / 20 / 30 | 48 / 28 / 44 |
+
+## 2. 後處理旋鈕（`Gfx.post`，型別 `PostKnobs`，全為 uniform）
+
+| 旋鈕 | 預設 | 說明 |
+|---|---|---|
+| `bloomStrength` / `bloomRadius` / `bloomThreshold` | 1.15 / 0.55 / 0.05 | bloom 只吃 MRT 的 `emissive`，一般受光表面不會泛光 |
+| `warmHighlights` | 0.5 | 亮部往暖金偏（加法偏移，不會把白雲染黃） |
+| `tealShadows` | 0.6 | 暗部往青綠偏 |
+| `saturation` | 1.08 | |
+| `vignette` | 0.22 | 輕微暗角 |
+| `aoStrength` | 0.75 | 只在 high |
+
+**MRT 規則（給技術美術 #2、#3）：**
+- `MeshStandardNodeMaterial` / `MeshPhysicalNodeMaterial`：設 `emissiveNode` 就會進 bloom，不用另外處理。
+- `MeshBasicNodeMaterial` 要發光：`applyGlowMRT(material, glowColor, alpha?)`。
+- 透明材質：`applyTransparentMRT(material)`（emissive 寫 alpha 0，搭配 `MaterialBlending` 不會蓋掉後面的發光）。
+- `applyOutlineMRT` 只是過渡期的空函式（水墨描邊已移除），沒有人引用後就刪。
+
+## 3. 光與天空
+
+- `towardSun`（`context.ts`）：(-0.48, 0.78, -0.40) 正規化 —— 太陽在畫面左上後方，影子落向畫面右下（朝鏡頭），立體感最好。
+- 太陽 `DirectionalLight` 強度 3.1，色 `sun`；半球光 0.85（`hemiSky` / `hemiGround`）。
+- 陰影框：正交，半徑見上表；`follow(focus)` 每幀把中心對齊到光空間的 texel，移動時陰影不會閃。
+- 環境光：先用程序化天空的 PMREM（`createSkyEnvironment`，`environmentIntensity` 0.6）；HDRI（`kloofendal_48d_partly_cloudy_puresky_1k.hdr`）載入後取代，強度 0.45。HDRI 不當背景。
+- 背景：`scene.backgroundNode = skyBackgroundNode()`（天頂藍 → 地平線淡藍，地平線以下是雲海白）。固定俯角下幾乎看不到天空。
+
+## 4. 霧（`FogKnobs`，`Scenery.fog`）
+
+| 旋鈕 | 預設 | 說明 |
+|---|---|---|
+| `near` / `far` / `max` | 45 / 460 / 0.82 | 距離霧（空氣透視） |
+| `cloudTop` / `cloudBottom` | −10 / −34 | 高度霧：高原以下漸變成雲海色 |
+| `sunScatter` | 0.45 | 視線朝太陽時霧偏暖 |
+
+## 5. 材質庫 API（`surfaces.ts`，穩定介面）
+
+- `surfaceNodes(kind, opts) → { color, roughness, height, metalness }`：程序化 PBR 配方。`kind`：`rock`、`earth`、`grassGround`、`bark`、`templeStone`、`roofTile`、`foliage`、`needles`、`blossom`、`bamboo`、`lacquer`。
+  `opts`：`scale`（貼圖密度）、`moss`（0–1，朝上的面長苔）、`tint`、`bump`、`space`（`world` / `local`）、`projection`（`triplanar` / `top`，平地用 `top` 只取樣一次）。
+- `createSurfaceMaterial(kind, opts)`：直接拿到 `MeshStandardNodeMaterial`（可加 `name`、`side`、`positionNode`、`flatShading`）。
+- `applySurface(material, nodes, bump)`、`mixSurfaces(a, b, t)`、`bumpNormal(height, strength)`。
+  **`height` 是 0–1，`bump` 的單位是公尺振幅**；預設見 `defaultBump(kind, scale)`。高度只用中低頻雜訊，否則導數 bump 會出現 2×2 方塊雜點。
+- `waterNodes({ shallow, foam, flow, scale })`、`createWaterMaterial(opts)`：卷動的多層雜訊、淺深色、泡沫。
+- `surfaceColor(name)`、`surfaceNoiseAt(uv, channel)`、`triNoise(scale, space, projection)`。
+- 貼圖 PBR：`pbrLayer(maps, uv, { tint, normals, normalScale }) → { color, roughness, metalness, ao, normal(切線空間) }`、`mixLayers`、`layerFromSurface`、`groundUV(公尺/重複)`、`groundNormalView`（平地用，uv = (x, −z)）。
+- `materials.ts` 的 `createInkMaterial` 保留為**受光 PBR 的相容橋接**（舊參數仍可用，`roughness` 新增）。新程式請直接用 `surfaces.ts`。
+- 雜訊貼圖：`surfaceNoiseTexture()`（256² 可平鋪梯度雜訊，r 大尺度、g 中、b 細、a 縱向條紋）。舊的 `noiseTexture()` 保留給 VFX。
+
+## 6. 調色盤（`palette.ts` `WORLD_HEX`、`worldColor(name)`）
+
+天空 `skyZenith` `skyHorizon` `cloud` `cloudShade` `haze` `sun` `sunGlow` `hemiSky` `hemiGround`；
+草地 `grass` `grassLush` `grassDry` `grassTip`；土 `earth` `path`；岩 `rock` `rockDark` `moss`；
+樹 `bark` `barkDark` `needle` `needleLight` `bamboo` `bambooDark` `leaf` `blossom` `blossomDeep`；
+水 `water` `waterDeep` `foam`；寺 `templeStone` `templeStoneDark` `roofTile` `lacquer` `gold` `lanternGlow`；
+野花 `flowerWhite` `flowerYellow` `flowerViolet` `flowerPink`。
+元素發光 `ELEMENT_GLOW_HEX`（與美術方向表一致）、敵方預警 `TELEGRAPH_HEX`。
+
+## 7. 場景「雲頂仙台」
+
+區域資料（崖緣、溪、湖、25 m 空地、`PLATEAU_WALKABLE`）在 `packages/shared/src/zones/plateau.ts`，渲染端只讀不改。
+
+| 模組 | 內容 |
+|---|---|
+| `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖、喀斯特石柱（從雲海升起，頂上長綠） |
+| `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央刻紋、北岸石徑、牌坊、石燈、亭、踏石 |
+| `grass.ts` | GPU 草叢：實例位置在 shader 內依焦點環繞平鋪（不用 CPU 更新），密度由溪、湖、崖、石板遮罩；風動＋角色推開；野花 |
+| `flora.ts` | 松、竹、桃（PBR 兩段材質：木 / 冠，依 `ink.y` 區分）、程序化岩石 |
+| `rim-props.ts` | GLB 岩、灌木、蕨，以 instancing 放在崖緣（可行走區外）與仙台外圍 |
+| `atmosphere.ts` | 霧、雲海平面（受光的翻滾雲）、遠處雲帶、桃花瓣 |
+| `contact-shadows.ts` | 角色腳下的接觸陰影（所有畫質；low 是唯一的陰影）；並替場景中的不透明角色網格打開 `castShadow` |
+
+素材全部非同步載入，載入前用程序化備援；失敗只在 console 警告，不影響遊戲。
+
+## 8. 效能（WebGL2 / SwiftShader 量測，`lookdev` 第 10 幀）
+
+| tier | draw calls | 三角形 |
+|---|---|---|
+| low | 24 | 21.7 萬 |
+| medium | 54 | 56.9 萬 |
+| high | 見交接檔 | |
+
+草叢佔三角形大宗（medium 約 120² × 4 葉 × 6 面 ≈ 35 萬）。手機若不夠快，先降 `GRASS_TIERS`。
+
+## 9. 陷阱
+
+- r187 已移除 `PCFSoftShadowMap`，用 `PCFShadowMap`。
+- `MeshBasicNodeMaterial` 沒有設定 `EmissiveColor`；要進 bloom 必須 `applyGlowMRT`。
+- 反向 `smoothstep(大, 小, x)` 在 SwiftShader 上不可靠（接觸陰影曾因此全透明）；新程式寫成 `1 − smoothstep(小, 大, x)`。
+- 導數 bump（`bumpNormal`）只能吃中低頻高度，細雜訊會變成 2×2 方塊。
+- 開發伺服器共用時其他人存檔會觸發整頁重載，截圖會變空白；我用關閉 HMR 的 Vite 設定跑 5201。
+- 截圖一律加 `?backend=webgl2`。
+- `lookdev.html` 參數：`cam=game|flight`、`at=x,z`、`eye=x,y,z&look=x,y,z`（自由鏡頭）、`quality=`、`scenery=0`、`fly`、`speed`、`yaw`、`t`、`freeze`。
