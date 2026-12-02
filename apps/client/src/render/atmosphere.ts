@@ -16,11 +16,13 @@ import {
 import {
   cameraPosition,
   clamp,
+  dot,
   float,
   fog,
   instanceIndex,
   instancedBufferAttribute,
   length,
+  max,
   mix,
   mod,
   positionGeometry,
@@ -37,9 +39,10 @@ import {
   vec2,
   vec3,
 } from 'three/tsl';
-import { focusPoint, paperUniform, windVector } from './context';
-import { applyOutlineMRT, applyTransparentMRT, colorUniform, inkRamp, quantizeInk } from './materials';
-import { PIGMENT_HEX, paperColor } from './palette';
+import { focusPoint, towardSun, windVector } from './context';
+import { applyTransparentMRT, colorUniform } from './materials';
+import { worldColor } from './palette';
+import { hazeColor, skyBackgroundNode } from './sky';
 import { noiseTexture } from './textures';
 import { rimRadius } from '@xianmi/shared';
 import { rng } from './random';
@@ -49,14 +52,30 @@ export interface FogKnobs {
   near: UniformNode<'float'>;
   far: UniformNode<'float'>;
   max: UniformNode<'float'>;
+  cloudTop: UniformNode<'float'>;
+  cloudBottom: UniformNode<'float'>;
+  sunScatter: UniformNode<'float'>;
 }
 
-export function applyInkFog(scene: Scene): FogKnobs {
-  scene.background = paperColor.clone();
-  const knobs: FogKnobs = { near: uniform(32), far: uniform(330), max: uniform(0.94) };
-  const dist = length(positionWorld.sub(cameraPosition));
-  const f = pow(smoothstep(knobs.near, knobs.far, dist), float(0.75)).mul(knobs.max);
-  scene.fogNode = fog(paperUniform, f);
+export function applyWorldFog(scene: Scene): FogKnobs {
+  scene.backgroundNode = skyBackgroundNode();
+  const knobs: FogKnobs = {
+    near: uniform(45),
+    far: uniform(460),
+    max: uniform(0.82),
+    cloudTop: uniform(-5),
+    cloudBottom: uniform(-55),
+    sunScatter: uniform(0.45),
+  };
+  const toFrag = positionWorld.sub(cameraPosition);
+  const dist = length(toFrag);
+  const distance = pow(smoothstep(knobs.near, knobs.far, dist), float(0.8)).mul(knobs.max);
+  const height = smoothstep(knobs.cloudTop, knobs.cloudBottom, positionWorld.y);
+  const scatter = pow(max(dot(toFrag.div(dist), towardSun), 0), float(8)).mul(knobs.sunScatter);
+  const haze = mix(hazeColor(), colorUniform(worldColor('sunGlow')), scatter);
+  const cloud = colorUniform(worldColor('cloud')).mul(1.05);
+  const f = float(1).sub(float(1).sub(distance).mul(float(1).sub(height)));
+  scene.fogNode = fog(mix(haze, cloud, height), f);
   return knobs;
 }
 
@@ -85,11 +104,11 @@ export function createMist(count: number): Mist {
     if (local) {
       veils.push({
         x: (r() - 0.5) * 90,
-        y: 4 + r() * 5,
+        y: 5 + r() * 5,
         z: (r() - 0.5) * 60,
         size: 16 + r() * 18,
         speed: 0.6 + r() * 0.6,
-        alpha: 0.6 + r() * 0.3,
+        alpha: 0.22 + r() * 0.18,
         local: true,
       });
     } else {
@@ -138,8 +157,9 @@ export function createMist(count: number): Mist {
   const core = smoothstep(0.4, 0.62, shaped);
   const rim = smoothstep(0.3, 0.4, shaped).mul(float(1).sub(core));
   const fade = data.x.mul(nearCam).mul(nearFocus);
-  m.colorNode = mix(paperUniform, inkRamp(float(0.74)), clamp(rim.mul(1.4), 0, 1));
-  m.opacityNode = clamp(core.mul(0.92).add(rim.mul(0.3)).mul(fade), 0, 1);
+  const lit = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), core.mul(0.7).add(n.mul(0.3)));
+  m.colorNode = lit.mul(1.08);
+  m.opacityNode = clamp(core.mul(0.85).add(rim.mul(0.35)).mul(fade), 0, 1);
   applyTransparentMRT(m);
 
   const mesh = new InstancedMesh(geo, m, count);
@@ -246,12 +266,10 @@ export function createPetals(count: number): Petals {
   const edgeFade = smoothstep(0, 0.6, rel.y).mul(smoothstep(box.y, box.y.sub(1.5), rel.y));
   m.positionNode = worldPos.add(local.mul(edgeFade));
 
-  const isLeaf = smoothstep(0.74, 0.76, h4);
-  const petalV = quantizeInk(h2.mul(0.1).add(0.86), 0.2).q;
-  const petal = mix(inkRamp(petalV), colorUniform(PIGMENT_HEX.cinnabar), h1.mul(0.3).add(0.42));
-  const leaf = inkRamp(h3.mul(0.25).add(0.12));
-  m.colorNode = mix(petal, leaf, isLeaf);
-  applyOutlineMRT(m, 0);
+  const isLeaf = smoothstep(0.84, 0.86, h4);
+  const petal = mix(colorUniform(worldColor('blossomDeep')), colorUniform(worldColor('blossom')), h1.mul(0.6).add(0.3));
+  const leaf = mix(colorUniform(worldColor('leaf')), colorUniform(worldColor('grassTip')), h3);
+  m.colorNode = mix(petal, leaf, isLeaf).mul(h2.mul(0.25).add(0.9));
 
   const mesh = new InstancedMesh(geo, m, count);
   mesh.frustumCulled = false;

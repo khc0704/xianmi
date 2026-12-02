@@ -24,7 +24,7 @@ import {
 } from 'three/tsl';
 import { colorUniform, noiseAt } from './materials';
 import { worldColor, type WorldColorName } from './palette';
-import { noiseTexture } from './textures';
+import { surfaceNoiseTexture } from './textures';
 
 type FloatNode = Node<'float'>;
 type Vec3Node = Node<'vec3'>;
@@ -69,7 +69,7 @@ const C = (name: WorldColorName) => colorUniform(worldColor(name));
 
 export function triNoise(scale: number, space: 'world' | 'local' = 'world'): Vec4Node {
   const p = space === 'world' ? positionWorld : positionLocal;
-  return triplanarTexture(texture(noiseTexture()), null, null, float(scale), p, normalWorld);
+  return triplanarTexture(texture(surfaceNoiseTexture()), null, null, float(scale), p, normalWorld);
 }
 
 export function bumpNormal(height: FloatNode, strength: number | FloatNode): Vec3Node {

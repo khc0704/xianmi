@@ -10,8 +10,9 @@
 | 所有生物：主角、怪物、戰鬥姿勢、劍光 | 技術美術 #2 | M1 | `render/enemies.ts`、`render/enemy-*.ts`、`render/characters.ts`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
 | 戰鬥特效 | 技術美術 #3 | M1 | `render/vfx.ts` 與新增的 `render/vfx-*.ts` | 進行中 | `handoff/ta-vfx.md` |
 | 移動模擬、遊戲迴圈、鏡頭、輸入 | 客戶端 #1 | M0 | — | 完成 | — |
-| 戰鬥操作、整合、卡肉、傷害數字、HUD | 客戶端 #1 | M1 | `game/`、`input/`、`ui/`、`platform/`、`main.ts` | 進行中 | `handoff/client-combat.md` |
+| 戰鬥操作、整合、卡肉、傷害數字、HUD（邏輯） | 客戶端 #1 | M1 | `game/`、`input/*.ts`、`ui/*.ts`、`platform/`、`main.ts` | 進行中 | `handoff/client-combat.md` |
 | 合成音效 | 客戶端 #2 | M1 | `audio/` | 進行中 | `handoff/client-audio.md` |
+| UI 視覺設計（字體、紋飾、HUD、技能圖示、觸控按鈕） | 客戶端 #3（UI 設計師） | M1 | `ui/*.css`、`ui/theme.css`、`ui/art/`、`ui/icons.ts` 圖示、`ui/lab/`、`input/touch.css` | 進行中 | `handoff/ui-design.md` |
 | 劍 × 雷戰鬥模擬、怪物 AI | 戰鬥 #1 | M1 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | PvP 地基：延遲補償、陣營規則、控制遞減 | 戰鬥 #1 | M3 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | 挂機自動戰鬥 AI | 戰鬥 #1 | M2 | `packages/shared/src/combat/autoplay*.ts` | 進行中 | `handoff/combat-sim.md` |

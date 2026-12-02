@@ -46,10 +46,10 @@ const WEIGHT_PRIORITY: Readonly<Record<HitWeight, number>> = {
 };
 /** Nominal dry peak of an impact per weight, for the voice pool's loudness budget. */
 export const IMPACT_LEVEL: Readonly<Record<HitWeight, number>> = {
-  light: 0.6,
-  medium: 0.7,
-  heavy: 0.78,
-  burst: 0.9,
+  light: 0.55,
+  medium: 0.65,
+  heavy: 0.7,
+  burst: 0.85,
 };
 export const EVENT_OFFSET = { death: 0.07, stun: 0.04 } as const;
 const SELF_RADIUS = 0.25;

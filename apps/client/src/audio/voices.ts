@@ -76,7 +76,7 @@ export const RULES: Readonly<Record<SoundKind, VoiceRule>> = {
     reverb: 0.35,
     cents: 50,
     gain: 1,
-    level: 1.1,
+    level: 0.85,
   },
   burst: {
     max: 3,
@@ -86,7 +86,7 @@ export const RULES: Readonly<Record<SoundKind, VoiceRule>> = {
     reverb: 0.25,
     cents: 80,
     gain: 0.85,
-    level: 1,
+    level: 0.75,
   },
   charge: {
     max: 2,
@@ -156,7 +156,7 @@ export const RULES: Readonly<Record<SoundKind, VoiceRule>> = {
     reverb: 0.2,
     cents: 60,
     gain: 0.95,
-    level: 0.6,
+    level: 0.65,
   },
   death: {
     max: 6,

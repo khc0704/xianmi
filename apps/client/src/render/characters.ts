@@ -32,7 +32,7 @@ import {
   vec3,
   atan,
 } from 'three/tsl';
-import { applyTransparentMRT, colorUniform, createInkMaterial, noiseAt, type InkMaterial } from './materials';
+import { colorUniform, createInkMaterial, noiseAt, type InkMaterial } from './materials';
 import { mergeGeometries, paint, paintBy, place, tube } from './geometry';
 import { inkColors } from './palette';
 
@@ -248,7 +248,6 @@ export function createCultivator(): CharacterVisual {
   const sn = noiseAt(uv().mul(2.2), 'g');
   shadowMat.colorNode = colorUniform(inkColors[1]!);
   shadowMat.opacityNode = smoothstep(1.0, 0.35, length(suv).add(sn.sub(0.5).mul(0.35))).mul(shadowAlpha);
-  applyTransparentMRT(shadowMat);
   const shadow = new Mesh(new CircleGeometry(0.62, 24), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.renderOrder = 5;

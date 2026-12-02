@@ -299,7 +299,14 @@ export interface ThunderParams {
 export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
   const r = s.rng;
   const ends = [
-    noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.1, peak: 0.7, drive: 2.5 }),
+    noise(s, {
+      type: 'highpass',
+      freq: 450,
+      attack: 0.0006,
+      decay: 0.1,
+      peak: big ? 1 : 0.8,
+      drive: 2.5,
+    }),
     tone(s, {
       wave: 'square',
       freq: pts(0, 3200, 0.035, 180),
@@ -322,7 +329,7 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
       at: 0.02,
       attack: 0.015,
       decay: big ? 0.9 : 0.6,
-      peak: big ? 0.42 : 0.34,
+      peak: big ? 0.5 : 0.36,
       drive: 1.6,
     }),
   ];

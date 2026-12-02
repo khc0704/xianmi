@@ -99,6 +99,9 @@ export function rimFactor(normal: Vec3Node = normalWorld): FloatNode {
   return float(1).sub(abs(dot(normal, view)));
 }
 
+/** @deprecated Ink outlines are gone (D-020). No-op shim; remove once no file imports it. */
+export function applyOutlineMRT(_material: NodeMaterial, _weight?: number | FloatNode): void {}
+
 export function applyTransparentMRT(material: NodeMaterial): void {
   if (!renderState.postMRT) return;
   material.mrtNode = mrt({ emissive: vec4(0, 0, 0, 0) });

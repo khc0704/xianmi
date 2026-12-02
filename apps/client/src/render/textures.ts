@@ -15,6 +15,7 @@ import { rng } from './random';
 let inkRamp: DataTexture | null = null;
 let noise: DataTexture | null = null;
 let paper: DataTexture | null = null;
+let surfaceNoise: DataTexture | null = null;
 
 export function inkRampTexture(): DataTexture {
   if (inkRamp) return inkRamp;
@@ -135,6 +136,82 @@ export function noiseTexture(): DataTexture {
   contrast(a, 2.4);
   noise = finishTileTexture(packRGBA(size, r, g, b, a), size);
   return noise;
+}
+
+function tileGradientNoise(size: number, period: number, rand: () => number, stretchY = 1): Float32Array {
+  const pY = Math.max(1, Math.round(period / stretchY));
+  const gx = new Float32Array(period * pY);
+  const gy = new Float32Array(period * pY);
+  for (let i = 0; i < gx.length; i++) {
+    const a = rand() * Math.PI * 2;
+    gx[i] = Math.cos(a);
+    gy[i] = Math.sin(a);
+  }
+  const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+  const out = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const fy = (y * pY) / size;
+    const yi = Math.floor(fy);
+    const ty = fy - yi;
+    const v = fade(ty);
+    const r0 = (yi % pY) * period;
+    const r1 = ((yi + 1) % pY) * period;
+    for (let x = 0; x < size; x++) {
+      const fx = (x * period) / size;
+      const xi = Math.floor(fx);
+      const tx = fx - xi;
+      const u = fade(tx);
+      const c0 = xi % period;
+      const c1 = (xi + 1) % period;
+      const dot = (i: number, dx: number, dy: number) => gx[i]! * dx + gy[i]! * dy;
+      const a = dot(r0 + c0, tx, ty);
+      const b = dot(r0 + c1, tx - 1, ty);
+      const c = dot(r1 + c0, tx, ty - 1);
+      const d = dot(r1 + c1, tx - 1, ty - 1);
+      const ab = a + (b - a) * u;
+      const cd = c + (d - c) * u;
+      out[y * size + x] = ab + (cd - ab) * v;
+    }
+  }
+  return out;
+}
+
+function gradientFbm(size: number, basePeriod: number, octaves: number, rand: () => number, stretchY = 1): Float32Array {
+  const out = new Float32Array(size * size);
+  let amp = 1;
+  let period = basePeriod;
+  for (let o = 0; o < octaves && period <= size / 4; o++) {
+    const n = tileGradientNoise(size, period, rand, stretchY);
+    for (let i = 0; i < out.length; i++) out[i]! += n[i]! * amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return out;
+}
+
+function normalise(field: Float32Array, spread = 2.2): void {
+  let mean = 0;
+  for (const v of field) mean += v;
+  mean /= field.length;
+  let variance = 0;
+  for (const v of field) variance += (v - mean) ** 2;
+  const sd = Math.sqrt(variance / field.length) || 1;
+  for (let i = 0; i < field.length; i++) {
+    field[i] = Math.min(1, Math.max(0, ((field[i]! - mean) / (sd * spread)) * 0.5 + 0.5));
+  }
+}
+
+export function surfaceNoiseTexture(): DataTexture {
+  if (surfaceNoise) return surfaceNoise;
+  const size = 256;
+  const rand = rng(0x5f4e);
+  const r = gradientFbm(size, 3, 5, rand);
+  const g = gradientFbm(size, 6, 4, rand);
+  const b = gradientFbm(size, 16, 3, rand);
+  const a = gradientFbm(size, 8, 4, rand, 6);
+  for (const f of [r, g, b, a]) normalise(f);
+  surfaceNoise = finishTileTexture(packRGBA(size, r, g, b, a), size);
+  return surfaceNoise;
 }
 
 export function paperTexture(): DataTexture {

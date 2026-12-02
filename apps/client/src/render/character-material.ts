@@ -343,6 +343,8 @@ export function createFxGeometry(o: CreatureFxOptions): BufferGeometry {
  * Per object it reads `userData.creatureRuneScale` (x, y, z rune scales, w shadow alpha) and
  * `userData.creatureRuneAngle` (x, y, z orbit angles, w glow pulse).
  */
+type EmissiveBasicMaterial = MeshBasicNodeMaterial & { emissiveNode: Node | null };
+
 export function createFxMaterial(o: CreatureFxOptions): MeshBasicNodeMaterial {
   const fxc = attribute<'vec4'>('fxc', 'vec4');
   const scales = objectVec4(RUNE_SCALE_KEY);
@@ -359,7 +361,7 @@ export function createFxMaterial(o: CreatureFxOptions): MeshBasicNodeMaterial {
   const corner = fxc.xy.mul(s.mul(isRune).mul(o.runeSize));
   const viewPos = modelViewMatrix.mul(vec4(local, 1)).xyz.add(vec3(corner, 0));
 
-  const m = new MeshBasicNodeMaterial();
+  const m = new MeshBasicNodeMaterial() as EmissiveBasicMaterial;
   m.name = o.name;
   m.transparent = true;
   m.depthWrite = false;

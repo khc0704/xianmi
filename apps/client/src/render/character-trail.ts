@@ -9,7 +9,7 @@ import {
 } from 'three/webgpu';
 import { attribute, clamp, float, max, mix, sin, smoothstep, time, vec2 } from 'three/tsl';
 import { renderState } from './context';
-import { applyTransparentMRT, colorUniform, noiseAt } from './materials';
+import { colorUniform, noiseAt } from './materials';
 import { inkColors, pigmentColor } from './palette';
 
 export interface SwordTrail {
@@ -62,7 +62,6 @@ function trailMaterial(): MeshBasicNodeMaterial {
   const band = smoothstep(0.82, 0.94, across.add(grain.sub(0.5).mul(0.14))).mul(thunder).mul(flicker);
   m.colorNode = mix(ink, colorUniform(pigmentColor('gamboge')).mul(1.12), clamp(band.mul(1.4), 0, 1));
   m.opacityNode = max(inkOpacity, band.mul(clamp(alpha.mul(2), 0, 1)));
-  applyTransparentMRT(m);
   return m;
 }
 
