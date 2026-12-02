@@ -1,0 +1,214 @@
+/* Combat HUD — ink-brush bars. Owner: gameplay engineer.
+   Ink #1a1714 · paper #efe6d2 · 朱砂 #c0392b · 藤黃 #e0a526 · 石青 #2e6f9e. */
+
+.xm-chud {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  --xm-kai:
+    'BiauKai', 'DFKai-SB', 'Kaiti TC', 'STKaiti', 'KaiTi', 'TW-Kai', 'Noto Serif TC', 'Songti TC',
+    'PMingLiU', serif;
+}
+
+/* A dry brush stroke: tapered ends, uneven edges. Stretched to any bar size. */
+.xm-bar {
+  position: relative;
+  overflow: hidden;
+  background: rgba(26, 23, 20, 0.16);
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 24' preserveAspectRatio='none'><path d='M1 13 C6 8 12 6 22 5.5 C60 4 110 6.5 150 4.8 C172 4 190 5 199 9 C196 13 192 16 184 17.5 C150 19.5 110 17 70 19 C40 20 18 19 8 17.5 C4 16.8 2 15 1 13 Z'/></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 24' preserveAspectRatio='none'><path d='M1 13 C6 8 12 6 22 5.5 C60 4 110 6.5 150 4.8 C172 4 190 5 199 9 C196 13 192 16 184 17.5 C150 19.5 110 17 70 19 C40 20 18 19 8 17.5 C4 16.8 2 15 1 13 Z'/></svg>");
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+.xm-bar-fill,
+.xm-bar-chip {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+/* --- Player 氣血 ------------------------------------------------------------------------ */
+.xm-player {
+  position: absolute;
+  left: calc(env(safe-area-inset-left, 0px) + 14px);
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 12px 6px 8px;
+  background: radial-gradient(ellipse at 40% 50%, rgba(239, 230, 210, 0.7), rgba(239, 230, 210, 0) 75%);
+}
+.xm-player-label {
+  grid-row: span 2;
+  font:
+    700 17px/1 var(--xm-kai);
+  color: #1a1714;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+}
+.xm-bar-player {
+  width: clamp(140px, 26vw, 230px);
+  height: 17px;
+}
+.xm-bar-player .xm-bar-fill {
+  background: linear-gradient(180deg, #4a443c 0%, #1a1714 55%, #2b2620 100%);
+}
+.xm-bar-player .xm-bar-chip {
+  background: rgba(192, 57, 43, 0.75);
+}
+.xm-player.is-low .xm-bar-fill {
+  background: linear-gradient(180deg, #8f3326 0%, #5a1e16 60%, #3a1410 100%);
+}
+.xm-player.is-low .xm-player-label {
+  color: #c0392b;
+}
+.xm-player-nums {
+  font:
+    600 11px/1.2 ui-serif,
+    Georgia,
+    serif;
+  color: rgba(26, 23, 20, 0.75);
+  letter-spacing: 0.04em;
+}
+
+/* --- Enemy bars ------------------------------------------------------------------------- */
+.xm-ebars {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.xm-ebar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: opacity 300ms;
+  will-change: transform;
+}
+.xm-ebar.is-dying {
+  opacity: 0;
+}
+.xm-bar-enemy {
+  width: 56px;
+  height: 7px;
+}
+.xm-ebar-stoneGolem .xm-bar-enemy {
+  width: 124px;
+  height: 11px;
+}
+.xm-bar-enemy .xm-bar-fill {
+  background: linear-gradient(180deg, #d4503e 0%, #c0392b 50%, #8f2a20 100%);
+}
+.xm-bar-enemy .xm-bar-chip {
+  background: rgba(224, 165, 38, 0.95);
+}
+
+/* Elite poise (破防值): a thin 石青 stroke under the health; flashes 朱砂 when broken. */
+.xm-poise {
+  position: relative;
+  width: 108px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(26, 23, 20, 0.18);
+}
+.xm-poise-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  background: #2e6f9e;
+}
+.xm-poise.is-broken {
+  animation: xm-broken 0.5s ease-in-out infinite alternate;
+}
+@keyframes xm-broken {
+  from {
+    background: rgba(192, 57, 43, 0.25);
+  }
+  to {
+    background: rgba(192, 57, 43, 0.85);
+  }
+}
+
+/* 雷印 pips: three small diamonds, 藤黃 when lit. */
+.xm-pips {
+  display: flex;
+  gap: 4px;
+  height: 7px;
+}
+.xm-pips span {
+  width: 5px;
+  height: 5px;
+  margin-top: 1px;
+  transform: rotate(45deg);
+  border: 1px solid rgba(26, 23, 20, 0.35);
+  background: rgba(239, 230, 210, 0.5);
+}
+.xm-pips span.is-lit {
+  border-color: rgba(26, 23, 20, 0.85);
+  background: #e0a526;
+  box-shadow: 0 0 5px rgba(224, 165, 38, 0.9);
+}
+.xm-ebar-stoneGolem .xm-pips span {
+  width: 7px;
+  height: 7px;
+}
+
+/* --- Banner & toast --------------------------------------------------------------------- */
+.xm-banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%) scale(1.15);
+  font:
+    700 clamp(30px, 7vmin, 56px) / 1 var(--xm-kai);
+  letter-spacing: 0.25em;
+  padding-left: 0.25em;
+  color: #1a1714;
+  -webkit-text-stroke: 4px rgba(239, 230, 210, 0.9);
+  paint-order: stroke fill;
+  opacity: 0;
+  transition:
+    opacity 260ms ease-out,
+    transform 320ms ease-out;
+  white-space: nowrap;
+}
+.xm-banner.is-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.xm-banner.is-seal {
+  color: #efe6d2;
+  -webkit-text-stroke: 0;
+  background: #b22222;
+  padding: 0.25em 0.3em 0.25em 0.55em;
+  border-radius: 4px 7px 3px 6px;
+  box-shadow: 0 2px 12px rgba(26, 23, 20, 0.3);
+}
+
+.xm-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  font:
+    14px/1.3 var(--xm-kai);
+  color: #1a1714;
+  background: rgba(239, 230, 210, 0.85);
+  border: 1px solid rgba(26, 23, 20, 0.3);
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 200ms;
+}
+.xm-toast.is-visible {
+  opacity: 1;
+}

@@ -31,7 +31,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const terrain = buildTerrain(plan.footprints);
   const props = buildProps(plan);
   // Petals take at most ~30 % of the particle budget (the rest is reserved for gameplay VFX).
-  const petalCount = Math.max(24, Math.min(480, Math.round(quality.particleBudget * 0.3)));
+  const petalCount = Math.max(40, Math.min(600, Math.round(quality.particleBudget * 0.3)));
   const petals = createPetals(petalCount);
   const mist = createMist(tier === 'low' ? 10 : 18);
 

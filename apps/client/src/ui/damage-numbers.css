@@ -1,0 +1,114 @@
+/* Floating combat text — brush-feel numerals. Owner: gameplay engineer.
+   Ink #1a1714 on paper #efe6d2; 藤黃 #e0a526 for crits / 雷爆; 朱砂 #c0392b for damage taken. */
+
+.xm-floats {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.xm-float {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  font-family:
+    'BiauKai', 'DFKai-SB', 'Kaiti TC', 'STKaiti', 'KaiTi', 'TW-Kai', 'Noto Serif TC', 'Songti TC',
+    'PMingLiU', ui-serif, Georgia, serif;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.xm-float-text {
+  display: block;
+  /* Brush momentum: leaning strokes, tight spacing, a dry paper halo for legibility. */
+  transform: skewX(-8deg);
+  letter-spacing: -0.03em;
+  font-size: 21px;
+  color: #1a1714;
+  -webkit-text-stroke: 3px rgba(239, 230, 210, 0.92);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 0 rgba(26, 23, 20, 0.15);
+}
+
+.xm-float-caption {
+  display: block;
+  margin-bottom: 1px;
+  font-size: 13px;
+  letter-spacing: 0.15em;
+  color: #1a1714;
+  -webkit-text-stroke: 2.5px rgba(239, 230, 210, 0.92);
+  paint-order: stroke fill;
+}
+
+.xm-float-heavy .xm-float-text {
+  font-size: 26px;
+}
+
+/* Crit & 雷爆: 藤黃 with an ink edge and a dry-brush underline. */
+.xm-float-crit .xm-float-text,
+.xm-float-burst .xm-float-text {
+  color: #e0a526;
+  -webkit-text-stroke: 3px rgba(26, 23, 20, 0.88);
+}
+.xm-float-crit .xm-float-text {
+  font-size: 31px;
+}
+.xm-float-burst .xm-float-text {
+  font-size: 36px;
+}
+.xm-float-crit::after,
+.xm-float-burst::after {
+  content: '';
+  display: block;
+  width: 110%;
+  height: 4px;
+  margin-top: 1px;
+  border-radius: 2px 6px 3px 8px;
+  background: linear-gradient(
+    90deg,
+    rgba(26, 23, 20, 0) 0%,
+    rgba(26, 23, 20, 0.75) 12%,
+    rgba(26, 23, 20, 0.55) 70%,
+    rgba(26, 23, 20, 0) 100%
+  );
+  transform: skewX(-20deg);
+}
+.xm-float-burst .xm-float-caption {
+  color: #e0a526;
+  -webkit-text-stroke: 2.5px rgba(26, 23, 20, 0.85);
+  font-size: 15px;
+}
+
+/* Damage taken by the player: 朱砂. */
+.xm-float-hurt .xm-float-text {
+  font-size: 23px;
+  color: #c0392b;
+}
+
+/* Labels. */
+.xm-float-break .xm-float-text {
+  font-size: 30px;
+  letter-spacing: 0.08em;
+  color: #c0392b;
+  -webkit-text-stroke: 3px rgba(239, 230, 210, 0.95);
+}
+.xm-float-evade .xm-float-text {
+  font-size: 22px;
+  letter-spacing: 0.1em;
+  color: #3a352f;
+}
+.xm-float-stun .xm-float-text {
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: #e0a526;
+  -webkit-text-stroke: 2.5px rgba(26, 23, 20, 0.85);
+}

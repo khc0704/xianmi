@@ -24,6 +24,13 @@ export interface HudStats {
   ticks?: number;
   /** Device driving movement this frame. */
   device?: string;
+  /** Combat: entities in the world, living enemies, wave number, events this frame. */
+  entities?: number;
+  enemies?: number;
+  wave?: number;
+  events?: number;
+  /** Player action state (cast / dodge / hitstun…) and current skill. */
+  action?: string;
 }
 
 export interface Hud {
@@ -107,6 +114,11 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
         `mode ${stats.mode}${stats.device ? ` · ${stats.device}` : ''}${stats.ticks !== undefined ? ` · ${stats.ticks} tick` : ''}`,
         `pos ${f1(stats.x)}, ${f1(stats.z)}  alt ${f1(stats.altitude)}  v ${f1(stats.speed)}`,
       ];
+      if (stats.entities !== undefined) {
+        lines.push(
+          `ent ${stats.entities}  foes ${stats.enemies ?? '–'}  wave ${stats.wave ?? '–'}  ev ${stats.events ?? 0}${stats.action ? `  ${stats.action}` : ''}`,
+        );
+      }
       if (stats.drawCalls !== undefined) {
         lines.push(
           `draws ${stats.drawCalls}${stats.triangles !== undefined ? `  tris ${Math.round(stats.triangles).toLocaleString('en')}` : ''}`,

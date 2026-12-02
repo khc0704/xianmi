@@ -1,13 +1,10 @@
-// Keyboard device: WASD / arrows to move, F to toggle flight. Owner: gameplay engineer.
+// Keyboard device: WASD / arrows to move, F to toggle flight, Q / E skills, Space dodge.
+// (Attack is the left mouse button, see mouse.ts.) Owner: gameplay engineer.
 // Internal to input/ — game code only sees `InputFrame` (see input.ts).
+import type { CombatButton } from '@xianmi/shared';
+import type { ButtonCounts, DeviceSample } from './device';
 
-export interface DeviceSample {
-  /** Screen-relative: x = right, y = up. Magnitude 0..1. */
-  moveX: number;
-  moveY: number;
-  /** Flight toggle presses since the previous sample (edge-triggered, consumed by sampling). */
-  flightPresses: number;
-}
+export type { DeviceSample } from './device';
 
 export interface KeyboardDevice {
   sample(): DeviceSample;
@@ -21,7 +18,13 @@ const RIGHT = ['KeyD', 'ArrowRight'];
 const UP = ['KeyW', 'ArrowUp'];
 const DOWN = ['KeyS', 'ArrowDown'];
 const FLIGHT = 'KeyF';
-const GAME_KEYS = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN, FLIGHT, 'Space']);
+/** Edge-triggered combat keys (auto-repeat ignored). */
+const COMBAT_KEYS: Record<string, CombatButton> = {
+  KeyQ: 'skill1',
+  KeyE: 'skill2',
+  Space: 'dodge',
+};
+const GAME_KEYS = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN, FLIGHT, ...Object.keys(COMBAT_KEYS)]);
 
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -38,11 +41,14 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
   const held = new Map<string, number>();
   let order = 0;
   let flightPresses = 0;
+  let presses: ButtonCounts = {};
 
   const onDown = (e: KeyboardEvent) => {
     if (isTextEntry(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (GAME_KEYS.has(e.code)) e.preventDefault(); // arrows / space must not scroll anything
     if (e.code === FLIGHT && !e.repeat) flightPresses++;
+    const button = COMBAT_KEYS[e.code];
+    if (button && !e.repeat) presses[button] = (presses[button] ?? 0) + 1;
     if (!held.has(e.code)) held.set(e.code, ++order);
   };
   const onUp = (e: KeyboardEvent) => {
@@ -73,8 +79,9 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
         x *= Math.SQRT1_2;
         y *= Math.SQRT1_2;
       }
-      const s: DeviceSample = { moveX: x, moveY: y, flightPresses };
+      const s: DeviceSample = { moveX: x, moveY: y, flightPresses, presses };
       flightPresses = 0;
+      presses = {};
       return s;
     },
     reset,

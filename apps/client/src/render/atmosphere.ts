@@ -102,7 +102,7 @@ export function createMist(count: number): Mist {
         z: (r() - 0.5) * 60,
         size: 16 + r() * 18,
         speed: 0.6 + r() * 0.6,
-        alpha: 0.32 + r() * 0.25,
+        alpha: 0.6 + r() * 0.3,
         local: true,
       });
     } else {
@@ -115,7 +115,7 @@ export function createMist(count: number): Mist {
         z: Math.sin(th) * d,
         size: 50 + r() * 80,
         speed: 0.8 + r() * 1.0,
-        alpha: 0.55 + r() * 0.35,
+        alpha: 0.8 + r() * 0.2,
         local: false,
       });
     }
@@ -144,15 +144,18 @@ export function createMist(count: number): Mist {
     texture(nt, tuv.mul(1.3).sub(drift.mul(1.7)).add(data.y.mul(0.37))).g.mul(0.35),
   );
   const centre = tuv.sub(0.5).mul(2);
-  const radial = smoothstep(1.0, 0.25, length(centre));
-  // Keep the player readable: thin out near the focus and right in front of the camera.
+  const radial = smoothstep(1.0, 0.3, length(centre));
+  // Keep the player readable: thin out right around the focus and in front of the camera.
   const toFocus = length(positionWorld.xz.sub(focusPoint.xz));
-  const nearFocus = smoothstep(5, 14, toFocus);
-  const toCam = length(positionWorld.sub(cameraPosition));
-  const nearCam = smoothstep(4, 12, toCam);
-  const alpha = smoothstep(0.38, 0.78, n).mul(radial).mul(data.x).mul(nearCam);
-  m.colorNode = paperUniform;
-  m.opacityNode = clamp(alpha.mul(mix(float(1), nearFocus, smoothstep(-2, 2, positionWorld.y))), 0, 1);
+  const nearFocus = mix(float(1), smoothstep(2.5, 8, toFocus), smoothstep(-2, 2, positionWorld.y));
+  const nearCam = smoothstep(4, 12, length(positionWorld.sub(cameraPosition)));
+  // 烘雲托月: a white cloud core, bounded by a faint ink wash so it reads even over bare paper.
+  const shaped = n.mul(radial.mul(0.6).add(0.4)).sub(float(1).sub(radial).mul(0.25));
+  const core = smoothstep(0.4, 0.62, shaped);
+  const rim = smoothstep(0.3, 0.4, shaped).mul(float(1).sub(core));
+  const fade = data.x.mul(nearCam).mul(nearFocus);
+  m.colorNode = mix(paperUniform, inkRamp(float(0.74)), clamp(rim.mul(1.4), 0, 1));
+  m.opacityNode = clamp(core.mul(0.92).add(rim.mul(0.3)).mul(fade), 0, 1);
   applyTransparentMRT(m);
 
   const mesh = new InstancedMesh(geo, m, count);
@@ -263,7 +266,7 @@ export function createPetals(count: number): Petals {
   const anchor = vec3(focusPoint.x.sub(box.x.mul(0.5)), float(0), focusPoint.z.sub(28));
   const rel = mod(raw.sub(anchor), box);
   const worldPos = anchor.add(rel);
-  const size = h3.mul(0.05).add(0.07);
+  const size = h3.mul(0.07).add(0.12);
   const spin = vec3(t.mul(h1.mul(2).add(1.2)), t.mul(h2.mul(1.5).add(0.6)), t.mul(h3.mul(2.2).add(0.9)));
   const local = rotate(positionGeometry.mul(size), spin);
   // Fade in / out at the top and bottom of the box by shrinking.

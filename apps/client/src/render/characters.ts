@@ -58,14 +58,14 @@ export interface CharacterVisual {
 
 // Ink tones used on the figure (0 焦 … 1 paper).
 const T = {
-  robe: 0.64,
-  hem: 0.3,
+  robe: 0.76,
+  hem: 0.26,
   inner: 0.95,
   skin: 0.93,
   hair: 0.04,
   sash: 0.6,
   scabbard: 0.18,
-  blade: 0.92,
+  blade: 0.5,
   grip: 0.12,
   guard: 0.3,
 } as const;
@@ -120,10 +120,10 @@ function upperGeometry(): BufferGeometry {
   parts.push(paint(torso, T.robe));
   // Cross collar (交領): paper-white inner robe showing as a V.
   const colL = strip(new BoxGeometry(0.045, 0.34, 0.02));
-  place(colL, [0.045, 0.32, 0.148], [-0.12, 0, 0.42]);
+  place(colL, [0.05, 0.33, 0.15], [-0.12, 0, -0.42]);
   parts.push(paint(colL, T.inner));
   const colR = strip(new BoxGeometry(0.045, 0.3, 0.02));
-  place(colR, [-0.05, 0.3, 0.15], [-0.12, 0, -0.5]);
+  place(colR, [-0.045, 0.35, 0.152], [-0.12, 0, 0.5]);
   parts.push(paint(colR, T.inner));
   // Sash (朱砂) with a knot.
   const sash = strip(new CylinderGeometry(0.172, 0.168, 0.1, 18, 1));
@@ -137,8 +137,8 @@ function upperGeometry(): BufferGeometry {
   const head = strip(new SphereGeometry(0.105, 14, 10));
   parts.push(paint(place(head, [0, 0.64, 0.01], [0, 0, 0], [0.92, 1.06, 0.98]), T.skin));
   // Hair: cap set back so the face shows, a high bun (髮髻), a white jade pin (簪).
-  const cap = strip(new SphereGeometry(0.113, 14, 10));
-  parts.push(paint(place(cap, [0, 0.665, -0.022], [0, 0, 0], [0.97, 1.02, 1.0]), T.hair));
+  const cap = strip(new SphereGeometry(0.115, 14, 10));
+  parts.push(paint(place(cap, [0, 0.682, -0.016], [-0.35, 0, 0], [0.98, 1.0, 1.02]), T.hair));
   const bun = strip(new SphereGeometry(0.058, 10, 8));
   parts.push(paint(place(bun, [0, 0.8, -0.03], [0, 0, 0], [1, 0.9, 1]), T.hair));
   const pin = strip(new CylinderGeometry(0.008, 0.008, 0.2, 5));
@@ -188,9 +188,9 @@ function sleeveGeometry(): BufferGeometry {
 /** Sword along +Y from the guard (origin): blade up, grip / pommel / tassel down. */
 function swordGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const blade = strip(new BoxGeometry(0.042, 0.72, 0.011));
+  const blade = strip(new BoxGeometry(0.05, 0.72, 0.012));
   parts.push(paint(place(blade, [0, 0.38, 0]), T.blade));
-  const tipG = strip(new CylinderGeometry(0, 0.021, 0.07, 4));
+  const tipG = strip(new CylinderGeometry(0, 0.025, 0.08, 4));
   parts.push(paint(place(tipG, [0, 0.775, 0], [0, Math.PI / 4, 0], [1, 1, 0.37]), T.blade));
   const guard = strip(new BoxGeometry(0.13, 0.026, 0.04));
   parts.push(paint(guard, T.guard));
@@ -198,8 +198,8 @@ function swordGeometry(): BufferGeometry {
   parts.push(paint(place(grip, [0, -0.1, 0]), T.grip));
   const pommel = strip(new SphereGeometry(0.026, 8, 6));
   parts.push(paint(place(pommel, [0, -0.2, 0]), T.guard));
-  const tassel = strip(new BoxGeometry(0.02, 0.16, 0.012));
-  parts.push(paint(place(tassel, [0.02, -0.29, 0], [0, 0, 0.25]), T.sash, 1));
+  const tassel = strip(new BoxGeometry(0.018, 0.09, 0.01));
+  parts.push(paint(place(tassel, [0.025, -0.25, 0], [0, 0, 0.5]), T.sash, 1));
   return mergeGeometries(parts);
 }
 
@@ -230,9 +230,10 @@ export function createCultivator(): CharacterVisual {
   const common = {
     vertexInk: true,
     shade: 0.4,
-    brush: 0.05,
+    brush: 0.02,
     brushScale: 3,
     rim: 0.42,
+    softness: 0.12,
     pigment: 'cinnabar' as const,
     outline: 1.8,
   };
@@ -289,7 +290,7 @@ export function createCultivator(): CharacterVisual {
   const backQuat = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), backDir);
   // Under-foot socket in root space: flat, pointing forward (+Z).
   const footQuat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
-  const footScale = 1.65;
+  const footScale = 2.3;
 
   // --- Animation state ----------------------------------------------------------------------
   let t = 0;
@@ -340,15 +341,17 @@ export function createCultivator(): CharacterVisual {
     const swing = Math.sin(stepPhase) * 0.38 * groundSpeed;
     const idleSway = Math.sin(t * 1.4) * 0.03;
     const flap = Math.sin(t * 11) * 0.05 * riding * (0.4 + speed);
+    // (+Z rotation swings a hanging sleeve toward +X: outward for the left, inward for the right.)
+    // Left: swung back and in so the hand rests at the small of the back (cuff trails in the wind).
     sleeveL.rotation.set(
-      (-swing + idleSway) * (1 - f) + f * (0.55 + speed * 0.25) + flap,
-      0,
-      0.1 * (1 - f) + f * 0.28,
+      (-swing + idleSway) * (1 - f) + f * (0.42 + speed * 0.15) + flap,
+      f * 0.2,
+      0.1 * (1 - f) + f * -0.42,
     );
     sleeveR.rotation.set(
-      (swing + idleSway) * (1 - f) + f * -1.25 + flap * 0.5,
-      f * 0.5,
-      -0.1 * (1 - f) + f * -0.35,
+      (swing + idleSway) * (1 - f) + f * -0.95 + flap * 0.5,
+      f * -0.2,
+      -0.1 * (1 - f) + f * 0.62,
     );
 
     // Sword: back socket (follows the torso) → arc over the head → flat under the feet.

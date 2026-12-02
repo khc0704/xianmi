@@ -6,7 +6,13 @@
   --xm-paper: 239, 230, 210; /* #efe6d2 */
   --xm-seal: #b22222;
   --xm-stick: clamp(108px, 30vmin, 148px);
-  --xm-btn: clamp(72px, 21vmin, 96px);
+  --xm-atk: clamp(80px, 24vmin, 112px);
+  --xm-sm: clamp(54px, 15.5vmin, 72px);
+  --xm-fly: clamp(56px, 16vmin, 76px);
+  /* Ring radii of the action cluster, measured from the attack button's centre. */
+  --xm-r1: calc(var(--xm-atk) / 2 + var(--xm-sm) / 2 + 12px);
+  --xm-r2: calc(var(--xm-r1) + var(--xm-sm) / 2 + var(--xm-fly) / 2 + 10px);
+  --xm-thunder: #e0a526;
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -46,12 +52,12 @@
 }
 
 .xm-stick-base,
-.xm-flight-ring {
+.xm-ring {
   position: absolute;
   inset: 0;
 }
 .xm-stick-base svg,
-.xm-flight-ring svg {
+.xm-ring svg {
   display: block;
   width: 100%;
   height: 100%;
@@ -87,58 +93,183 @@
   );
 }
 
-/* 御劍 button: paper disc, brush ring, red seal stamp. */
-.xm-flight {
+/* --- Action cluster ------------------------------------------------------------------------
+   A zero-size anchor at the attack button's centre; every button is centred on it plus an
+   offset around one or two rings (left = dodge, up-left = 驚雷步, up = 天雷引, outer = 御劍). */
+.xm-actions {
   position: absolute;
-  right: calc(env(safe-area-inset-right, 0px) + max(28px, 5vmin));
-  bottom: calc(env(safe-area-inset-bottom, 0px) + max(28px, 7vmin));
-  width: var(--xm-btn);
-  height: var(--xm-btn);
+  right: calc(env(safe-area-inset-right, 0px) + max(22px, 4vmin) + var(--xm-atk) / 2);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + max(20px, 5vmin) + var(--xm-atk) / 2);
+  width: 0;
+  height: 0;
+}
+
+.xm-act,
+.xm-flight {
+  --dx: 0px;
+  --dy: 0px;
+  --size: var(--xm-sm);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--size);
+  height: var(--size);
   display: grid;
   place-items: center;
   border-radius: 50%;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
+  transform: translate(-50%, -50%) translate(var(--dx), var(--dy));
   background: radial-gradient(
     circle,
     rgba(var(--xm-paper), 0.55) 0 58%,
     rgba(var(--xm-paper), 0) 72%
   );
-  transition: transform 90ms ease-out;
+  transition:
+    transform 90ms ease-out,
+    opacity 200ms;
 }
-/* Enlarge the hit area beyond the visible disc (thumbs are imprecise). */
+/* Enlarge hit areas beyond the visible disc (thumbs are imprecise). */
+.xm-act::before,
 .xm-flight::before {
   content: '';
   position: absolute;
-  inset: -16px;
+  inset: -8px;
   border-radius: 50%;
 }
+.xm-act.is-pressed,
 .xm-flight.is-pressed {
-  transform: scale(0.9);
+  transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(0.88);
 }
 
+.xm-act-attack {
+  --size: var(--xm-atk);
+}
+.xm-act-attack::before {
+  inset: -14px;
+}
+.xm-act-dodge {
+  --dx: calc(var(--xm-r1) * -1);
+}
+.xm-act-skill1 {
+  --dx: calc(var(--xm-r1) * -0.7071);
+  --dy: calc(var(--xm-r1) * -0.7071);
+}
+.xm-act-skill2 {
+  --dy: calc(var(--xm-r1) * -1);
+}
+.xm-flight {
+  --size: var(--xm-fly);
+  --dx: calc(var(--xm-r2) * -0.375);
+  --dy: calc(var(--xm-r2) * -0.927);
+}
+
+.xm-act-label,
 .xm-seal {
   position: relative;
-  /* Characters stacked top-to-bottom like a two-character seal (one span per character;
-     more robust than writing-mode across mobile browsers). */
+  /* Characters stacked top-to-bottom (one span per character; more robust than writing-mode
+     across mobile browsers). */
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.08em;
+  gap: 0.06em;
   font-family:
     'BiauKai', 'DFKai-SB', 'Kaiti TC', 'STKaiti', 'KaiTi', 'TW-Kai', 'Noto Serif TC', 'Songti TC',
     'PMingLiU', serif;
-  font-size: calc(var(--xm-btn) * 0.22);
   font-weight: 700;
   line-height: 1;
+}
+.xm-act-label {
+  font-size: calc(var(--size) * 0.2);
+  color: rgb(var(--xm-ink));
+  text-shadow: 0 0 6px rgba(var(--xm-paper), 0.9);
+}
+
+/* Attack: a solid ink disc with a paper-white 斬 — the heaviest mark on the screen. */
+.xm-act-attack .xm-ring {
+  inset: 4%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 42% 36%,
+    rgba(var(--xm-ink), 0.7) 0%,
+    rgba(var(--xm-ink), 0.82) 55%,
+    rgba(var(--xm-ink), 0.55) 68%,
+    rgba(var(--xm-ink), 0) 72%
+  );
+}
+.xm-act-attack .xm-act-label {
+  font-size: calc(var(--size) * 0.42);
+  color: rgb(var(--xm-paper));
+  text-shadow: none;
+}
+
+/* Thunder skills: a thin 藤黃 inner ring. */
+.xm-act-skill1 .xm-ring::after,
+.xm-act-skill2 .xm-ring::after {
+  content: '';
+  position: absolute;
+  inset: 17%;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(224, 165, 38, 0.75);
+}
+
+/* Cooldown: an ink wash sweeping away clockwise, plus whole seconds remaining. */
+.xm-cd {
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(rgba(var(--xm-ink), 0.58) calc(var(--cd, 0) * 360deg), transparent 0);
+}
+.xm-act.is-cooling .xm-cd {
+  opacity: 1;
+}
+.xm-act.is-cooling .xm-act-label {
+  opacity: 0.45;
+}
+.xm-cd-text {
+  position: absolute;
+  font:
+    700 calc(var(--size) * 0.3) / 1 ui-serif,
+    Georgia,
+    serif;
+  color: rgb(var(--xm-paper));
+  text-shadow: 0 0 4px rgba(var(--xm-ink), 0.9);
+  pointer-events: none;
+}
+.xm-act.is-ready .xm-ring {
+  animation: xm-ready 360ms ease-out;
+}
+@keyframes xm-ready {
+  0% {
+    filter: drop-shadow(0 0 0 rgba(224, 165, 38, 0));
+  }
+  40% {
+    filter: drop-shadow(0 0 7px rgba(224, 165, 38, 0.85));
+  }
+  100% {
+    filter: drop-shadow(0 0 0 rgba(224, 165, 38, 0));
+  }
+}
+
+/* While flying the sim ignores combat input: fade the combat buttons (御劍 stays). */
+.xm-actions.is-combat-disabled .xm-act {
+  opacity: 0.35;
+}
+
+/* 御劍: red seal stamp. */
+.xm-seal {
+  font-size: calc(var(--size) * 0.22);
   padding: 0.26em 0.24em;
   color: rgb(var(--xm-paper));
   /* 白文 seal: paper-coloured characters cut into red, with uneven ink pickup. */
   background:
     radial-gradient(circle at 24% 72%, rgba(var(--xm-paper), 0.22) 0 7%, transparent 8%),
     radial-gradient(circle at 78% 18%, rgba(var(--xm-paper), 0.16) 0 5%, transparent 6%),
-    radial-gradient(circle at 60% 88%, rgba(0, 0, 0, 0.12) 0 10%, transparent 11%), var(--xm-seal);
+    radial-gradient(circle at 60% 88%, rgba(0, 0, 0, 0.12) 0 10%, transparent 11%),
+    var(--xm-seal);
   border-radius: 3px 5px 2px 4px;
   box-shadow:
     0 0 0 1px rgba(178, 34, 34, 0.55),
@@ -159,6 +290,6 @@
     inset 0 0 0 2px var(--xm-seal),
     0 1px 4px rgba(var(--xm-ink), 0.25);
 }
-.xm-flight.is-airborne .xm-flight-ring {
+.xm-flight.is-airborne .xm-ring {
   filter: drop-shadow(0 0 3px rgba(178, 34, 34, 0.35));
 }

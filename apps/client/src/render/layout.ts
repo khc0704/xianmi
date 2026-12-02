@@ -21,7 +21,7 @@ export function rimRadius(theta: number): number {
 }
 
 /** Stream: axis through STREAM_ORIGIN along STREAM_DIR; centreline wiggles sideways. */
-export const STREAM_ORIGIN = { x: 2, z: -5 } as const;
+export const STREAM_ORIGIN = { x: 1, z: -10 } as const;
 export const STREAM_DIR = { x: Math.cos(-0.52), z: Math.sin(-0.52) } as const; // toward NE
 export const STREAM = {
   wiggleA: 4.2,

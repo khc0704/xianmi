@@ -1,0 +1,296 @@
+// Integration: the real server on a random port, real `ws` clients over TCP.
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import {
+  CloseCode,
+  PROTOCOL_VERSION,
+  encodeMovementInput,
+  jsonCodec,
+  validateS2C,
+  type S2CMessage,
+  type WelcomeMsg,
+} from '@xianmi/shared/protocol';
+import { startServer, type RunningServer } from './server';
+import { seededRandom, testConfig } from './test-util';
+import type { ServerConfig } from './config';
+
+const servers: RunningServer[] = [];
+const clients: TestClient[] = [];
+
+afterEach(async () => {
+  for (const c of clients.splice(0)) c.ws.terminate();
+  for (const s of servers.splice(0)) await s.close();
+});
+
+async function boot(overrides: Partial<ServerConfig> = {}): Promise<RunningServer> {
+  const s = await startServer(testConfig({ spawnRadius: 2, ...overrides }), { random: seededRandom(1) });
+  servers.push(s);
+  return s;
+}
+
+class TestClient {
+  readonly messages: S2CMessage[] = [];
+  readonly invalid: string[] = [];
+  closed?: { code: number; reason: string };
+  private waiters: Array<() => void> = [];
+
+  constructor(readonly ws: WebSocket) {
+    ws.on('message', (data) => {
+      const r = validateS2C(jsonCodec.decode(data.toString()));
+      if (r.ok) this.messages.push(r.msg);
+      else this.invalid.push(r.reason); // every server message must pass client validation
+      this.notify();
+    });
+    ws.on('close', (code, reason) => {
+      this.closed = { code, reason: reason.toString() };
+      this.notify();
+    });
+    ws.on('error', () => this.notify());
+  }
+
+  static async connect(url: string): Promise<TestClient> {
+    const ws = new WebSocket(url);
+    const c = new TestClient(ws);
+    clients.push(c);
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    return c;
+  }
+
+  static async join(url: string, name: string, resume?: string): Promise<{ c: TestClient; welcome: WelcomeMsg }> {
+    const c = await TestClient.connect(url);
+    c.send({ t: 'hello', v: PROTOCOL_VERSION, name, ...(resume ? { resume } : {}) });
+    const welcome = await c.waitFor((m) => (m.t === 'welcome' ? m : undefined));
+    return { c, welcome };
+  }
+
+  send(msg: unknown): void {
+    this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+
+  private notify(): void {
+    for (const w of this.waiters.splice(0)) w();
+  }
+
+  /** Resolve with the first message (scanning history, then new ones) for which `pick` returns a value. */
+  async waitFor<T>(pick: (m: S2CMessage) => T | undefined, timeoutMs = 3000): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    let scanned = 0;
+    for (;;) {
+      for (; scanned < this.messages.length; scanned++) {
+        const v = pick(this.messages[scanned]!);
+        if (v !== undefined) return v;
+      }
+      if (this.closed) throw new Error(`closed (${this.closed.code} ${this.closed.reason}) while waiting`);
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Error('timeout waiting for message');
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, left);
+        this.waiters.push(() => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+    }
+  }
+
+  async waitClose(timeoutMs = 3000): Promise<{ code: number; reason: string }> {
+    const deadline = Date.now() + timeoutMs;
+    while (!this.closed) {
+      if (Date.now() > deadline) throw new Error('timeout waiting for close');
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 20);
+        this.waiters.push(() => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+    }
+    return this.closed;
+  }
+}
+
+describe('server integration', () => {
+  it('two clients join the same line and see each other move', async () => {
+    const server = await boot();
+    const a = await TestClient.join(server.url, '甲');
+    const b = await TestClient.join(server.url, '乙');
+    expect(a.welcome.id).toMatch(/^pl_[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(a.welcome.id).not.toBe(b.welcome.id);
+    expect(b.welcome.line).toBe(a.welcome.line);
+
+    // Each sees the other enter.
+    const bSeesA = await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === a.welcome.id) : undefined));
+    await a.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === b.welcome.id) : undefined));
+    expect(bSeesA.view.h).toBe(a.welcome.h);
+    const startX = bSeesA.view.x;
+
+    // A walks +X at 30 inputs/s for ~1 s.
+    let seq = 0;
+    const timer = setInterval(() => {
+      a.c.send(jsonCodec.encode(encodeMovementInput(seq++, { moveX: 1, moveZ: 0, toggleFlight: false })));
+    }, 1000 / 30);
+    try {
+      const moved = await b.c.waitFor(
+        (m) => (m.t === 'snap' ? m.ents.find((e) => e.h === a.welcome.h && e.x > startX + 3) : undefined),
+        4000,
+      );
+      expect(moved.vx).toBeGreaterThan(0);
+      // A's own authoritative state moved too, and its inputs are acknowledged.
+      const own = await a.c.waitFor((m) => (m.t === 'snap' && m.ack >= 20 ? m : undefined), 4000);
+      expect(own.you.x).toBeGreaterThan(a.welcome.state.x + 3);
+    } finally {
+      clearInterval(timer);
+    }
+
+    // A disconnects: B is told it left.
+    a.c.ws.close();
+    const left = await b.c.waitFor((m) => (m.t === 'leave' && m.hs.includes(a.welcome.h) ? m : undefined));
+    expect(left.hs).toContain(a.welcome.h);
+    await expect.poll(() => server.world.playerCount).toBe(1);
+    expect(a.c.invalid).toEqual([]);
+    expect(b.c.invalid).toEqual([]);
+  });
+
+  it('answers pings with the server clock', async () => {
+    const server = await boot();
+    const { c, welcome } = await TestClient.join(server.url, 'ping');
+    c.send({ t: 'ping', id: 7, ct: 1234.5 });
+    const pong = await c.waitFor((m) => (m.t === 'pong' ? m : undefined));
+    expect(pong).toMatchObject({ id: 7, ct: 1234.5 });
+    expect(pong.st).toBeGreaterThanOrEqual(welcome.time);
+  });
+
+  it('resumes a dropped character with its token: same id, same place', async () => {
+    const server = await boot();
+    const first = await TestClient.join(server.url, '歸');
+    let seq = 0;
+    for (let i = 0; i < 20; i++) {
+      first.c.send(jsonCodec.encode(encodeMovementInput(seq++, { moveX: 0, moveZ: 1, toggleFlight: false })));
+    }
+    const moved = await first.c.waitFor((m) => (m.t === 'snap' && m.ack === 19 ? m : undefined));
+    first.c.ws.terminate();
+    await expect.poll(() => server.world.playerCount).toBe(0);
+
+    const again = await TestClient.join(server.url, 'other name', first.welcome.resume);
+    expect(again.welcome.id).toBe(first.welcome.id);
+    expect(again.welcome.state.z).toBeGreaterThanOrEqual(moved.you.z);
+    expect(again.welcome.resume).not.toBe(first.welcome.resume); // rotated
+    // The old token is spent.
+    const third = await TestClient.join(server.url, 'x', first.welcome.resume);
+    expect(third.welcome.id).not.toBe(first.welcome.id);
+  });
+
+  it('a resume while the old connection is still open replaces it', async () => {
+    const server = await boot();
+    const first = await TestClient.join(server.url, '替');
+    const second = await TestClient.join(server.url, '替', first.welcome.resume);
+    expect(second.welcome.id).toBe(first.welcome.id);
+    expect((await first.c.waitClose()).code).toBe(CloseCode.Replaced);
+    expect(server.world.playerCount).toBe(1);
+  });
+
+  it('serves /healthz and /metrics on loopback', async () => {
+    const server = await boot();
+    await TestClient.join(server.url, 'm');
+    const base = `http://127.0.0.1:${server.port}`;
+    expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true, players: 1 });
+    const m = (await (await fetch(`${base}/metrics`)).json()) as { players: number; tick: number };
+    expect(m.players).toBe(1);
+    expect(m.tick).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('gateway abuse handling', () => {
+  it('rejects a protocol version mismatch cleanly', async () => {
+    const server = await boot();
+    const c = await TestClient.connect(server.url);
+    c.send({ t: 'hello', v: PROTOCOL_VERSION + 1, name: 'old' });
+    const err = await c.waitFor((m) => (m.t === 'error' ? m : undefined));
+    expect(err.code).toBe(CloseCode.VersionMismatch);
+    expect((await c.waitClose()).code).toBe(CloseCode.VersionMismatch);
+  });
+
+  it('requires hello first', async () => {
+    const server = await boot();
+    const c = await TestClient.connect(server.url);
+    c.send({ t: 'ping', id: 1, ct: 0 });
+    expect((await c.waitClose()).code).toBe(CloseCode.PolicyViolation);
+  });
+
+  it('closes a connection that never says hello', async () => {
+    const server = await boot({ helloTimeoutMs: 150 });
+    const c = await TestClient.connect(server.url);
+    expect((await c.waitClose()).code).toBe(CloseCode.HandshakeTimeout);
+  });
+
+  it('drops malformed messages with strikes, then disconnects', async () => {
+    const server = await boot({ strikeLimit: 5 });
+    const { c } = await TestClient.join(server.url, 'bad');
+    const bad = [
+      '{not json',
+      '{"t":"input","seq":1,"mx":1e999,"mz":0,"fl":false}',
+      '{"t":"input","seq":2,"mx":0,"mz":0,"fl":false,"x":500}',
+      '{"t":"teleport","x":1,"z":2}',
+      '[]',
+      '{"t":"input","seq":"3","mx":0,"mz":0,"fl":false}',
+    ];
+    for (const b of bad) c.send(b);
+    expect((await c.waitClose()).code).toBe(CloseCode.PolicyViolation);
+    expect(server.metrics.counters.get('conn.strike')).toBeGreaterThanOrEqual(6);
+  });
+
+  it('throttles a flood, then disconnects it', async () => {
+    const server = await boot({ msgRate: 45, msgBurst: 90, rateKickThreshold: 90 });
+    const { c } = await TestClient.join(server.url, 'flood');
+    for (let i = 0; i < 400; i++) c.send({ t: 'ping', id: i, ct: 0 });
+    expect((await c.waitClose()).code).toBe(CloseCode.RateLimited);
+    expect(server.metrics.counters.get('net.in.throttled')).toBeGreaterThan(90);
+    // Throttled messages were dropped, not answered.
+    expect(c.messages.filter((m) => m.t === 'pong').length).toBeLessThanOrEqual(91);
+  });
+
+  it('closes on oversized frames', async () => {
+    const server = await boot({ maxMessageBytes: 512 });
+    const { c } = await TestClient.join(server.url, 'big');
+    c.send({ t: 'ping', id: 1, ct: 0, pad: 'x'.repeat(2000) });
+    expect((await c.waitClose()).code).toBe(1009);
+  });
+
+  it('refuses connections beyond the per-IP cap', async () => {
+    const server = await boot({ maxConnectionsPerIp: 2 });
+    await TestClient.connect(server.url);
+    await TestClient.connect(server.url);
+    await expect(TestClient.connect(server.url)).rejects.toThrow(/503/);
+  });
+
+  it('refuses a disallowed Origin', async () => {
+    const server = await boot({ allowedOrigins: ['https://xianmi.example'] });
+    const ws = new WebSocket(server.url, { origin: 'https://evil.example' });
+    await expect(
+      new Promise((resolve, reject) => {
+        ws.once('open', resolve);
+        ws.once('error', reject);
+      }),
+    ).rejects.toThrow(/403/);
+    const ok = new WebSocket(server.url, { origin: 'https://xianmi.example' });
+    await new Promise((resolve, reject) => {
+      ok.once('open', resolve);
+      ok.once('error', reject);
+    });
+    ok.terminate();
+  });
+
+  it('opens another line when one is full (分線)', async () => {
+    const server = await boot({ lineCapacity: 2 });
+    const a = await TestClient.join(server.url, 'a');
+    const b = await TestClient.join(server.url, 'b');
+    const c = await TestClient.join(server.url, 'c');
+    expect([a.welcome.line, b.welcome.line, c.welcome.line]).toEqual([1, 1, 2]);
+    // Players on different lines never see each other.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(c.c.messages.some((m) => m.t === 'enter')).toBe(false);
+  });
+});

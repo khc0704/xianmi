@@ -55,6 +55,34 @@ function blob(
 const swayBy = (height: number, power = 2) => (p: Vector3) =>
   Math.pow(Math.max(0, p.y) / height, power);
 
+/**
+ * Pine needle pad: a fan of 3-4 overlapping flattened clumps (the layered "cloud" foliage of
+ * painted pines). Dark ink on top, 焦墨 underneath.
+ */
+function needlePad(
+  at: Vector3,
+  ang: number,
+  scale: number,
+  seed: number,
+  sway: (p: Vector3) => number,
+): BufferGeometry[] {
+  const r = rng(Math.floor(seed * 1000));
+  const out: BufferGeometry[] = [];
+  const n = 3 + Math.floor(r() * 2);
+  for (let i = 0; i < n; i++) {
+    const a = ang + (i - (n - 1) / 2) * 0.7 + (r() - 0.5) * 0.3;
+    const d = (0.5 + r() * 0.6) * scale;
+    const c = new Vector3(at.x + Math.cos(a) * d, at.y + (r() - 0.3) * 0.25 * scale, at.z + Math.sin(a) * d);
+    const s = scale * (0.7 + r() * 0.4);
+    const pad = blob(1, [1.25 * s, 0.38 * s, 0.95 * s], 0.7, seed + i * 1.7);
+    pad.rotateY(-a);
+    pad.translate(c.x, c.y, c.z);
+    paintBy(pad, (p) => [0.24 + Math.max(-0.2, Math.min(0.06, (p.y - c.y) * 0.25)), 0.1, sway(p)]);
+    out.push(pad);
+  }
+  return out;
+}
+
 function pineGeometry(seed: number): BufferGeometry {
   const r = rng(seed);
   const H = 7 + r() * 3;
@@ -85,18 +113,11 @@ function pineGeometry(seed: number): BufferGeometry {
     const end = base.clone().addScaledVector(dir, len);
     const mid = base.clone().lerp(end, 0.5).add(new Vector3(0, -0.25 + r() * 0.3, 0));
     parts.push(tube([base, mid, end], 0.12, 0.04, () => 0.3, sway, 5, 5));
-    const padScale = 0.8 + (1 - t) * 0.9;
-    const pad = blob(1, [2.0 * padScale, 0.5 * padScale, 1.5 * padScale], 0.55, seed + i * 3.3);
-    pad.rotateY(ang);
-    pad.translate(end.x, end.y + 0.15, end.z);
-    paintBy(pad, (p) => [0.24 + (p.y - end.y) * 0.08, 0.3, sway(p)]);
-    parts.push(pad);
+    const padScale = 0.75 + (1 - t) * 0.8;
+    parts.push(...needlePad(end, ang, padScale, seed + i * 3.3, sway));
   }
   const top = trunk.getPointAt(1);
-  const crown = blob(1, [2.4, 0.6, 1.9], 0.5, seed + 99);
-  crown.translate(top.x, top.y + 0.2, top.z);
-  paintBy(crown, (p) => [0.24 + (p.y - top.y) * 0.08, 0.3, sway(p)]);
-  parts.push(crown);
+  parts.push(...needlePad(top.clone().add(new Vector3(0, 0.1, 0)), r() * 6.28, 1.25, seed + 99, sway));
   return mergeGeometries(parts);
 }
 
@@ -125,7 +146,7 @@ function bambooGeometry(seed: number): BufferGeometry {
         },
         sway,
         5,
-        nodes * 3,
+        nodes * 2,
       ),
     );
     // Leaves: dark slender blades (個 / 介 strokes) clustered on the upper culm.
@@ -206,15 +227,15 @@ function plumGeometry(seed: number): BufferGeometry {
 }
 
 function rockGeometry(seed: number, flat: boolean): BufferGeometry {
-  const g = flat ? blob(1, [1.3, 0.55, 1.0], 0.5, seed, 2) : blob(1, [0.9, 1.4, 0.8], 0.75, seed, 2);
+  const g = flat ? blob(1, [1.3, 0.5, 1.0], 0.6, seed, 1) : blob(1, [0.95, 1.1, 0.8], 0.9, seed, 1);
   // Push the bottom slightly below ground so rocks sit in the earth.
-  g.translate(0, flat ? 0.25 : 0.55, 0);
-  return paintBy(g, (p) => [0.62 + p.y * 0.05, 0.25, 0]);
+  g.translate(0, flat ? 0.22 : 0.45, 0);
+  return paintBy(g, (p) => [0.66 + p.y * 0.05, 0.12, 0]);
 }
 
 function grassTuftGeometry(seed: number): BufferGeometry {
   const r = rng(seed);
-  const blades = 7;
+  const blades = 5;
   const pos: number[] = [];
   const nrm: number[] = [];
   const ink: number[] = [];
@@ -227,7 +248,7 @@ function grassTuftGeometry(seed: number): BufferGeometry {
     const lean = 0.25 + r() * 0.35;
     const w = 0.022 + r() * 0.012;
     const base = pos.length / 3;
-    const rows = 4;
+    const rows = 3;
     for (let i = 0; i <= rows; i++) {
       const t = i / rows;
       const c = out.clone().multiplyScalar(lean * t * t * h + 0.03).setY(h * t);
@@ -235,7 +256,7 @@ function grassTuftGeometry(seed: number): BufferGeometry {
       pos.push(c.x + side.x * ww, c.y, c.z + side.z * ww, c.x - side.x * ww, c.y, c.z - side.z * ww);
       nrm.push(out.x * 0.4, 0.9, out.z * 0.4, out.x * 0.4, 0.9, out.z * 0.4);
       const tone = 0.18 + r() * 0.12;
-      ink.push(tone, 0.35, t * t, tone, 0.35, t * t);
+      ink.push(tone, 0.2, t * t, tone, 0.2, t * t);
       if (i < rows) {
         const a = base + i * 2;
         idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
@@ -356,8 +377,8 @@ export function planProps(grassCount: number): PropPlan {
     const x = Math.cos(th) * d;
     const z = Math.sin(th) * d;
     if (!clearOK(x, z, 2) || waterDistance(x, z) < 1) continue;
-    const s = 0.8 + r() * 1.6;
-    (r() < 0.55 ? plan.rocksTall : plan.rocksFlat).push({ x, z, yaw: r() * 6.28, scale: s });
+    const s = 0.55 + r() * 0.9;
+    (r() < 0.45 ? plan.rocksTall : plan.rocksFlat).push({ x, z, yaw: r() * 6.28, scale: s });
     fp(x, z, s * 1.3, 0.6, 0.85);
   }
   for (let i = 0; i < 9; i++) {
@@ -406,7 +427,10 @@ export function planProps(grassCount: number): PropPlan {
     const meadow = fbm2(x * 0.06 + 2, z * 0.06 - 3, 3);
     const p = Math.max(bank * 0.9, (meadow - 0.45) * 2.2);
     if (r() > p) continue;
-    plan.grass.push({ x, z, yaw: r() * 6.28, scale: 0.7 + r() * 0.7 });
+    // Banks grow tall reeds (蘆葦): the same strokes, scaled up.
+    const reed = bank > 0.45 && r() < 0.55;
+    const s = reed ? 1.7 + r() * 1.3 : 0.7 + r() * 0.7;
+    plan.grass.push({ x, z, yaw: r() * 6.28, scale: reed ? [s * 0.8, s, s * 0.8] : s });
   }
   return plan;
 }
@@ -463,8 +487,9 @@ export function buildProps(plan: PropPlan): Props {
     name: 'ink-pine',
     vertexInk: true,
     shade: 0.3,
-    brush: 0.2,
-    brushScale: 1.4,
+    brush: 0.22,
+    brushScale: 2.6,
+    brushChannel: 'b',
     rim: 0.3,
     pigment: 'malachite',
     outline: 1,
@@ -495,9 +520,10 @@ export function buildProps(plan: PropPlan): Props {
     name: 'ink-rock',
     vertexInk: true,
     shade: 0.5,
-    brush: 0.22,
-    brushScale: 0.9,
+    brush: 0.07,
+    brushScale: 0.5,
     streak: true,
+    softness: 0.05,
     rim: 0.3,
     pigment: 'ochre',
     flatShading: true,

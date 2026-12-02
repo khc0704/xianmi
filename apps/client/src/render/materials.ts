@@ -88,14 +88,18 @@ export function paperAt(uv: Vec2Node): Node<'vec4'> {
 }
 
 /** World-space brush noise. `streak` projects so strokes run vertically (rock / bark 皴法). */
-export function brushNoise(scale: number, streak: boolean): FloatNode {
+export function brushNoise(
+  scale: number,
+  streak: boolean,
+  normal: Vec3Node = normalWorld,
+  channel: 'r' | 'g' | 'b' = 'g',
+): FloatNode {
   const p = positionWorld;
-  if (streak) {
-    const uv = vec2(p.x.mul(0.8).add(p.z.mul(0.6)), p.y.mul(0.22).add(p.z.mul(0.13))).mul(scale);
-    return noiseAt(uv, 'a');
-  }
-  const uv = vec2(p.x.add(p.y.mul(0.37)), p.z.sub(p.y.mul(0.61))).mul(scale);
-  return noiseAt(uv, 'g');
+  const round = noiseAt(vec2(p.x.add(p.y.mul(0.37)), p.z.sub(p.y.mul(0.61))).mul(scale), channel);
+  if (!streak) return round;
+  // Steep faces get vertical 皴 streaks, tops get round wash texture.
+  const streaks = noiseAt(vec2(p.x.mul(0.8).add(p.z.mul(0.6)), p.y.mul(0.22).add(p.z.mul(0.13))).mul(scale), 'a');
+  return mix(streaks, round, smoothstep(0.55, 0.85, abs(normal.y)));
 }
 
 /** Pigment wash over an ink colour: darker ink -> darker pigment, light ink -> clean pigment. */
@@ -162,6 +166,8 @@ export interface InkMaterialOptions {
   brushScale?: number;
   /** Vertical streak strokes (rock, bark) instead of round wash noise. */
   streak?: boolean;
+  /** Noise channel for round brush texture: 'g' wash (default), 'b' fine speckle (pine needles). */
+  brushChannel?: 'r' | 'g' | 'b';
   /** Rim (fresnel) darkening in ink-value units. Default 0.35. */
   rim?: number;
   /** Quantisation softness (0 hard … 0.5 smooth). Default 0.08. */
@@ -210,7 +216,8 @@ export function createInkMaterial(opts: InkMaterialOptions = {}): InkMaterial {
   let v: FloatNode = tone.sub(shadeU.mul(float(1).sub(lit)));
   const brush = opts.brush ?? 0.12;
   if (brush > 0) {
-    v = v.add(brushNoise(opts.brushScale ?? 0.6, opts.streak ?? false).sub(0.5).mul(brush * 2));
+    const n = brushNoise(opts.brushScale ?? 0.6, opts.streak ?? false, normalWorld, opts.brushChannel ?? 'g');
+    v = v.add(n.sub(0.5).mul(brush * 2));
   }
   const rim = opts.rim ?? 0.35;
   if (rim > 0) v = v.sub(smoothstep(0.55, 0.92, rimFactor()).mul(rim));
