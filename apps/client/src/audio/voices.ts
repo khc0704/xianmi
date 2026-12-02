@@ -31,37 +31,169 @@ export interface VoiceRule {
   /** Random pitch spread in cents (±). */
   cents: number;
   gain: number;
+  /** Nominal dry peak at unity gain, used by the loudness budget. */
+  level: number;
 }
 
 export const VOICE_LIMIT = 24;
 
 export const RULES: Readonly<Record<SoundKind, VoiceRule>> = {
-  swish: { max: 4, interval: 0.03, perTick: 1, priority: 6, reverb: 0.05, cents: 40, gain: 0.8 },
-  impact: { max: 8, interval: 0.045, perTick: 2, priority: 5, reverb: 0.08, cents: 70, gain: 1 },
-  hurt: { max: 2, interval: 0.06, perTick: 1, priority: 8, reverb: 0.06, cents: 40, gain: 1.1 },
-  thunder: { max: 2, interval: 0.15, perTick: 1, priority: 9, reverb: 0.35, cents: 50, gain: 1 },
-  burst: { max: 3, interval: 0.08, perTick: 1, priority: 7, reverb: 0.25, cents: 80, gain: 0.85 },
-  charge: { max: 2, interval: 0.1, perTick: 1, priority: 6, reverb: 0.1, cents: 20, gain: 0.8 },
-  dash: { max: 2, interval: 0.1, perTick: 1, priority: 6, reverb: 0.1, cents: 30, gain: 0.85 },
-  dodge: { max: 2, interval: 0.08, perTick: 1, priority: 6, reverb: 0.04, cents: 40, gain: 0.8 },
-  evade: { max: 2, interval: 0.12, perTick: 1, priority: 8, reverb: 0.3, cents: 10, gain: 0.9 },
-  stun: { max: 3, interval: 0.1, perTick: 1, priority: 5, reverb: 0.1, cents: 60, gain: 0.7 },
-  drum: { max: 4, interval: 0.12, perTick: 1, priority: 4, reverb: 0.25, cents: 40, gain: 0.9 },
-  stone: { max: 2, interval: 0.15, perTick: 1, priority: 7, reverb: 0.2, cents: 60, gain: 0.95 },
-  death: { max: 6, interval: 0.06, perTick: 2, priority: 3, reverb: 0.15, cents: 80, gain: 0.8 },
-  mark: { max: 3, interval: 0.05, perTick: 1, priority: 2, reverb: 0.1, cents: 30, gain: 0.7 },
+  swish: {
+    max: 4,
+    interval: 0.03,
+    perTick: 1,
+    priority: 6,
+    reverb: 0.05,
+    cents: 40,
+    gain: 0.8,
+    level: 0.6,
+  },
+  impact: {
+    max: 8,
+    interval: 0.045,
+    perTick: 2,
+    priority: 5,
+    reverb: 0.08,
+    cents: 70,
+    gain: 1,
+    level: 0.6,
+  },
+  hurt: {
+    max: 2,
+    interval: 0.06,
+    perTick: 1,
+    priority: 8,
+    reverb: 0.06,
+    cents: 40,
+    gain: 1.1,
+    level: 0.6,
+  },
+  thunder: {
+    max: 2,
+    interval: 0.15,
+    perTick: 1,
+    priority: 9,
+    reverb: 0.35,
+    cents: 50,
+    gain: 1,
+    level: 1.1,
+  },
+  burst: {
+    max: 3,
+    interval: 0.08,
+    perTick: 1,
+    priority: 7,
+    reverb: 0.25,
+    cents: 80,
+    gain: 0.85,
+    level: 1,
+  },
+  charge: {
+    max: 2,
+    interval: 0.1,
+    perTick: 1,
+    priority: 6,
+    reverb: 0.1,
+    cents: 20,
+    gain: 0.8,
+    level: 0.2,
+  },
+  dash: {
+    max: 2,
+    interval: 0.1,
+    perTick: 1,
+    priority: 6,
+    reverb: 0.1,
+    cents: 30,
+    gain: 0.85,
+    level: 0.4,
+  },
+  dodge: {
+    max: 2,
+    interval: 0.08,
+    perTick: 1,
+    priority: 6,
+    reverb: 0.04,
+    cents: 40,
+    gain: 0.8,
+    level: 0.25,
+  },
+  evade: {
+    max: 2,
+    interval: 0.12,
+    perTick: 1,
+    priority: 8,
+    reverb: 0.3,
+    cents: 10,
+    gain: 0.9,
+    level: 0.3,
+  },
+  stun: {
+    max: 3,
+    interval: 0.1,
+    perTick: 1,
+    priority: 5,
+    reverb: 0.1,
+    cents: 60,
+    gain: 0.7,
+    level: 0.4,
+  },
+  drum: {
+    max: 4,
+    interval: 0.12,
+    perTick: 1,
+    priority: 4,
+    reverb: 0.25,
+    cents: 40,
+    gain: 0.9,
+    level: 0.5,
+  },
+  stone: {
+    max: 2,
+    interval: 0.15,
+    perTick: 1,
+    priority: 7,
+    reverb: 0.2,
+    cents: 60,
+    gain: 0.95,
+    level: 0.6,
+  },
+  death: {
+    max: 6,
+    interval: 0.06,
+    perTick: 2,
+    priority: 3,
+    reverb: 0.2,
+    cents: 40,
+    gain: 0.8,
+    level: 0.35,
+  },
+  mark: {
+    max: 3,
+    interval: 0.05,
+    perTick: 1,
+    priority: 2,
+    reverb: 0.1,
+    cents: 30,
+    gain: 0.7,
+    level: 0.1,
+  },
 };
+
+/** Sounds starting within `window` s of each other share `level` of summed nominal peak. */
+export const BUDGET = { window: 0.025, level: 1.6, floor: 0.25 } as const;
 
 /** Thickening offsets for the instances that survive a merged volley. */
 const VOLLEY_OFFSETS = [0, 0.011, 0.024] as const;
 const STEAL_FADE = 0.025;
 const CARRY_WINDOW = 0.25;
-const MAX_VOLLEY_BOOST = 1.8;
+const MAX_VOLLEY_BOOST = 1.5;
 
 export interface SoundRequest {
   kind: SoundKind;
   key: string;
   priority: number;
+  level: number;
   placement: Placement;
   delay: number;
   gain: number;
@@ -73,6 +205,7 @@ export interface SoundRequest {
 interface Voice {
   kind: SoundKind;
   priority: number;
+  level: number;
   start: number;
   end: number;
   gain: GainNode;
@@ -87,6 +220,7 @@ export interface VoiceStats {
   dropped: number;
   stolen: number;
   cancelled: number;
+  ducked: number;
   peakVoices: number;
 }
 
@@ -167,6 +301,7 @@ export function createVoicePool(
     dropped: 0,
     stolen: 0,
     cancelled: 0,
+    ducked: 0,
     peakVoices: 0,
   };
 
@@ -203,6 +338,15 @@ export function createVoicePool(
     return true;
   };
 
+  const duck = (start: number, level: number): number => {
+    let load = 0;
+    for (const v of voices) if (Math.abs(v.start - start) < BUDGET.window) load += v.level;
+    const room = BUDGET.level - load;
+    if (level <= room) return 1;
+    stats.ducked++;
+    return Math.max(BUDGET.floor, room / level);
+  };
+
   const merge = (requests: readonly SoundRequest[], now: number): SoundRequest[] => {
     const groups = new Map<string, SoundRequest[]>();
     for (const r of requests) {
@@ -231,7 +375,7 @@ export function createVoicePool(
         out.push({
           ...r,
           delay: r.delay + (keep.length > 1 ? (VOLLEY_OFFSETS[i] ?? 0) : 0),
-          gain: r.gain * (i === 0 ? boost : 0.7),
+          gain: r.gain * (i === 0 ? boost : 0.6),
         });
       });
       lastStart.set(key, due);
@@ -252,15 +396,18 @@ export function createVoicePool(
         const t = now + r.delay;
         const rate = 2 ** (((rng() * 2 - 1) * rule.cents) / 1200);
         const variance = 10 ** (((rng() * 2 - 1) * 1.5) / 20);
+        const g = r.gain * rule.gain * r.placement.gain * variance;
+        const ducking = managed ? duck(t, r.level * g) : 1;
         const { gain, sources, duration } = startVoice(ac, bus, t, rng, r.build, {
           rate,
-          gain: r.gain * rule.gain * r.placement.gain * variance,
+          gain: g * ducking,
           placement: r.placement,
           reverb: rule.reverb,
         });
         voices.push({
           kind: r.kind,
           priority: r.priority,
+          level: r.level * g * ducking,
           start: t,
           end: t + duration,
           gain,

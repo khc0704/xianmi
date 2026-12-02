@@ -27,6 +27,7 @@ import { createVfx, type Vfx, type VfxContext } from '../render/vfx';
 import { createCombatHud, type CombatHud, type EnemyBarInfo } from '../ui/combat-hud';
 import { createDamageNumbers, type DamageNumbers, type Projector } from '../ui/damage-numbers';
 import type { Hud } from '../ui/hud';
+import { CooldownTracker } from '../ui/cooldown-tracker';
 import { createScreenFlash, type ScreenFlash } from '../ui/screen-flash';
 import { t } from '../ui/strings';
 import { PLAYER_SPAWN, WaveSpawner } from './arena';
@@ -102,6 +103,7 @@ export class Game {
   private readonly combatHud: CombatHud;
   private readonly screenFlash: ScreenFlash;
   private readonly injected: CombatEvent[] = [];
+  private readonly heavenCallCooldown = new CooldownTracker();
   private readonly cleanup: Array<() => void> = [];
 
   private readonly stats: GameStats = {
@@ -351,13 +353,13 @@ export class Game {
     if (spawner && plan?.length) {
       for (const s of plan) spawnEnemy(world, s.kind, s.x, s.z);
       this.stats.wave = spawner.wave;
-      this.combatHud.banner(t('waveIncoming'), WAVE_BANNER_SECONDS, 'seal');
+      this.combatHud.banner(t('waveIncoming'), WAVE_BANNER_SECONDS, 'wave');
     }
 
     const playerDied = events.some((e) => e.type === 'death' && e.target === this.playerId);
     if (this.respawnIn === null && (playerDied || player?.action === 'dead')) {
       this.respawnIn = RESPAWN_DELAY;
-      this.combatHud.banner(t('defeated'), RESPAWN_DELAY - 0.4);
+      this.combatHud.banner(t('defeated'), RESPAWN_DELAY - 0.4, 'defeat');
     }
   }
 
@@ -405,10 +407,15 @@ export class Game {
 
     const uiDt = Math.min(realDt, UI_MAX_DT);
     this.floats.update(uiDt, this.project);
-    this.combatHud.update(uiDt, s, this.enemyBars());
+    const view = getEntity(this.world, this.playerId);
+    const thunderCharge = 1 - this.heavenCallCooldown.update(view?.cooldowns?.skill2);
+    this.combatHud.update(
+      uiDt,
+      s ? { hp: s.hp, maxHp: s.maxHp, energy01: thunderCharge } : undefined,
+      this.enemyBars(),
+    );
     this.screenFlash.update(uiDt);
 
-    const view = getEntity(this.world, this.playerId);
     this.syncControls(view);
 
     // renderer.info resets at the start of each animation frame, so read it after render().
@@ -493,6 +500,11 @@ export class Game {
         press: (slot: CombatButton, count: number) => this.buttons.press({ [slot]: count }),
         inject: (events) => this.injected.push(...events),
         muted: () => this.sfx.muted,
+        screenOf: (id) => {
+          const p = this.presenter.positionOf(id);
+          const out = { x: 0, y: 0 };
+          return p && this.project(p.x, p.y + 1, p.z, out) ? out : undefined;
+        },
       }),
     );
   }

@@ -34,7 +34,14 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
         decay: 0.1,
         peak: 0.5,
       }),
-      noise(s, { type: 'highpass', freq: 2500, at: a - 0.012, attack: 0.012, decay: 0.05, peak: 0.12 }),
+      noise(s, {
+        type: 'highpass',
+        freq: 2500,
+        at: a - 0.012,
+        attack: 0.012,
+        decay: 0.05,
+        peak: 0.12,
+      }),
     );
   }
   const a = SWISH_PEAK.heavy;
@@ -46,7 +53,7 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
       q: 1.1,
       attack: a,
       decay: 0.17,
-      peak: 0.75,
+      peak: 0.85,
     }),
     noise(s, {
       src: 'brown',
@@ -64,7 +71,13 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
       decay: 0.12,
       peak: 0.45,
     }),
-    tone(s, { wave: 'sine', freq: pts(0, 70, 0.25, 48), attack: a - 0.03, decay: 0.18, peak: 0.25 }),
+    tone(s, {
+      wave: 'sine',
+      freq: pts(0, 70, 0.25, 48),
+      attack: a - 0.03,
+      decay: 0.18,
+      peak: 0.25,
+    }),
   );
 };
 
@@ -97,8 +110,8 @@ interface ImpactTuning {
 
 export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
   light: {
-    f0: 150,
-    f1: 58,
+    f0: 140,
+    f1: 55,
     body: 0.42,
     bodyDecay: 0.16,
     click: 0.6,
@@ -287,7 +300,7 @@ export interface ThunderParams {
 export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
   const r = s.rng;
   const ends = [
-    noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.1, peak: 0.75, drive: 2.5 }),
+    noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.1, peak: 0.7, drive: 2.5 }),
     tone(s, {
       wave: 'square',
       freq: pts(0, 3200, 0.035, 180),
@@ -302,7 +315,7 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
       freq: 2000,
       attack: 0.002,
       decay: big ? 0.45 : 0.3,
-      peak: big ? 1.2 : 1,
+      peak: big ? 1 : 0.85,
     }),
     tone(s, {
       wave: 'sine',
@@ -435,13 +448,17 @@ const BELL: readonly (readonly [ratio: number, gain: number, decay: number])[] =
 ];
 
 export const ting: SoundFn = (s) => {
-  const ends = [noise(s, { type: 'highpass', freq: 5000, attack: 0.0005, decay: 0.012, peak: 0.25 })];
+  const ends = [
+    noise(s, { type: 'highpass', freq: 5000, attack: 0.0005, decay: 0.012, peak: 0.25 }),
+  ];
   for (const [f, at, level] of [
     [1568, 0, 1],
     [2349, 0.06, 0.35],
   ] as const) {
     for (const [ratio, gain, decay] of BELL) {
-      ends.push(tone(s, { wave: 'sine', freq: f * ratio, at, attack: 0.001, decay, peak: gain * level }));
+      ends.push(
+        tone(s, { wave: 'sine', freq: f * ratio, at, attack: 0.001, decay, peak: gain * level }),
+      );
     }
   }
   return done(s, ...ends);
@@ -466,7 +483,15 @@ export const stunBuzz: SoundFn<number> = (s, stunSeconds) => {
     noise(s, { type: 'highpass', freq: 2500, attack: 0.0005, decay: 0.04, peak: 0.45 }),
     buzz(96),
     buzz(99.5),
-    noise(s, { src: 'crackle', type: 'highpass', freq: 3000, attack: 0.005, hold, decay: 0.15, peak: 0.55 }),
+    noise(s, {
+      src: 'crackle',
+      type: 'highpass',
+      freq: 3000,
+      attack: 0.005,
+      hold,
+      decay: 0.15,
+      peak: 0.55,
+    }),
   );
 };
 
@@ -527,8 +552,22 @@ export const stoneCrack: SoundFn = (s) => {
     const f = 1200 + r() * 2400;
     const level = 1 - i * 0.15;
     ends.push(
-      noise(s, { type: 'highpass', freq: 1500, at, attack: 0.0005, decay: 0.012, peak: 0.45 * level }),
-      tone(s, { wave: 'sine', freq: f, at, attack: 0.0008, decay: 0.05 + r() * 0.03, peak: 0.18 * level }),
+      noise(s, {
+        type: 'highpass',
+        freq: 1500,
+        at,
+        attack: 0.0005,
+        decay: 0.012,
+        peak: 0.45 * level,
+      }),
+      tone(s, {
+        wave: 'sine',
+        freq: f,
+        at,
+        attack: 0.0008,
+        decay: 0.05 + r() * 0.03,
+        peak: 0.18 * level,
+      }),
       tone(s, { wave: 'sine', freq: f * 1.73, at, attack: 0.0008, decay: 0.04, peak: 0.1 * level }),
     );
   });
@@ -540,10 +579,11 @@ export const CHIME_SCALE = [1046.5, 1174.66, 1396.91, 1567.98, 1760.0] as const;
 
 export interface PurifyParams {
   big: boolean;
+  chime: boolean;
 }
 
-/** 妖邪 death: a dark exhale that resolves into a purified chime. */
-export const purify: SoundFn<PurifyParams> = (s, { big }) => {
+/** 妖邪 death: a dark exhale that resolves into a purified chime (no chime for a fallen cultivator). */
+export const purify: SoundFn<PurifyParams> = (s, { big, chime }) => {
   const note = CHIME_SCALE[Math.floor(s.rng() * CHIME_SCALE.length)]! * (big ? 0.5 : 1);
   const chimeAt = big ? 0.3 : 0.17;
   const ends = [
@@ -553,7 +593,7 @@ export const purify: SoundFn<PurifyParams> = (s, { big }) => {
       q: 1.4,
       attack: big ? 0.05 : 0.03,
       decay: big ? 0.6 : 0.35,
-      peak: big ? 0.65 : 0.5,
+      peak: big ? 0.65 : 0.6,
     }),
     tone(s, {
       wave: 'sine',
@@ -565,10 +605,26 @@ export const purify: SoundFn<PurifyParams> = (s, { big }) => {
   ];
   if (big) {
     ends.push(
-      tone(s, { wave: 'sine', freq: pts(0, 90, 0.3, 40), attack: 0.003, decay: 0.4, peak: 0.45, drive: 1.6 }),
-      noise(s, { src: 'crackle', type: 'lowpass', freq: 1800, at: 0.03, attack: 0.02, decay: 0.6, peak: 0.6 }),
+      tone(s, {
+        wave: 'sine',
+        freq: pts(0, 90, 0.3, 40),
+        attack: 0.003,
+        decay: 0.4,
+        peak: 0.45,
+        drive: 1.6,
+      }),
+      noise(s, {
+        src: 'crackle',
+        type: 'lowpass',
+        freq: 1800,
+        at: 0.03,
+        attack: 0.02,
+        decay: 0.6,
+        peak: 0.6,
+      }),
     );
   }
+  if (!chime) return done(s, ...ends);
   for (const [ratio, gain, decay] of BELL) {
     ends.push(
       tone(s, {
@@ -577,7 +633,7 @@ export const purify: SoundFn<PurifyParams> = (s, { big }) => {
         at: chimeAt,
         attack: 0.004,
         decay: decay * (big ? 1.3 : 1),
-        peak: gain * (big ? 0.6 : 0.5),
+        peak: gain * (big ? 0.6 : 0.7),
       }),
     );
   }
@@ -596,10 +652,23 @@ export const purify: SoundFn<PurifyParams> = (s, { big }) => {
 };
 
 export const markChirp: SoundFn<number> = (s, stacks) => {
-  const f = 2600 * (stacks >= 2 ? 1.335 : 1);
+  const f = 3000 * (stacks >= 2 ? 1.335 : 1);
   return done(
     s,
-    tone(s, { wave: 'sine', freq: pts(0, f * 0.8, 0.03, f), attack: 0.002, decay: 0.09, peak: 0.16 }),
-    noise(s, { src: 'crackle', type: 'highpass', freq: 4000, attack: 0.001, decay: 0.06, peak: 0.4 }),
+    tone(s, {
+      wave: 'sine',
+      freq: pts(0, f * 0.8, 0.03, f),
+      attack: 0.002,
+      decay: 0.09,
+      peak: 0.16,
+    }),
+    noise(s, {
+      src: 'crackle',
+      type: 'highpass',
+      freq: 4000,
+      attack: 0.001,
+      decay: 0.06,
+      peak: 0.4,
+    }),
   );
 };

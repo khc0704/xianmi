@@ -1,9 +1,10 @@
-import { MeshBasicNodeMaterial } from 'three/webgpu';
+import type { MeshBasicNodeMaterial } from 'three/webgpu';
 import {
   abs,
   cameraPosition,
   clamp,
   cross,
+  exp,
   float,
   floor,
   length,
@@ -13,6 +14,7 @@ import {
   positionGeometry,
   pow,
   select,
+  sin,
   smoothstep,
   step,
   texture,
@@ -20,15 +22,15 @@ import {
   vec3,
   vertexStage,
 } from 'three/tsl';
-import { applyTransparentMRT, colorUniform, inkRamp } from './materials';
-import { INK_HEX, PIGMENT_HEX } from './palette';
+import { colorUniform } from './materials';
 import { noiseTexture } from './textures';
 import { hash11 } from './tsl-utils';
 import { InstancePool, type VfxClock } from './vfx-pool';
+import { VFX_HEX, createVfxMaterial, setOverAdd } from './vfx-style';
 
-const STRIDE = 16;
+const STRIDE = 24;
 
-export const StrokeStyle = { Lightning: 0, Brush: 1, Crack: 2 } as const;
+export const StrokeStyle = { Bolt: 0, Crack: 1, Scorch: 2, Streak: 3 } as const;
 
 export interface StrokeSpec {
   ax: number;
@@ -45,8 +47,14 @@ export interface StrokeSpec {
   style: number;
   flat: number;
   reveal: number;
-  tone: number;
+  intensity: number;
   opacity: number;
+  r: number;
+  g: number;
+  b: number;
+  cr: number;
+  cg: number;
+  cb: number;
 }
 
 export class StrokeLayer {
@@ -66,8 +74,14 @@ export class StrokeLayer {
     style: 0,
     flat: 0,
     reveal: 0,
-    tone: 0.1,
+    intensity: 1,
     opacity: 1,
+    r: 1,
+    g: 1,
+    b: 1,
+    cr: 1,
+    cg: 1,
+    cb: 1,
   };
 
   constructor(capacity: number) {
@@ -93,22 +107,29 @@ export class StrokeLayer {
     d[o + 11] = s.style;
     d[o + 12] = s.flat;
     d[o + 13] = s.reveal;
-    d[o + 14] = s.tone;
+    d[o + 14] = s.intensity;
     d[o + 15] = s.opacity;
+    d[o + 16] = s.r;
+    d[o + 17] = s.g;
+    d[o + 18] = s.b;
+    d[o + 19] = 0;
+    d[o + 20] = s.cr;
+    d[o + 21] = s.cg;
+    d[o + 22] = s.cb;
+    d[o + 23] = 0;
     return slot;
   }
 }
 
 export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshBasicNodeMaterial {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'vfx-strokes';
-  m.transparent = true;
-  m.depthWrite = false;
+  const m = createVfxMaterial('vfx-strokes');
   const p = layer.pool;
   const s0 = p.vec4(0);
   const s1 = p.vec4(1);
   const s2 = p.vec4(2);
   const s3 = p.vec4(3);
+  const s4 = p.vec4(4);
+  const s5 = p.vec4(5);
 
   const a = s0.xyz;
   const b = s1.xyz;
@@ -136,6 +157,9 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
   const across = positionGeometry.y.mul(2);
   const seed = s2.z;
   const style = s2.w;
+  const intensity = s3.z;
+  const glow = s4.xyz;
+  const core = s5.xyz;
 
   const outside = max(max(along.negate(), along.sub(len)), 0);
   const halfW = max(width.mul(0.5), 1e-4);
@@ -146,39 +170,52 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
 
   const nt = noiseTexture();
   const bristle = texture(nt, vec2(across.mul(0.55).add(seed), along.mul(0.07).add(seed.mul(0.37)))).a;
-  const edgeN = texture(nt, vec2(along.mul(0.11).add(seed.mul(1.3)), seed)).g;
+  const grain = texture(nt, vec2(along.mul(0.5).add(seed.mul(3.1)), across.mul(0.3).add(seed))).b;
+  const flicker = float(0.6).add(hash11(seed.mul(13.1).add(floor(clock.node.mul(30)))).mul(0.4));
+  const scorchCol = colorUniform(VFX_HEX.scorch);
 
-  const gold = colorUniform(PIGMENT_HEX.gamboge);
-  const white = colorUniform('#fffdf4');
-  const ink = colorUniform(INK_HEX[0]);
-  const flicker = float(0.65).add(hash11(seed.mul(13.1).add(floor(clock.node.mul(30)))).mul(0.35));
+  const boltHot = float(1).sub(smoothstep(0.2, 0.65, t01));
+  const boltCore = smoothstep(0.24, 0.04, dist);
+  const boltHalo = exp(dist.mul(dist).mul(-5)).mul(float(1).sub(smoothstep(0.8, 1, dist)));
+  const boltTail = boltCore.mul(float(1).sub(t01)).mul(0.35);
+  const boltEmit = glow
+    .mul(boltHalo.mul(1.1).mul(boltHot).add(boltTail))
+    .add(core.mul(boltCore.mul(3.2).mul(boltHot)))
+    .mul(flicker);
 
-  const hot = float(1).sub(smoothstep(0.18, 0.5, t01));
-  const boltCover = smoothstep(1.0, 0.82, dist);
-  const boltGold = smoothstep(0.66, 0.42, dist);
-  const boltCore = smoothstep(0.3, 0.1, dist);
-  const scar = smoothstep(0.5, 0.3, dist.add(bristle.sub(0.5).mul(0.6))).mul(float(1).sub(smoothstep(0.45, 1, t01)));
-  const boltA = max(boltCover.mul(hot).mul(flicker), scar.mul(0.85));
-  const boltCol = mix(mix(ink, gold, boltGold.mul(hot)), white, boltCore.mul(hot));
+  const crackGlow = float(1).sub(smoothstep(0.08, 0.5, t01));
+  const crackCore = smoothstep(0.32, 0.06, dist.add(bristle.sub(0.5).mul(0.2)));
+  const crackHalo = exp(dist.mul(dist).mul(-4));
+  const crackEmber = crackCore.mul(float(1).sub(t01)).mul(0.5);
+  const crackEmit = glow.mul(crackHalo.mul(1.2).mul(crackGlow).add(crackEmber)).add(core.mul(crackCore.mul(3).mul(crackGlow)));
+  const crackA = smoothstep(0.8, 0.45, dist.add(bristle.sub(0.5).mul(0.35)))
+    .mul(0.75)
+    .mul(float(1).sub(smoothstep(0.55, 1, t01)));
 
-  const press = edgeN.sub(0.5).mul(0.35);
-  const brushCover = smoothstep(1.0, 0.82, dist.add(press));
-  const dryThr = mix(float(0.18), float(0.62), clamp(along.div(len), 0, 1).mul(0.5).add(smoothstep(0.3, 1, t01)));
-  const dry = smoothstep(dryThr, dryThr.add(0.12), bristle);
-  const brushA = brushCover.mul(mix(float(1), dry, 0.85));
-  const brushCol = inkRamp(s3.z);
+  const press = grain.sub(0.5).mul(0.35);
+  const scorchCover = smoothstep(1.0, 0.75, dist.add(press));
+  const scorchDryThr = mix(float(0.2), float(0.62), smoothstep(0.3, 1, t01));
+  const scorchA = scorchCover
+    .mul(smoothstep(scorchDryThr, scorchDryThr.add(0.15), bristle))
+    .mul(float(1).sub(smoothstep(0.6, 1, t01)));
+  const glints = smoothstep(0.72, 0.9, grain).mul(scorchCover).mul(float(1).sub(smoothstep(0.15, 0.75, t01)));
+  const scorchEmit = glow.mul(glints.mul(1.6)).add(core.mul(glints.mul(smoothstep(0.85, 0.95, grain)).mul(2)));
 
-  const crackGlow = float(1).sub(smoothstep(0.1, 0.55, t01));
-  const crackCover = smoothstep(1.0, 0.7, dist.add(bristle.sub(0.5).mul(0.25)));
-  const crackGold = smoothstep(0.6, 0.25, dist).mul(crackGlow);
-  const crackA = crackCover.mul(float(1).sub(pow(smoothstep(0.5, 1, t01), 1.5)));
-  const crackCol = mix(mix(inkRamp(s3.z), gold, crackGold), white, smoothstep(0.25, 0.05, dist).mul(crackGlow));
+  const frac = clamp(along.div(len), 0, 1);
+  const taper = max(pow(sin(frac.mul(3.1416)), 0.6), 0.05);
+  const sd = abs(across).div(taper).add(outside.div(halfW));
+  const streakFade = float(1).sub(smoothstep(0.35, 1, t01));
+  const streakEmit = glow
+    .mul(exp(sd.mul(sd).mul(-3)))
+    .add(core.mul(smoothstep(0.35, 0.05, sd).mul(2)))
+    .mul(streakFade);
 
-  const isBolt = abs(style.sub(StrokeStyle.Lightning)).lessThan(0.5);
-  const isBrush = abs(style.sub(StrokeStyle.Brush)).lessThan(0.5);
-  const alpha = select(isBolt, boltA, select(isBrush, brushA.mul(float(1).sub(smoothstep(0.55, 1, t01))), crackA));
-  m.colorNode = select(isBolt, boltCol, select(isBrush, brushCol, crackCol));
-  m.opacityNode = clamp(alpha.mul(revealMask).mul(s3.w), 0, 1);
-  applyTransparentMRT(m);
+  const isBolt = abs(style.sub(StrokeStyle.Bolt)).lessThan(0.5);
+  const isCrack = abs(style.sub(StrokeStyle.Crack)).lessThan(0.5);
+  const isScorch = abs(style.sub(StrokeStyle.Scorch)).lessThan(0.5);
+  const emit = select(isBolt, boltEmit, select(isCrack, crackEmit, select(isScorch, scorchEmit, streakEmit)));
+  const matterA = select(isCrack, crackA, select(isScorch, scorchA, float(0)));
+  const alpha = clamp(matterA.mul(s3.w).mul(revealMask), 0, 1);
+  setOverAdd(m, scorchCol, alpha, max(emit.mul(intensity).mul(revealMask), vec3(0, 0, 0)));
   return m;
 }

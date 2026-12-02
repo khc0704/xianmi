@@ -141,7 +141,7 @@ function driveCurve(drive: number): Float32Array<ArrayBuffer> {
 export function shaper(ac: BaseAudioContext, drive: number): WaveShaperNode {
   const ws = ac.createWaveShaper();
   ws.curve = driveCurve(drive);
-  ws.oversample = '2x';
+  ws.oversample = 'none';
   return ws;
 }
 

@@ -28,10 +28,21 @@ describe('combatTexts', () => {
         hit({ weight: 'heavy' }),
         hit({ crit: true, weight: 'heavy' }),
         hit({ attacker: 'e', target: 'p' }),
+        hit({ element: 'thunder', weight: 'heavy' }),
+        hit({ element: 'thunder', crit: true }),
+        hit({ element: 'thunder', attacker: 'e', target: 'p' }),
       ],
       'p',
     );
-    expect(out.map((t) => t.style)).toEqual(['normal', 'heavy', 'crit', 'hurt']);
+    expect(out.map((t) => t.style)).toEqual([
+      'normal',
+      'heavy',
+      'crit',
+      'hurt',
+      'thunder',
+      'crit',
+      'hurt',
+    ]);
     expect(out[0]!.text).toBe('42');
     expect(out[0]).toMatchObject({ x: 1, z: 2, target: 'e' });
   });

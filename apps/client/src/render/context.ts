@@ -1,14 +1,19 @@
-import { Vector2, Vector3 } from 'three/webgpu';
+import { Vector2, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import type { QualityTier } from '../platform/quality';
 import { paperColor } from './palette';
 
-export const renderState: { writeOutlineBuffer: boolean; tier: QualityTier } = {
-  writeOutlineBuffer: false,
+export const renderState: {
+  postMRT: boolean;
+  tier: QualityTier;
+  renderer: WebGPURenderer | null;
+} = {
+  postMRT: false,
   tier: 'medium',
+  renderer: null,
 };
 
-export const towardSun = uniform(new Vector3(-0.55, 0.78, 0.32).normalize());
+export const towardSun = uniform(new Vector3(-0.5, 0.74, 0.45).normalize());
 
 export const windVector = uniform(new Vector2(1.1, 0.35));
 

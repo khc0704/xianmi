@@ -1,5 +1,8 @@
+import '../ui/theme.css';
 import './touch.css';
 import type { CombatButton } from '@xianmi/shared';
+import { CooldownTracker } from '../ui/cooldown-tracker';
+import { SKILL_ICONS } from '../ui/icons';
 import { STRINGS, bilingual, type StringKey } from '../ui/strings';
 import { HoldRepeat } from './hold-repeat';
 import { COMBAT_BUTTONS, nowSec, type ButtonCounts, type DeviceSample } from './device';
@@ -16,27 +19,6 @@ export interface TouchControls {
 const DEAD_ZONE = 0.14;
 const SATURATION = 0.9;
 const TRAVEL = 0.32;
-
-const ensoSvg = (id: string) => `
-<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-  <defs>
-    <filter id="xm-brush-${id}" x="-10%" y="-10%" width="120%" height="120%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="n"/>
-      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-    <radialGradient id="xm-wash-${id}">
-      <stop offset="0" stop-color="#efe6d2" stop-opacity="0.34"/>
-      <stop offset="0.78" stop-color="#efe6d2" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#1a1714" stop-opacity="0.12"/>
-    </radialGradient>
-  </defs>
-  <circle cx="50" cy="50" r="44" fill="url(#xm-wash-${id})"/>
-  <g filter="url(#xm-brush-${id})" fill="none" stroke="#1a1714" stroke-linecap="round">
-    <path d="M42.5 7.65 A43 43 0 1 1 17.06 22.36" stroke-width="2.6" stroke-opacity="0.6"/>
-    <path d="M42.5 7.65 A43 43 0 0 1 82.94 77.64" stroke-width="5" stroke-opacity="0.32"/>
-    <path d="M16.23 69.5 A39 39 0 0 1 16.23 30.5" stroke-width="1" stroke-opacity="0.3"/>
-  </g>
-</svg>`;
 
 const glyphs = (key: StringKey) =>
   [...STRINGS[key]['zh-Hant']].map((c) => `<span>${c}</span>`).join('');
@@ -63,7 +45,7 @@ export function createTouchControls(container: HTMLElement): TouchControls {
 
   const stick = document.createElement('div');
   stick.className = 'xm-stick';
-  stick.innerHTML = `<div class="xm-stick-base">${ensoSvg('stick')}</div><div class="xm-stick-knob"></div>`;
+  stick.innerHTML = '<div class="xm-stick-base"></div><div class="xm-stick-knob"></div>';
   const knob = stick.querySelector<HTMLDivElement>('.xm-stick-knob')!;
 
   const actions = document.createElement('div');
@@ -82,7 +64,7 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   const flightEl = makeButton(
     'xm-flight',
     'flightButton',
-    `<div class="xm-ring">${ensoSvg('flight')}</div><span class="xm-seal">${glyphs('flightButton')}</span>`,
+    `<span class="xm-seal">${glyphs('flightButton')}</span>`,
   );
 
   const slotEls = {} as Record<CombatButton, HTMLDivElement>;
@@ -91,9 +73,8 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     const el = makeButton(
       `xm-act xm-act-${slot}`,
       SLOT_LABEL[slot],
-      `<div class="xm-ring">${ensoSvg(slot)}</div>` +
-        `<span class="xm-act-label">${glyphs(SLOT_LABEL[slot])}</span>` +
-        `<div class="xm-cd"></div><span class="xm-cd-text"></span>`,
+      `<div class="xm-rim"></div><div class="xm-face">${SKILL_ICONS[slot]}</div>` +
+        '<div class="xm-cd"></div><span class="xm-cd-text"></span>',
     );
     el.dataset.slot = slot;
     slotEls[slot] = el;
@@ -259,19 +240,15 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     );
   }
 
-  const cdTotal: Partial<Record<CombatButton, number>> = {};
-  const cdLast: Partial<Record<CombatButton, number>> = {};
+  const cooldowns = {} as Record<CombatButton, CooldownTracker>;
+  for (const slot of COMBAT_BUTTONS) cooldowns[slot] = new CooldownTracker();
   const cdShown: Partial<Record<CombatButton, string>> = {};
 
-  const setCooldowns = (cooldowns: Partial<Record<CombatButton, number>> | undefined) => {
+  const setCooldowns = (remaining: Partial<Record<CombatButton, number>> | undefined) => {
     for (const slot of COMBAT_BUTTONS) {
-      const raw = cooldowns?.[slot] ?? 0;
-      const rem = Number.isFinite(raw) && raw > 0 ? raw : 0;
-      const last = cdLast[slot] ?? 0;
-      if (rem > last + 0.05) cdTotal[slot] = rem;
-      cdLast[slot] = rem;
-      const total = cdTotal[slot] ?? 0;
-      const frac = rem > 0 && total > 0 ? Math.min(1, rem / total) : 0;
+      const tracker = cooldowns[slot];
+      const frac = tracker.update(remaining?.[slot]);
+      const rem = tracker.remaining;
       const key = `${frac.toFixed(3)}|${rem >= 1 ? Math.ceil(rem) : ''}`;
       if (cdShown[slot] === key) continue;
       const el = slotEls[slot];

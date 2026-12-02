@@ -1,11 +1,12 @@
-import { brownNoise, cachedBuffer, mulberry32, whiteNoise, type Rng } from './dsp';
+import { brownNoise, cachedBuffer, mulberry32, type Rng } from './dsp';
 import type { Bus } from './mixer';
 
 export const AMBIENCE = {
   wind: 0.07,
-  whistle: 0.012,
-  guqin: 0.16,
-  guqinReverb: 0.5,
+  birds: 0.05,
+  birdGap: [2.5, 9] as const,
+  guqin: 0.13,
+  guqinReverb: 0.6,
   phraseGap: [5, 12] as const,
   noteGap: [0.35, 1.1] as const,
   harmonicChance: 0.2,
@@ -106,9 +107,6 @@ export function createAmbience(
     lfo(rate, center * 0.5, w.filter.frequency);
     lfo(rate * 1.4, AMBIENCE.wind * 0.45, w.gain);
   }
-  const whistle = loopNoise(whiteNoise(ac), bandpass(1100, 12), AMBIENCE.whistle, 0);
-  lfo(0.041, 350, whistle.filter.frequency);
-  lfo(0.067, AMBIENCE.whistle, whistle.gain);
 
   const body = ac.createBiquadFilter();
   body.type = 'peaking';
@@ -116,7 +114,7 @@ export function createAmbience(
   body.gain.value = 4;
   const air = ac.createBiquadFilter();
   air.type = 'lowpass';
-  air.frequency.value = 3800;
+  air.frequency.value = 3200;
   const guqin = ac.createGain();
   guqin.gain.value = AMBIENCE.guqin;
   body.connect(air).connect(guqin).connect(out);
@@ -126,6 +124,37 @@ export function createAmbience(
 
   const between = ([lo, hi]: readonly [number, number]) => lo + rng() * (hi - lo);
   let nextPhrase = at + 1.5 + rng() * 3;
+  let nextBird = at + 0.8 + rng() * 2;
+
+  const bird = (t: number) => {
+    const g = ac.createGain();
+    g.gain.value = AMBIENCE.birds * (0.4 + 0.6 * rng());
+    const lp = ac.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 6500;
+    const p = ac.createStereoPanner();
+    p.pan.value = rng() * 1.6 - 0.8;
+    g.connect(lp).connect(p).connect(out);
+    const base = 2600 + rng() * 2400;
+    const up = rng() < 0.5;
+    let time = t;
+    for (let n = 2 + Math.floor(rng() * 4); n > 0; n--) {
+      const dur = 0.05 + rng() * 0.07;
+      const f0 = base * (0.9 + 0.2 * rng());
+      const o = ac.createOscillator();
+      o.frequency.setValueAtTime(f0, time);
+      o.frequency.exponentialRampToValueAtTime(f0 * (up ? 1.35 : 0.75), time + dur * 0.6);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.95, time + dur);
+      const env = ac.createGain();
+      env.gain.setValueAtTime(0, time);
+      env.gain.linearRampToValueAtTime(1, time + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.001, time + dur);
+      o.connect(env).connect(g);
+      o.start(time);
+      o.stop(time + dur + 0.01);
+      time += dur + 0.04 + rng() * 0.12;
+    }
+  };
   let degree = 2 + Math.floor(rng() * 4);
 
   const pluck = (t: number) => {
@@ -137,11 +166,9 @@ export function createAmbience(
     const base = harmonic ? 2 : 1;
     const src = ac.createBufferSource();
     src.buffer = guqinPluck(ac, GUQIN_SCALE[degree]!, harmonic);
-    src.playbackRate.setValueAtTime(base, t);
-    if (!harmonic && rng() < AMBIENCE.slideChance) {
-      src.playbackRate.setValueAtTime(base * 0.944, t);
-      src.playbackRate.exponentialRampToValueAtTime(base, t + 0.14);
-    }
+    const slide = !harmonic && rng() < AMBIENCE.slideChance;
+    src.playbackRate.setValueAtTime(slide ? base * 0.944 : base, t);
+    if (slide) src.playbackRate.exponentialRampToValueAtTime(base, t + 0.14);
     const vib = new Float32Array(48);
     for (let i = 0; i < vib.length; i++) {
       const u = i / (vib.length - 1);
@@ -164,6 +191,10 @@ export function createAmbience(
           time += between(AMBIENCE.noteGap);
         }
         nextPhrase = time + between(AMBIENCE.phraseGap);
+      }
+      while (nextBird < t) {
+        bird(nextBird);
+        nextBird += between(AMBIENCE.birdGap);
       }
       for (let i = plucks.length - 1; i >= 0; i--) if (plucks[i]!.end < t - 10) plucks.splice(i, 1);
     },

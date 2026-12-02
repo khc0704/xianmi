@@ -1,4 +1,4 @@
-import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import type { MeshBasicNodeMaterial, Node } from 'three/webgpu';
 import {
   abs,
   clamp,
@@ -22,10 +22,10 @@ import {
   vertexStage,
 } from 'three/tsl';
 import type { GroundShape } from '@xianmi/shared';
-import { applyTransparentMRT, colorUniform } from './materials';
-import { INK_HEX, PIGMENT_HEX } from './palette';
+import { colorUniform } from './materials';
 import { noiseTexture } from './textures';
 import { InstancePool, type VfxClock } from './vfx-pool';
+import { VFX_HEX, createVfxMaterial, setOverAdd } from './vfx-style';
 
 type F = Node<'float'>;
 type V2 = Node<'vec2'>;
@@ -123,10 +123,7 @@ function sdBox(p: V2, half: V2): F {
 }
 
 export function createTelegraphMaterial(layer: TelegraphLayer, clock: VfxClock): MeshBasicNodeMaterial {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'vfx-telegraph';
-  m.transparent = true;
-  m.depthWrite = false;
+  const m = createVfxMaterial('vfx-telegraph');
   const p = layer.pool;
   const t0 = p.vec4(0);
   const t1 = p.vec4(1);
@@ -164,37 +161,36 @@ export function createTelegraphMaterial(layer: TelegraphLayer, clock: VfxClock):
   const inside = clamp(float(0.5).sub(d.div(aa)), 0, 1);
 
   const nt = noiseTexture();
-  const pressure = texture(nt, world.mul(0.33).add(seed)).g;
-  const dryN = texture(nt, world.mul(1.4).add(seed.mul(0.7))).b;
-  const mottle = texture(nt, world.mul(0.12).add(seed.mul(0.3))).r;
-  const edgeW = pressure.mul(0.12).add(0.08);
-  const edge = inside.mul(smoothstep(edgeW.negate().sub(0.04), edgeW.negate(), d));
-  const edgeA = edge.mul(mix(float(0.6), float(1), smoothstep(0.32, 0.6, dryN)));
+  const flow = texture(nt, world.mul(0.22).add(vec2(age.mul(0.05), age.mul(-0.03))).add(seed)).r;
+  const fine = texture(nt, world.mul(0.9).add(seed.mul(0.7))).b;
+  const rimBand = inside.mul(smoothstep(-0.2, -0.05, d));
+  const rimHot = inside.mul(smoothstep(-0.06, -0.005, d));
 
   const progress = clamp(age.div(duration), 0, 1);
   const growCoord = select(isRect, local.y.add(A.mul(0.5)).div(max(A, 1e-3)), length(local).div(max(A, 1e-3)));
-  const wobble = mottle.sub(0.5).mul(0.05);
-  const fillFront = progress;
-  const fill = inside.mul(smoothstep(fillFront.add(0.012), fillFront.sub(0.012), growCoord.add(wobble)));
+  const fill = inside.mul(smoothstep(progress.add(0.012), progress.sub(0.012), growCoord));
   const frontLine = inside
-    .mul(float(1).sub(smoothstep(0.0, 0.03, abs(growCoord.add(wobble).sub(fillFront)))))
+    .mul(float(1).sub(smoothstep(0.0, 0.025, abs(growCoord.sub(progress)))))
     .mul(step(progress, 0.999));
-  const wash = inside.mul(mottle.mul(0.07).add(0.09));
+  const wash = inside.mul(flow.mul(0.08).add(0.16));
 
   const sinceEnd = age.sub(duration);
   const flash = smoothstep(0, FLASH * 0.4, sinceEnd).mul(float(1).sub(smoothstep(FLASH, FLASH + FADE, sinceEnd)));
   const expiry = float(1).sub(smoothstep(FLASH, FLASH + FADE, sinceEnd));
   const cancelFade = float(1).sub(clamp(clock.node.sub(endAt).div(FADE), 0, 1));
   const fadeIn = smoothstep(0, 0.06, age);
+  const pulse = float(0.85).add(sin(age.mul(14)).mul(0.15));
+  const vis = expiry.mul(cancelFade).mul(fadeIn);
 
-  const body = max(max(edgeA.mul(0.95), fill.mul(0.3).add(wash)), frontLine.mul(0.55));
-  const alpha = max(body, inside.mul(flash).mul(0.55)).mul(expiry).mul(cancelFade).mul(fadeIn);
-
-  const cinnabar = colorUniform(PIGMENT_HEX.cinnabar);
-  const deep = mix(cinnabar.mul(0.62), colorUniform(INK_HEX[1]), 0.25);
-  const color = mix(mix(cinnabar, deep, max(edge, frontLine.mul(0.7))), colorUniform('#f4d9c8'), flash.mul(0.5));
-  m.colorNode = color;
-  m.opacityNode = clamp(alpha, 0, 1);
-  applyTransparentMRT(m);
+  const matterA = max(max(rimBand.mul(0.62), fill.mul(fine.mul(0.08).add(0.24)).add(wash)), frontLine.mul(0.5))
+    .add(inside.mul(flash).mul(0.25))
+    .mul(vis);
+  const red = colorUniform(VFX_HEX.telegraph);
+  const hot = colorUniform(VFX_HEX.telegraphCore);
+  const emit = red
+    .mul(rimBand.mul(1.2).mul(pulse).add(fill.mul(0.35)).add(frontLine.mul(1.6)).add(inside.mul(flash).mul(1.4)))
+    .add(hot.mul(rimHot.mul(1.6).add(frontLine.mul(0.8))))
+    .mul(vis);
+  setOverAdd(m, red.mul(0.85), clamp(matterA, 0, 1), max(emit, vec3(0, 0, 0)));
   return m;
 }

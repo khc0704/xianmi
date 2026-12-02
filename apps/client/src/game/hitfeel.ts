@@ -23,9 +23,9 @@ export const HIT_FEEL = {
   maxLag: 0.3,
   catchUp: { maxExtraRate: 1.5, tau: 0.05 },
   screenFlash: {
-    thunder: { color: '#e0a526', alpha: 0.16, duration: 0.18, vignette: false },
-    burst: { color: '#e0a526', alpha: 0.24, duration: 0.24, vignette: false },
-    hurt: { color: '#c0392b', alpha: 0.3, duration: 0.35, vignette: true },
+    thunder: { color: '#dde6ff', alpha: 0.2, duration: 0.18, vignette: false },
+    burst: { color: '#c9d6ff', alpha: 0.3, duration: 0.24, vignette: false },
+    hurt: { color: '#ff3b2f', alpha: 0.32, duration: 0.35, vignette: true },
   } satisfies Record<ScreenFlashKind, ScreenFlashSpec>,
   reducedMotionFlashScale: 0.3,
 } as const;

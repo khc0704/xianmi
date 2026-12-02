@@ -1,0 +1,260 @@
+import { Color, FrontSide, MeshStandardNodeMaterial, type Node, type Side } from 'three/webgpu';
+import {
+  abs,
+  clamp,
+  cross,
+  dFdx,
+  dFdy,
+  dot,
+  float,
+  mix,
+  normalView,
+  normalWorld,
+  normalize,
+  positionLocal,
+  positionView,
+  positionWorld,
+  sign,
+  sin,
+  smoothstep,
+  texture,
+  time,
+  triplanarTexture,
+  vec2,
+} from 'three/tsl';
+import { colorUniform, noiseAt } from './materials';
+import { worldColor, type WorldColorName } from './palette';
+import { noiseTexture } from './textures';
+
+type FloatNode = Node<'float'>;
+type Vec3Node = Node<'vec3'>;
+type Vec4Node = Node<'vec4'>;
+
+export type SurfaceKind =
+  | 'rock'
+  | 'earth'
+  | 'grassGround'
+  | 'bark'
+  | 'templeStone'
+  | 'roofTile'
+  | 'foliage'
+  | 'needles'
+  | 'blossom'
+  | 'bamboo'
+  | 'lacquer';
+
+export interface SurfaceOptions {
+  scale?: number;
+  moss?: number;
+  tint?: Color | string;
+  bump?: number;
+  space?: 'world' | 'local';
+}
+
+export interface SurfaceNodes {
+  color: Vec3Node;
+  roughness: FloatNode;
+  height: FloatNode;
+  metalness: FloatNode;
+}
+
+export interface SurfaceMaterialOptions extends SurfaceOptions {
+  name?: string;
+  side?: Side;
+  positionNode?: Vec3Node;
+  flatShading?: boolean;
+}
+
+const C = (name: WorldColorName) => colorUniform(worldColor(name));
+
+export function triNoise(scale: number, space: 'world' | 'local' = 'world'): Vec4Node {
+  const p = space === 'world' ? positionWorld : positionLocal;
+  return triplanarTexture(texture(noiseTexture()), null, null, float(scale), p, normalWorld);
+}
+
+export function bumpNormal(height: FloatNode, strength: number | FloatNode): Vec3Node {
+  const dpdx = dFdx(positionView);
+  const dpdy = dFdy(positionView);
+  const dhdx = dFdx(height).mul(strength);
+  const dhdy = dFdy(height).mul(strength);
+  const n = normalView;
+  const r1 = cross(dpdy, n);
+  const r2 = cross(n, dpdx);
+  const det = dot(dpdx, r1);
+  const grad = sign(det).mul(dhdx.mul(r1).add(dhdy.mul(r2)));
+  return normalize(abs(det).mul(n).sub(grad));
+}
+
+const mossOn = (amount: number, breakup: FloatNode): FloatNode =>
+  smoothstep(0.42, 0.82, normalWorld.y.add(breakup.sub(0.5).mul(0.7))).mul(amount);
+
+export function surfaceNodes(kind: SurfaceKind, opts: SurfaceOptions = {}): SurfaceNodes {
+  const s = opts.scale ?? 1;
+  const space = opts.space ?? 'world';
+  const broad = triNoise(0.16 * s, space);
+  const fine = triNoise(0.85 * s, space);
+  let color: Vec3Node;
+  let roughness: FloatNode;
+  let height: FloatNode;
+  let metalness: FloatNode = float(0);
+
+  switch (kind) {
+    case 'rock': {
+      const base = mix(C('rockDark'), C('rock'), smoothstep(0.22, 0.78, broad.r));
+      const strata = fine.a.mul(0.28).add(0.86).mul(fine.b.mul(0.2).add(0.9));
+      const moss = mossOn(opts.moss ?? 0.6, broad.g);
+      color = mix(base.mul(strata), C('moss').mul(fine.g.mul(0.4).add(0.8)), moss);
+      roughness = mix(float(0.82), float(0.95), moss);
+      height = broad.r.mul(0.55).add(fine.a.mul(0.25)).add(fine.b.mul(0.2));
+      break;
+    }
+    case 'earth': {
+      const pebbles = smoothstep(0.72, 0.78, fine.g);
+      color = mix(C('earth'), C('path'), broad.r).mul(fine.b.mul(0.3).add(0.85)).add(pebbles.mul(0.06));
+      roughness = float(0.95);
+      height = fine.b.mul(0.6).add(pebbles.mul(0.4));
+      break;
+    }
+    case 'grassGround': {
+      const lush = mix(C('grassLush'), C('grass'), smoothstep(0.3, 0.7, broad.r));
+      color = mix(lush, C('grassDry'), smoothstep(0.62, 0.86, broad.g)).mul(fine.b.mul(0.3).add(0.85));
+      roughness = float(0.93);
+      height = fine.b.mul(0.5).add(fine.g.mul(0.5));
+      break;
+    }
+    case 'bark': {
+      const streak = fine.a;
+      color = mix(C('barkDark'), C('bark'), smoothstep(0.25, 0.75, streak)).mul(broad.r.mul(0.25).add(0.88));
+      const moss = mossOn(opts.moss ?? 0.25, broad.g);
+      color = mix(color, C('moss'), moss);
+      roughness = float(0.9);
+      height = streak;
+      break;
+    }
+    case 'templeStone': {
+      const grime = smoothstep(1.6, 0.0, positionWorld.y).mul(0.25);
+      const base = mix(C('templeStoneDark'), C('templeStone'), smoothstep(0.2, 0.8, broad.r));
+      const moss = mossOn(opts.moss ?? 0.35, broad.g);
+      color = mix(base.mul(fine.b.mul(0.18).add(0.91)).mul(float(1).sub(grime)), C('moss'), moss);
+      roughness = float(0.86);
+      height = broad.r.mul(0.4).add(fine.b.mul(0.6));
+      break;
+    }
+    case 'roofTile': {
+      const rows = sin(positionLocal.x.mul(25)).mul(0.5).add(0.5);
+      color = C('roofTile').mul(fine.b.mul(0.25).add(0.85)).mul(rows.mul(0.25).add(0.8));
+      roughness = mix(float(0.42), float(0.7), broad.g);
+      metalness = float(0.05);
+      height = rows;
+      break;
+    }
+    case 'foliage': {
+      color = mix(C('leaf'), C('grassTip'), smoothstep(0.35, 0.9, broad.r).mul(0.6));
+      roughness = float(0.75);
+      height = fine.b;
+      break;
+    }
+    case 'needles': {
+      color = mix(C('needle'), C('needleLight'), smoothstep(0.3, 0.8, broad.r));
+      roughness = float(0.8);
+      height = fine.b;
+      break;
+    }
+    case 'blossom': {
+      color = mix(C('blossomDeep'), C('blossom'), smoothstep(0.25, 0.75, fine.r));
+      roughness = float(0.65);
+      height = fine.b;
+      break;
+    }
+    case 'bamboo': {
+      color = mix(C('bambooDark'), C('bamboo'), smoothstep(0.3, 0.7, fine.a));
+      roughness = float(0.5);
+      height = fine.a;
+      break;
+    }
+    case 'lacquer': {
+      color = C('lacquer').mul(fine.b.mul(0.2).add(0.88));
+      roughness = mix(float(0.35), float(0.6), broad.g);
+      height = fine.b;
+      break;
+    }
+  }
+  if (opts.tint) color = color.mul(colorUniform(opts.tint));
+  return { color, roughness, height, metalness };
+}
+
+const BUMP: Record<SurfaceKind, number> = {
+  rock: 0.6,
+  earth: 0.4,
+  grassGround: 0.25,
+  bark: 0.5,
+  templeStone: 0.35,
+  roofTile: 0.4,
+  foliage: 0.15,
+  needles: 0.2,
+  blossom: 0.1,
+  bamboo: 0.15,
+  lacquer: 0.08,
+};
+
+export function applySurface(material: MeshStandardNodeMaterial, nodes: SurfaceNodes, bump = 0.4): MeshStandardNodeMaterial {
+  material.colorNode = nodes.color;
+  material.roughnessNode = nodes.roughness;
+  material.metalnessNode = nodes.metalness;
+  if (bump > 0) material.normalNode = bumpNormal(nodes.height, bump);
+  return material;
+}
+
+export function createSurfaceMaterial(kind: SurfaceKind, opts: SurfaceMaterialOptions = {}): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial();
+  material.name = opts.name ?? `surface-${kind}`;
+  material.side = opts.side ?? FrontSide;
+  material.flatShading = opts.flatShading ?? false;
+  if (opts.positionNode) material.positionNode = opts.positionNode;
+  return applySurface(material, surfaceNodes(kind, opts), opts.bump ?? BUMP[kind]);
+}
+
+export function mixSurfaces(a: SurfaceNodes, b: SurfaceNodes, t: FloatNode): SurfaceNodes {
+  return {
+    color: mix(a.color, b.color, t),
+    roughness: mix(a.roughness, b.roughness, t),
+    height: mix(a.height, b.height, t),
+    metalness: mix(a.metalness, b.metalness, t),
+  };
+}
+
+export interface WaterOptions {
+  shallow?: FloatNode;
+  foam?: FloatNode;
+  flow?: Node<'vec2'>;
+  scale?: number;
+}
+
+export function waterNodes(opts: WaterOptions = {}): SurfaceNodes {
+  const s = opts.scale ?? 1;
+  const flow = opts.flow ?? vec2(0.25, 0.08);
+  const p = positionWorld.xz;
+  const t = time;
+  const w1 = noiseAt(p.mul(0.35 * s).add(flow.mul(t).mul(0.35)), 'g');
+  const w2 = noiseAt(p.mul(0.9 * s).sub(flow.mul(t).mul(0.6)).add(vec2(0.37, 0.71)), 'b');
+  const w3 = noiseAt(p.mul(2.3 * s).add(vec2(t.mul(0.05), t.mul(-0.09))), 'b');
+  const shallow = clamp(opts.shallow ?? float(0.3), 0, 1);
+  const foam = clamp(opts.foam ?? float(0), 0, 1);
+  const foamBreak = smoothstep(0.35, 0.65, w2.add(w3.mul(0.5)).sub(float(1).sub(foam).mul(0.9))).mul(foam);
+  const body = mix(C('waterDeep'), C('water'), shallow.mul(0.8).add(w1.mul(0.2)));
+  return {
+    color: mix(body, C('foam'), foamBreak),
+    roughness: mix(float(0.06), float(0.6), foamBreak),
+    height: w1.mul(0.5).add(w2.mul(0.35)).add(w3.mul(0.15)),
+    metalness: float(0),
+  };
+}
+
+export function createWaterMaterial(opts: WaterOptions = {}): MeshStandardNodeMaterial {
+  const material = new MeshStandardNodeMaterial();
+  material.name = 'surface-water';
+  material.envMapIntensity = 1.2;
+  return applySurface(material, waterNodes(opts), 0.55);
+}
+
+export const surfaceColor = (name: WorldColorName): Vec3Node => C(name);

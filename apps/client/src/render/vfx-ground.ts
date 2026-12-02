@@ -1,11 +1,15 @@
-import { MeshBasicNodeMaterial, type Node } from 'three/webgpu';
+import type { MeshBasicNodeMaterial, Node } from 'three/webgpu';
 import {
   abs,
   atan,
   clamp,
   cos,
+  exp,
   float,
+  floor,
+  fract,
   length,
+  log,
   max,
   min,
   mix,
@@ -20,15 +24,18 @@ import {
   vec3,
   vertexStage,
 } from 'three/tsl';
-import { applyTransparentMRT, colorUniform, inkRamp } from './materials';
+import { colorUniform } from './materials';
 import { noiseTexture } from './textures';
 import { InstancePool, type VfxClock } from './vfx-pool';
+import { VFX_HEX, createVfxMaterial, setOverAdd } from './vfx-style';
 
 type F = Node<'float'>;
+type V2 = Node<'vec2'>;
 
 const STRIDE = 16;
+const TAU = 6.28318;
 
-export const DecalKind = { Burst: 0, Sweep: 1, Line: 2, Pool: 3, Flash: 4, Stain: 5 } as const;
+export const DecalKind = { Burst: 0, Ring: 1, Sweep: 2, Line: 3, Portal: 4, Flash: 5, Mark: 6, Sigil: 7 } as const;
 
 export interface DecalSpec {
   x: number;
@@ -42,12 +49,12 @@ export interface DecalSpec {
   extent: number;
   kind: number;
   seed: number;
-  tone: number;
+  intensity: number;
   opacity: number;
-  ar: number;
-  ag: number;
-  ab: number;
-  /** Burst/Flash: accent strength. Sweep: direction (+1 / -1). Pool: grow time (s). */
+  r: number;
+  g: number;
+  b: number;
+  /** Sweep: direction (+1 / -1). Portal: grow time (s). */
   param: number;
 }
 
@@ -64,11 +71,11 @@ export class DecalLayer {
     extent: 0,
     kind: 0,
     seed: 0,
-    tone: 0.1,
+    intensity: 1,
     opacity: 1,
-    ar: 0,
-    ag: 0,
-    ab: 0,
+    r: 1,
+    g: 1,
+    b: 1,
     param: 0,
   };
 
@@ -91,11 +98,11 @@ export class DecalLayer {
     d[o + 7] = s.life;
     d[o + 8] = s.kind;
     d[o + 9] = s.seed;
-    d[o + 10] = s.tone;
+    d[o + 10] = s.intensity;
     d[o + 11] = s.opacity;
-    d[o + 12] = s.ar;
-    d[o + 13] = s.ag;
-    d[o + 14] = s.ab;
+    d[o + 12] = s.r;
+    d[o + 13] = s.g;
+    d[o + 14] = s.b;
     d[o + 15] = s.param;
     return slot;
   }
@@ -105,11 +112,21 @@ function is(kind: F, k: number): Node<'bool'> {
   return abs(kind.sub(k)).lessThan(0.5);
 }
 
+function band(x: F, centre: F | number, width: F | number): F {
+  const d = x.sub(centre).div(width);
+  return exp(d.mul(d).negate());
+}
+
+function easeOut(x: F): F {
+  return float(1).sub(pow(float(1).sub(clamp(x, 0, 1)), 3));
+}
+
+function lineDist(p: V2, angle: F, offset: F): F {
+  return abs(p.x.mul(cos(angle)).add(p.y.mul(sin(angle))).sub(offset));
+}
+
 export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBasicNodeMaterial {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'vfx-ground';
-  m.transparent = true;
-  m.depthWrite = false;
+  const m = createVfxMaterial('vfx-ground');
   const p = layer.pool;
   const g0 = p.vec4(0);
   const g1 = p.vec4(1);
@@ -132,8 +149,10 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const t01 = clamp(age.div(life), 0, 1);
   const kind = g2.x;
   const seed = g2.y;
-  const ink = inkRamp(g2.z);
-  const accent = g3.xyz;
+  const intensity = g2.z;
+  const matterOpacity = g2.w;
+  const glow = g3.xyz;
+  const core = mix(glow, vec3(1, 1, 1), 0.75);
   const param = g3.w;
   const extent = g1.z;
   const nt = noiseTexture();
@@ -141,92 +160,143 @@ export function createDecalMaterial(layer: DecalLayer, clock: VfxClock): MeshBas
   const r = length(local);
   const u = r.div(R);
   const theta = atan(local.x, local.y);
-  const ang01 = theta.div(6.2832).add(0.5);
+  const ang01 = theta.div(TAU).add(0.5);
   const mottle = texture(nt, local.mul(0.18).add(seed)).r;
   const fine = texture(nt, local.mul(0.9).add(seed.mul(1.9))).b;
+  const speck = texture(nt, local.mul(2.3).add(seed.mul(0.7))).b;
 
-  const burstFront = float(1).sub(pow(float(1).sub(clamp(age.div(0.22), 0, 1)), 3));
+  const burstFront = easeOut(age.div(0.2));
   const spikes = texture(nt, vec2(ang01.mul(5).add(seed), u.mul(0.3))).g;
   const rays = texture(nt, vec2(ang01.mul(13).add(seed.mul(1.3)), u.mul(0.5))).b;
-  const band = float(1).sub(smoothstep(0, spikes.mul(0.12).add(0.06), abs(u.sub(burstFront.mul(0.84)))));
-  const rayA = smoothstep(0.6, 0.78, rays).mul(step(u, burstFront)).mul(smoothstep(1.0, 0.45, u));
-  const scorch = smoothstep(0.85, 0.15, u.div(max(burstFront, 0.01))).mul(mottle.mul(0.55).add(0.35));
-  const burstInk = max(max(band, rayA.mul(0.9)), scorch.mul(0.8));
-  const burstErode = smoothstep(0.3, 1, t01);
-  const burstA = smoothstep(burstErode, burstErode.add(0.12), burstInk.mul(fine.mul(0.7).add(0.55)));
-  const burstGlow = param.mul(float(1).sub(smoothstep(0.05, 0.4, age))).mul(max(band, rayA));
+  const scorchField = burstFront.mul(0.9).sub(u).add(spikes.sub(0.5).mul(0.25)).add(mottle.sub(0.5).mul(0.2));
+  const scorchDisc = smoothstep(0, 0.12, scorchField);
+  const burstA = scorchDisc.mul(fine.mul(0.35).add(0.35)).mul(float(1).sub(smoothstep(0.5, 1, t01)));
+  const burstRim = band(u, burstFront.mul(0.9), 0.07).mul(float(1).sub(smoothstep(0.12, 0.55, age)));
+  const burstRays = smoothstep(0.62, 0.8, rays)
+    .mul(step(u, burstFront))
+    .mul(float(1).sub(u))
+    .mul(float(1).sub(smoothstep(0.04, 0.32, age)));
+  const burstEmbers = smoothstep(0.8, 0.93, speck).mul(scorchDisc).mul(float(1).sub(smoothstep(0.15, 0.85, t01)));
+  const burstEmit = glow
+    .mul(burstRim.mul(1.5).add(burstRays.mul(1.3)).add(burstEmbers.mul(1.6)))
+    .add(core.mul(pow(burstRim, 3).mul(2)));
+
+  const ringFront = easeOut(t01.mul(1.4));
+  const ringBand = band(u, ringFront.mul(0.95), ringFront.mul(0.05).add(0.03)).mul(spikes.mul(0.6).add(0.7));
+  const ringFade = pow(float(1).sub(t01), 1.5);
+  const ringEmit = glow.mul(ringBand.mul(1.4)).add(core.mul(pow(ringBand, 3).mul(1.6))).mul(ringFade);
+  const ringA = ringBand.mul(0.18).mul(ringFade);
 
   const half = max(extent.mul(0.5), 1e-3);
   const s = theta.div(half);
   const sweepT = clamp(age.div(0.09), 0, 1);
   const sweepReveal = smoothstep(0.08, -0.08, s.mul(param).sub(sweepT.mul(2.2).sub(1.1)));
   const ends = clamp(float(1).sub(abs(s)), 0, 1);
-  const pressure = pow(ends, 0.55);
   const rr = u.sub(0.5).div(0.5);
-  const sweepBristle = texture(nt, vec2(rr.mul(1.4).add(seed), s.mul(0.08).add(seed.mul(0.7)))).a;
-  const bandHalf = pressure.mul(0.42).add(mottle.sub(0.5).mul(0.12));
-  const sweepCover = smoothstep(bandHalf, bandHalf.sub(0.08), abs(rr.sub(0.45)));
-  const sweepDryThr = mix(float(0.25), float(0.6), smoothstep(0.2, 1, t01).add(float(1).sub(ends).mul(0.4)));
-  const sweepA = sweepCover
+  const streaks = texture(nt, vec2(rr.mul(1.4).add(seed), s.mul(0.08).add(seed.mul(0.7)))).a;
+  const bandHalf = pow(ends, 0.55).mul(0.38).add(mottle.sub(0.5).mul(0.1));
+  const sweepCover = smoothstep(bandHalf, bandHalf.sub(0.12), abs(rr.sub(0.45)));
+  const sweepMask = sweepCover
     .mul(step(abs(s), 1))
     .mul(sweepReveal)
-    .mul(smoothstep(sweepDryThr, sweepDryThr.add(0.14), sweepBristle));
+    .mul(streaks.mul(0.6).add(0.45))
+    .mul(float(1).sub(smoothstep(0.3, 1, t01)));
+  const sweepEmit = glow.mul(sweepMask).add(core.mul(pow(sweepMask, 3).mul(0.8)));
 
   const ls = local.y.div(R);
   const lineEnds = clamp(float(1).sub(abs(ls)), 0, 1);
   const lineHalf = half.mul(pow(lineEnds, 0.45)).mul(mottle.mul(0.3).add(0.85));
-  const lineBristle = texture(nt, vec2(local.x.div(half).mul(0.8).add(seed), ls.mul(0.15))).a;
+  const lineStreaks = texture(nt, vec2(local.x.div(half).mul(0.8).add(seed), ls.mul(0.15))).a;
   const lineReveal = smoothstep(0.06, -0.06, ls.sub(clamp(age.div(0.08), 0, 1).mul(2.2).sub(1.1)));
-  const lineDry = mix(float(0.2), float(0.6), smoothstep(0.2, 1, t01).add(ls.mul(0.5).add(0.5).mul(0.35)));
-  const lineA = smoothstep(lineHalf, lineHalf.mul(0.8), abs(local.x))
+  const lineMask = smoothstep(lineHalf, lineHalf.mul(0.3), abs(local.x))
     .mul(lineReveal)
-    .mul(smoothstep(lineDry, lineDry.add(0.14), lineBristle));
+    .mul(lineStreaks.mul(0.6).add(0.45))
+    .mul(float(1).sub(smoothstep(0.3, 1, t01)));
+  const lineEmit = glow.mul(lineMask).add(core.mul(pow(lineMask, 3).mul(0.8)));
 
   const growT = max(param, 0.05);
-  const poolFront = float(1).sub(pow(float(1).sub(clamp(age.div(growT), 0, 1)), 2)).mul(0.85);
-  const poolField = poolFront.sub(u).add(mottle.sub(0.5).mul(0.28));
-  const poolErode = smoothstep(0.55, 1, t01).mul(0.9);
-  const poolA = smoothstep(0, 0.04, poolField).mul(
-    smoothstep(poolErode, poolErode.add(0.1), fine.mul(0.8).add(0.3).sub(poolErode.mul(0.2))),
+  const portalR = easeOut(age.div(growT)).mul(0.88);
+  const spiral = ang01.add(log(max(u, 0.03)).mul(0.28)).sub(age.mul(0.35));
+  const arms = texture(nt, vec2(spiral.mul(3), u.mul(0.6).add(seed))).r;
+  const portalField = portalR.sub(u).add(mottle.sub(0.5).mul(0.18));
+  const portalDisc = smoothstep(0, 0.1, portalField);
+  const portalFade = float(1).sub(smoothstep(0.55, 1, t01));
+  const portalA = portalDisc.mul(arms.mul(0.45).add(0.5)).mul(smoothstep(1.05, 0.2, u)).mul(portalFade);
+  const portalRim = band(u, portalR, 0.06).mul(portalFade);
+  const portalArms = smoothstep(0.58, 0.82, arms).mul(portalDisc).mul(portalFade).mul(0.7);
+  const portalEmit = glow.mul(portalRim.mul(1.4).add(portalArms)).add(core.mul(pow(portalRim, 3).mul(0.8)));
+
+  const flashFall = clamp(float(1).sub(u), 0, 1);
+  const flashFade = pow(float(1).sub(t01), 2).mul(min(age.mul(40), 1));
+  const flashEmit = glow.mul(pow(flashFall, 2)).add(core.mul(pow(flashFall, 6).mul(1.5))).mul(flashFade);
+
+  const markField = float(0.62).sub(u).add(mottle.sub(0.5).mul(0.45)).add(fine.sub(0.5).mul(0.15));
+  const markDisc = smoothstep(0, 0.06, markField);
+  const markA = markDisc.mul(0.55).mul(float(1).sub(smoothstep(0.45, 1, t01)));
+  const markEmit = glow.mul(smoothstep(0.82, 0.95, speck).mul(markDisc).mul(1.4)).mul(float(1).sub(smoothstep(0.1, 0.7, t01)));
+
+  const spin = age.mul(0.7).add(param);
+  const sigilReveal = smoothstep(0, 0.25, age);
+  const sigilP = vec2(local.x.div(R), local.y.div(R));
+  const sa = theta.add(spin);
+  const rings = max(max(band(u, 0.96, 0.012), band(u, 0.86, 0.009)), band(u, 0.52, 0.01));
+  const tickF = fract(sa.mul(36 / TAU));
+  const ticks = smoothstep(0.09, 0.03, min(tickF, float(1).sub(tickF))).mul(step(0.87, u)).mul(step(u, 0.95));
+  const glyphCell = floor(sa.mul(16 / TAU));
+  const glyphOn = step(0.45, texture(nt, vec2(glyphCell.mul(0.173).add(seed), seed.mul(0.31))).g);
+  const glyphs = glyphOn
+    .mul(smoothstep(0.1, 0.0, abs(u.sub(0.71)).sub(0.06)))
+    .mul(smoothstep(0.08, 0.2, fract(sa.mul(16 / TAU))))
+    .mul(smoothstep(0.92, 0.8, fract(sa.mul(16 / TAU))))
+    .mul(smoothstep(0.35, 0.6, texture(nt, local.mul(1.6).add(seed)).a));
+  let hexD: F = float(9);
+  for (let k = 0; k < 6; k++) hexD = min(hexD, lineDist(sigilP, spin.negate().add((k * Math.PI) / 3), float(0.26)));
+  const hex = smoothstep(0.014, 0.0, hexD).mul(step(u, 0.52));
+  const sigilMask = max(max(rings, ticks.mul(0.8)), max(glyphs.mul(0.9), hex)).mul(step(u, sigilReveal));
+  const sigilFade = smoothstep(0, 0.15, age).mul(float(1).sub(smoothstep(0.82, 1, t01)));
+  const sigilFlare = float(1).add(smoothstep(0.7, 0.95, t01).mul(1.5));
+  const sigilEmit = glow.mul(sigilMask.mul(1.3)).add(core.mul(pow(sigilMask, 2).mul(0.8))).mul(sigilFade).mul(sigilFlare);
+  const sigilA = sigilMask.mul(0.25).mul(sigilFade);
+
+  const emit = select(
+    is(kind, DecalKind.Burst),
+    burstEmit,
+    select(
+      is(kind, DecalKind.Ring),
+      ringEmit,
+      select(
+        is(kind, DecalKind.Sweep),
+        sweepEmit,
+        select(
+          is(kind, DecalKind.Line),
+          lineEmit,
+          select(
+            is(kind, DecalKind.Portal),
+            portalEmit,
+            select(is(kind, DecalKind.Flash), flashEmit, select(is(kind, DecalKind.Mark), markEmit, sigilEmit)),
+          ),
+        ),
+      ),
+    ),
   );
-  const poolRim = smoothstep(0.12, 0.0, poolField);
-
-  const flashA = pow(clamp(float(1).sub(u), 0, 1), 2).mul(pow(float(1).sub(t01), 2)).mul(min(age.mul(40), 1));
-  const flashCol = mix(colorUniform('#fffdf4'), accent, smoothstep(0.1, 0.8, u));
-
-  const stainField = float(0.62).sub(u).add(mottle.sub(0.5).mul(0.45)).add(fine.sub(0.5).mul(0.15));
-  const splat = smoothstep(0.78, 0.86, fine).mul(smoothstep(1.0, 0.6, u));
-  const stainErode = smoothstep(0.4, 1, t01).mul(0.8);
-  const stainA = smoothstep(stainErode.mul(0.4), stainErode.mul(0.4).add(0.04), max(stainField, splat.mul(0.2))).mul(
-    float(1).sub(stainErode.mul(0.9)),
-  );
-
   const alpha = select(
     is(kind, DecalKind.Burst),
     burstA,
     select(
-      is(kind, DecalKind.Sweep),
-      sweepA,
+      is(kind, DecalKind.Ring),
+      ringA,
       select(
-        is(kind, DecalKind.Line),
-        lineA,
-        select(is(kind, DecalKind.Pool), poolA, select(is(kind, DecalKind.Flash), flashA, stainA)),
+        is(kind, DecalKind.Portal),
+        portalA,
+        select(is(kind, DecalKind.Mark), markA, select(is(kind, DecalKind.Sigil), sigilA, float(0))),
       ),
     ),
   );
-  const darkRim = ink.mul(0.55);
-  const tint = step(1e-3, accent.x.add(accent.y).add(accent.z)).mul(0.5);
-  const color = select(
-    is(kind, DecalKind.Burst),
-    mix(ink, accent, clamp(burstGlow, 0, 1)),
-    select(
-      is(kind, DecalKind.Pool),
-      mix(ink, darkRim, poolRim),
-      select(is(kind, DecalKind.Flash), flashCol, mix(ink, accent, tint)),
-    ),
+  const matter = select(
+    is(kind, DecalKind.Portal),
+    colorUniform(VFX_HEX.miasma),
+    select(is(kind, DecalKind.Sigil), glow.mul(0.6), colorUniform(VFX_HEX.scorch)),
   );
-  m.colorNode = color;
-  m.opacityNode = clamp(alpha.mul(g2.w), 0, 1);
-  applyTransparentMRT(m);
+  setOverAdd(m, matter, clamp(alpha.mul(matterOpacity), 0, 1), max(emit.mul(intensity), vec3(0, 0, 0)));
   return m;
 }

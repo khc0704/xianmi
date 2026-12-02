@@ -91,7 +91,7 @@ export function createMixer(ac: BaseAudioContext, dest: AudioNode = ac.destinati
   half.gain.value = 0.5;
   const clip = ac.createWaveShaper();
   clip.curve = clipCurve();
-  clip.oversample = '4x';
+  clip.oversample = '2x';
   sum
     .connect(compressor(ac, MIX.glue))
     .connect(master)

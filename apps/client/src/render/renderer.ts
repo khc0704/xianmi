@@ -1,9 +1,9 @@
 // Renderer + post-processing. Owner: technical artist (render team).
 // CONTRACT: `createRenderer` signature and the `Gfx` interface are consumed by main.ts and game/.
-import { NoToneMapping, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
+import { ACESFilmicToneMapping, PCFSoftShadowMap, WebGPURenderer, type Camera, type Scene } from 'three/webgpu';
 import type { QualitySettings } from '../platform/quality';
 import { renderState } from './context';
-import { createInkPost, type InkPost, type InkPostKnobs } from './ink-post';
+import { createPost, type Post, type PostKnobs } from './post';
 
 export interface Gfx {
   readonly renderer: WebGPURenderer;
@@ -12,8 +12,8 @@ export interface Gfx {
   /** Render one frame of the scene through the full (post-)processing chain. */
   render(): void;
   resize(width: number, height: number): void;
-  /** Ink post tuning uniforms; null when post-processing is off. */
-  readonly ink?: InkPostKnobs | null;
+  /** Post tuning uniforms (bloom, grading, AO); null when post-processing is off. */
+  readonly post?: PostKnobs | null;
 }
 
 export interface CreateRendererOptions {
@@ -23,10 +23,10 @@ export interface CreateRendererOptions {
   camera: Camera;
 }
 
-/** Call before buildScenery / createCultivator: ink materials read renderState when built. */
+/** Call before buildScenery / createCultivator: materials read renderState when built. */
 export async function createRenderer(opts: CreateRendererOptions): Promise<Gfx> {
   const { container, quality, scene, camera } = opts;
-  renderState.writeOutlineBuffer = quality.postProcessing;
+  renderState.postMRT = quality.postProcessing;
   renderState.tier = quality.tier;
 
   // `?backend=webgl2` forces the WebGL2 fallback (debugging, headless screenshots, old devices).
@@ -36,23 +36,26 @@ export async function createRenderer(opts: CreateRendererOptions): Promise<Gfx> 
     forceWebGL,
     powerPreference: 'high-performance',
   });
-  renderer.toneMapping = NoToneMapping;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = quality.tier !== 'low';
+  renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(container.clientWidth, container.clientHeight);
   container.appendChild(renderer.domElement);
   await renderer.init();
+  renderState.renderer = renderer;
 
   const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend
     ? 'webgpu'
     : 'webgl2';
 
-  let post: InkPost | null = null;
-  if (quality.postProcessing) post = createInkPost(renderer, scene, camera, quality);
+  const post: Post | null = quality.postProcessing ? createPost(renderer, scene, camera, quality) : null;
 
   return {
     renderer,
     backend,
-    ink: post?.knobs ?? null,
+    post: post?.knobs ?? null,
     render: () => {
       if (post) post.render();
       else renderer.render(scene, camera);

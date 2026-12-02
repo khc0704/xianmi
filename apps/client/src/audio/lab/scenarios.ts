@@ -6,8 +6,8 @@ import {
   dodge,
   impact,
   impactThump,
-  inkPoof,
   markChirp,
+  purify,
   stoneCrack,
   stunBuzz,
   swish,
@@ -104,8 +104,12 @@ export const CATALOG: Readonly<Record<string, CatalogEntry>> = {
   'drum.small': { kind: 'drum', seconds: 1.5, build: (s) => warDrum(s, 0) },
   'drum.big': { kind: 'drum', seconds: 2.5, build: (s) => warDrum(s, 1) },
   stone: { kind: 'stone', seconds: 2, build: stoneCrack },
-  'death.small': { kind: 'death', seconds: 2, build: (s) => inkPoof(s, { big: false }) },
-  'death.big': { kind: 'death', seconds: 2.5, build: (s) => inkPoof(s, { big: true }) },
+  'death.small': {
+    kind: 'death',
+    seconds: 2,
+    build: (s) => purify(s, { big: false, chime: true }),
+  },
+  'death.big': { kind: 'death', seconds: 2.5, build: (s) => purify(s, { big: true, chime: true }) },
   'mark.1': { kind: 'mark', seconds: 0.6, build: (s) => markChirp(s, 1) },
   'mark.2': { kind: 'mark', seconds: 0.6, build: (s) => markChirp(s, 2) },
 };
@@ -226,6 +230,8 @@ export const SINGLES: Readonly<Record<string, (at: Point, o: HitOptions) => Time
     ]),
   'Death inkling': (at) =>
     one([{ type: 'death', tick: 0, target: 'lab:e0', kind: 'inkling', ...at }]),
+  'Death player': () =>
+    one([{ type: 'death', tick: 0, target: PLAYER, kind: 'cultivator', x: 0, z: 0 }]),
   'Death golem': (at) =>
     one([{ type: 'death', tick: 0, target: 'lab:e0', kind: 'stoneGolem', ...at }]),
 };

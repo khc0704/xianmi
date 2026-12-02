@@ -1,5 +1,5 @@
-// Enemy rigs: one SkinnedMesh per enemy, layered pose targets, skill-phase timing, rune orbit state.
-// Owner: technical artist #2 (enemies). Concepts: docs/tech/enemies.md.
+// Creature rigs: one SkinnedMesh per creature, layered pose targets, skill-phase timing, rune orbit state.
+// Owner: technical artist #2 (creatures). Concepts: docs/tech/creatures.md §3.
 import { Bone, Skeleton, SkinnedMesh, Sphere, Vector4, type BufferGeometry, type Material } from 'three/webgpu';
 import { COMBAT, getSkill, type ActionState, type SkillId, type SkillPhase } from '@xianmi/shared';
 import type { CharacterAnimState } from './characters';
@@ -57,6 +57,8 @@ export class Rig {
     this.mesh.updateMatrixWorld(true);
     this.mesh.bind(new Skeleton(this.bones));
     this.mesh.boundingSphere = bounds.clone();
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
     this.target = new Float32Array(n * STRIDE);
     this.current = new Float32Array(n * STRIDE);
     this.extra = new Float32Array(n * STRIDE);

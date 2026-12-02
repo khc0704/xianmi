@@ -82,7 +82,7 @@ export function createSfx(): Sfx {
   const startAmbienceNow = () => {
     if (!live || ambience) return;
     const { ac, mixer } = live;
-    ambience = createAmbience(ac, mixer, ac.currentTime + 0.05);
+    ambience = createAmbience(ac, { dry: mixer.ambience, wet: mixer.wet }, ac.currentTime + 0.05);
     const tick = () => ambience?.scheduleUntil(ac.currentTime + AMBIENCE_HORIZON);
     tick();
     ambienceTimer = setInterval(tick, AMBIENCE_POLL_MS);

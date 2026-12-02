@@ -9,6 +9,9 @@
 }
 
 .xm-float {
+  --fill: #fff;
+  --edge: var(--xm-outline);
+  --glow: transparent;
   position: absolute;
   left: 0;
   top: 0;
@@ -17,92 +20,110 @@
   align-items: center;
   white-space: nowrap;
   will-change: transform, opacity;
-  font-family:
-    'BiauKai', 'DFKai-SB', 'Kaiti TC', 'STKaiti', 'KaiTi', 'TW-Kai', 'Noto Serif TC', 'Songti TC',
-    'PMingLiU', ui-serif, Georgia, serif;
-  font-weight: 800;
+  font-family: var(--xm-font-num);
+  font-weight: 900;
+  font-style: italic;
   line-height: 1;
 }
 
-.xm-float-text {
-  display: block;
-
-  transform: skewX(-8deg);
-  letter-spacing: -0.03em;
-  font-size: 21px;
-  color: #1a1714;
-  -webkit-text-stroke: 3px rgba(239, 230, 210, 0.92);
-  paint-order: stroke fill;
-  text-shadow: 0 1px 0 rgba(26, 23, 20, 0.15);
-}
-
+.xm-float-text,
 .xm-float-caption {
   display: block;
-  margin-bottom: 1px;
-  font-size: 13px;
-  letter-spacing: 0.15em;
-  color: #1a1714;
-  -webkit-text-stroke: 2.5px rgba(239, 230, 210, 0.92);
+  color: var(--fill);
+  -webkit-text-stroke: 3.5px var(--edge);
   paint-order: stroke fill;
+  text-shadow:
+    0 0 6px var(--glow),
+    0 0 14px var(--glow),
+    0 2px 2px rgba(0, 0, 0, 0.35);
+}
+.xm-float-text {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.xm-float-caption {
+  margin-bottom: 2px;
+  font-family: var(--xm-font-title);
+  font-style: normal;
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  -webkit-text-stroke-width: 3px;
 }
 
 .xm-float-heavy .xm-float-text {
-  font-size: 26px;
+  font-size: 27px;
 }
 
-.xm-float-crit .xm-float-text,
-.xm-float-burst .xm-float-text {
-  color: #e0a526;
-  -webkit-text-stroke: 3px rgba(26, 23, 20, 0.88);
+.xm-float-crit {
+  --fill: var(--xm-crit);
+  --glow: rgba(255, 170, 60, 0.75);
 }
 .xm-float-crit .xm-float-text {
-  font-size: 31px;
+  font-size: 32px;
+}
+
+.xm-float-thunder,
+.xm-float-burst,
+.xm-float-stun {
+  --fill: var(--xm-thunder-core);
+  --edge: rgba(16, 24, 64, 0.92);
+  --glow: var(--xm-thunder);
+}
+.xm-float-thunder .xm-float-text {
+  font-size: 25px;
 }
 .xm-float-burst .xm-float-text {
-  font-size: 36px;
+  font-size: 37px;
 }
-.xm-float-crit::after,
 .xm-float-burst::after {
   content: '';
   display: block;
-  width: 110%;
-  height: 4px;
-  margin-top: 1px;
-  border-radius: 2px 6px 3px 8px;
+  width: 120%;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
   background: linear-gradient(
     90deg,
-    rgba(26, 23, 20, 0) 0%,
-    rgba(26, 23, 20, 0.75) 12%,
-    rgba(26, 23, 20, 0.55) 70%,
-    rgba(26, 23, 20, 0) 100%
+    rgba(127, 155, 255, 0) 0%,
+    var(--xm-thunder-core) 50%,
+    rgba(127, 155, 255, 0) 100%
   );
-  transform: skewX(-20deg);
-}
-.xm-float-burst .xm-float-caption {
-  color: #e0a526;
-  -webkit-text-stroke: 2.5px rgba(26, 23, 20, 0.85);
-  font-size: 15px;
+  box-shadow: 0 0 8px var(--xm-thunder);
 }
 
+.xm-float-hurt {
+  --fill: var(--xm-hurt);
+  --glow: rgba(255, 59, 47, 0.45);
+}
 .xm-float-hurt .xm-float-text {
-  font-size: 23px;
-  color: #c0392b;
+  font-size: 24px;
 }
 
+.xm-float-break,
+.xm-float-evade,
+.xm-float-stun {
+  font-family: var(--xm-font-title);
+  font-style: normal;
+}
+.xm-float-break {
+  --fill: var(--xm-crit);
+  --edge: rgba(90, 10, 6, 0.92);
+  --glow: rgba(255, 59, 47, 0.7);
+}
 .xm-float-break .xm-float-text {
   font-size: 30px;
-  letter-spacing: 0.08em;
-  color: #c0392b;
-  -webkit-text-stroke: 3px rgba(239, 230, 210, 0.95);
+  letter-spacing: 0.1em;
+}
+.xm-float-evade {
+  --fill: #f2fffa;
+  --edge: rgba(8, 40, 34, 0.92);
+  --glow: var(--xm-wind);
 }
 .xm-float-evade .xm-float-text {
-  font-size: 22px;
-  letter-spacing: 0.1em;
-  color: #3a352f;
+  font-size: 23px;
+  letter-spacing: 0.12em;
 }
 .xm-float-stun .xm-float-text {
-  font-size: 18px;
-  letter-spacing: 0.1em;
-  color: #e0a526;
-  -webkit-text-stroke: 2.5px rgba(26, 23, 20, 0.85);
+  font-size: 19px;
+  letter-spacing: 0.12em;
 }

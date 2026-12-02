@@ -31,6 +31,7 @@ export interface DevAccess {
   press(slot: CombatButton, count: number): void;
   inject(events: CombatEvent[]): void;
   muted(): boolean;
+  screenOf(id: EntityId): { x: number; y: number } | undefined;
 }
 
 export type FakeKind =
@@ -68,6 +69,7 @@ export interface XianmiDebugHook {
   press(slot: CombatButton, count?: number): void;
   fake(kind: FakeKind, target?: EntityId): EntityId | undefined;
   inject(events: CombatEvent[]): void;
+  screenOf(id: EntityId): { x: number; y: number } | undefined;
 }
 
 type DebugWindow = { __xianmi?: XianmiDebugHook };
@@ -224,6 +226,7 @@ export function installDevHook(access: DevAccess): () => void {
       return target.id;
     },
     inject: (events) => access.inject(events),
+    screenOf: (id) => access.screenOf(id),
   };
   (window as unknown as DebugWindow).__xianmi = hook;
   return () => {

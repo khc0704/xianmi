@@ -1,6 +1,7 @@
+import './theme.css';
 import './combat-hud.css';
 import type { EntityId, EntityKind } from '@xianmi/shared';
-import { LANG, t } from './strings';
+import { LANG, bilingual, t } from './strings';
 
 export interface EnemyBarInfo {
   id: EntityId;
@@ -15,13 +16,17 @@ export interface EnemyBarInfo {
   dying: boolean;
 }
 
+export interface PlayerBarInfo {
+  hp: number;
+  maxHp: number;
+  energy01?: number;
+}
+
+export type BannerTone = 'wave' | 'defeat';
+
 export interface CombatHud {
-  update(
-    dt: number,
-    player: { hp: number; maxHp: number } | undefined,
-    enemies: readonly EnemyBarInfo[],
-  ): void;
-  banner(text: string, seconds?: number, tone?: 'ink' | 'seal'): void;
+  update(dt: number, player: PlayerBarInfo | undefined, enemies: readonly EnemyBarInfo[]): void;
+  banner(text: string, seconds?: number, tone?: BannerTone): void;
   toast(text: string): void;
   dispose(): void;
 }
@@ -29,32 +34,56 @@ export interface CombatHud {
 const CHIP_HOLD = 0.4;
 const CHIP_RATE = 0.6;
 const ENEMY_POOL = 24;
+const LOW_HP = 0.3;
+const ENERGY_ZIGZAG =
+  '0,6 14,2 22,9 36,3 44,10 58,2 68,9 82,3 90,10 104,2 114,9 128,3 136,10 150,2 160,9 174,3 182,10 200,5';
+
+interface ChipState {
+  value: number;
+  hold: number;
+  last: number;
+}
 
 interface EnemyBar {
   el: HTMLDivElement;
   fill: HTMLDivElement;
   chip: HTMLDivElement;
-  poise: HTMLDivElement | null;
+  poise: HTMLDivElement;
   poiseFill: HTMLDivElement;
   pips: HTMLSpanElement[];
   id: EntityId | null;
-  kind: EntityKind | null;
-  chipValue: number;
-  chipHold: number;
-  lastHp01: number;
+  chip01: ChipState;
   shownKey: string;
 }
 
-const bar = (cls: string) => {
+function createBar(cls: string) {
+  const frame = document.createElement('div');
+  frame.className = `xm-bar-frame ${cls}`;
   const el = document.createElement('div');
-  el.className = `xm-bar ${cls}`;
+  el.className = 'xm-bar';
   const chip = document.createElement('div');
   chip.className = 'xm-bar-chip';
   const fill = document.createElement('div');
   fill.className = 'xm-bar-fill';
-  el.append(chip, fill);
-  return { el, chip, fill };
-};
+  const seg = document.createElement('div');
+  seg.className = 'xm-bar-seg';
+  el.append(chip, fill, seg);
+  frame.append(el);
+  return { frame, chip, fill };
+}
+
+function stepChip(c: ChipState, hp01: number, dt: number): void {
+  if (hp01 < c.last - 1e-6) c.hold = CHIP_HOLD;
+  c.last = hp01;
+  if (hp01 >= c.value) {
+    c.value = hp01;
+    c.hold = 0;
+  } else if (c.hold > 0) c.hold -= dt;
+  else c.value = Math.max(hp01, c.value - CHIP_RATE * dt);
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const scaleX = (v: number) => `scaleX(${v.toFixed(4)})`;
 
 export function createCombatHud(container: HTMLElement): CombatHud {
   const root = document.createElement('div');
@@ -62,19 +91,26 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   container.appendChild(root);
 
   const panel = document.createElement('div');
-  panel.className = 'xm-player';
+  panel.className = 'xm-player xm-panel has-clouds';
   const label = document.createElement('span');
-  label.className = 'xm-player-label';
+  label.className = 'xm-player-label xm-title';
   label.textContent = t('hpLabel');
   label.lang = LANG;
-  const pbar = bar('xm-bar-player');
+  const playerBar = createBar('xm-bar-player');
+  const energy = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  energy.setAttribute('class', 'xm-energy');
+  energy.setAttribute('viewBox', '0 0 200 12');
+  energy.setAttribute('preserveAspectRatio', 'none');
+  energy.setAttribute('aria-label', bilingual('energyLabel'));
+  energy.innerHTML =
+    `<polyline class="xm-energy-track" points="${ENERGY_ZIGZAG}" pathLength="100"/>` +
+    `<polyline class="xm-energy-fill" points="${ENERGY_ZIGZAG}" pathLength="100"/>`;
+  const energyFill = energy.querySelector<SVGPolylineElement>('.xm-energy-fill')!;
   const nums = document.createElement('span');
   nums.className = 'xm-player-nums';
-  panel.append(label, pbar.el, nums);
+  panel.append(label, playerBar.frame, nums, energy);
   root.appendChild(panel);
-  let playerChip = 1;
-  let playerChipHold = 0;
-  let playerLast = 1;
+  const playerChip: ChipState = { value: 1, hold: 0, last: 1 };
   let playerKey = '';
 
   const ebarLayer = document.createElement('div');
@@ -82,36 +118,29 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   root.appendChild(ebarLayer);
   const pool: EnemyBar[] = [];
   for (let i = 0; i < ENEMY_POOL; i++) {
-    const wrap = document.createElement('div');
-    wrap.className = 'xm-ebar';
-    const b = bar('xm-bar-enemy');
-    const pips = document.createElement('div');
-    pips.className = 'xm-pips';
-    const pipEls = [0, 1, 2].map(() => {
-      const s = document.createElement('span');
-      pips.appendChild(s);
-      return s;
-    });
+    const el = document.createElement('div');
+    el.className = 'xm-ebar';
+    const b = createBar('xm-bar-enemy');
     const poise = document.createElement('div');
     poise.className = 'xm-poise';
     const poiseFill = document.createElement('div');
     poiseFill.className = 'xm-poise-fill';
     poise.appendChild(poiseFill);
-    wrap.append(b.el, poise, pips);
-    wrap.style.display = 'none';
-    ebarLayer.appendChild(wrap);
+    const pipRow = document.createElement('div');
+    pipRow.className = 'xm-pips';
+    const pips = [0, 1, 2].map(() => pipRow.appendChild(document.createElement('span')));
+    el.append(b.frame, poise, pipRow);
+    el.style.display = 'none';
+    ebarLayer.appendChild(el);
     pool.push({
-      el: wrap,
+      el,
       fill: b.fill,
       chip: b.chip,
       poise,
       poiseFill,
-      pips: pipEls,
+      pips,
       id: null,
-      kind: null,
-      chipValue: 1,
-      chipHold: 0,
-      lastHp01: 1,
+      chip01: { value: 1, hold: 0, last: 1 },
       shownKey: '',
     });
   }
@@ -119,90 +148,85 @@ export function createCombatHud(container: HTMLElement): CombatHud {
 
   const bannerEl = document.createElement('div');
   bannerEl.className = 'xm-banner';
+  const bannerText = document.createElement('span');
+  bannerText.className = 'xm-banner-text xm-title';
+  bannerEl.appendChild(bannerText);
   root.appendChild(bannerEl);
   let bannerLeft = 0;
   const toastEl = document.createElement('div');
-  toastEl.className = 'xm-toast';
+  toastEl.className = 'xm-toast xm-panel';
   root.appendChild(toastEl);
   let toastLeft = 0;
 
-  const chipStep = (value: number, hp01: number, hold: number, dt: number) => {
-    if (hp01 >= value) return { value: hp01, hold: 0 };
-    if (hold > 0) return { value, hold: hold - dt };
-    return { value: Math.max(hp01, value - CHIP_RATE * dt), hold: 0 };
+  const updatePlayer = (dt: number, player: PlayerBarInfo | undefined) => {
+    if (!player || !(player.maxHp > 0)) return;
+    const hp01 = clamp01(player.hp / player.maxHp);
+    stepChip(playerChip, hp01, dt);
+    const energy01 = player.energy01 === undefined ? undefined : clamp01(player.energy01);
+    const key = `${hp01.toFixed(3)}|${playerChip.value.toFixed(3)}|${energy01?.toFixed(3)}`;
+    if (key === playerKey) return;
+    playerKey = key;
+    playerBar.fill.style.transform = scaleX(hp01);
+    playerBar.chip.style.transform = scaleX(playerChip.value);
+    nums.textContent = `${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`;
+    panel.classList.toggle('is-low', hp01 < LOW_HP);
+    energy.style.display = energy01 === undefined ? 'none' : '';
+    if (energy01 !== undefined) {
+      energyFill.style.strokeDasharray = `${(energy01 * 100).toFixed(2)} 100`;
+      energy.classList.toggle('is-full', energy01 >= 1);
+    }
+  };
+
+  const claim = (e: EnemyBarInfo): EnemyBar | undefined => {
+    const existing = byId.get(e.id);
+    if (existing) return existing;
+    const b = pool.find((p) => p.id === null);
+    if (!b) return undefined;
+    b.id = e.id;
+    b.chip01 = { value: 1, hold: 0, last: 1 };
+    b.shownKey = '';
+    b.el.className = `xm-ebar xm-ebar-${e.kind}`;
+    b.el.style.display = '';
+    byId.set(e.id, b);
+    return b;
+  };
+
+  const updateEnemies = (dt: number, enemies: readonly EnemyBarInfo[]) => {
+    const seen = new Set<EntityId>();
+    for (const e of enemies) {
+      const hasPoise = e.poise !== undefined && e.maxPoise !== undefined && e.maxPoise > 0;
+      const poise01 = hasPoise ? clamp01(e.poise! / e.maxPoise!) : 1;
+      const engaged = e.hp < e.maxHp || e.marks > 0 || poise01 < 1;
+      if (!engaged || e.sx === undefined || e.sy === undefined) continue;
+      const b = claim(e);
+      if (!b) continue;
+      seen.add(e.id);
+      const hp01 = e.maxHp > 0 ? clamp01(e.hp / e.maxHp) : 0;
+      stepChip(b.chip01, hp01, dt);
+      b.el.style.transform = `translate3d(${e.sx.toFixed(1)}px, ${e.sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const key = `${hp01.toFixed(3)}|${b.chip01.value.toFixed(3)}|${poise01.toFixed(3)}|${e.marks}|${e.dying}`;
+      if (key === b.shownKey) continue;
+      b.shownKey = key;
+      b.fill.style.transform = scaleX(hp01);
+      b.chip.style.transform = scaleX(b.chip01.value);
+      b.poise.style.display = hasPoise ? '' : 'none';
+      b.poiseFill.style.transform = scaleX(poise01);
+      b.poise.classList.toggle('is-broken', hasPoise && poise01 === 0);
+      b.pips.forEach((p, i) => p.classList.toggle('is-lit', i < e.marks));
+      b.el.classList.toggle('is-dying', e.dying);
+    }
+    for (const [id, b] of byId) {
+      if (seen.has(id)) continue;
+      b.id = null;
+      b.el.style.display = 'none';
+      byId.delete(id);
+    }
   };
 
   return {
     update: (dt, player, enemies) => {
-      if (player && player.maxHp > 0) {
-        const hp01 = Math.max(0, Math.min(1, player.hp / player.maxHp));
-        if (hp01 < playerLast - 1e-6) playerChipHold = CHIP_HOLD;
-        playerLast = hp01;
-        const c = chipStep(playerChip, hp01, playerChipHold, dt);
-        playerChip = c.value;
-        playerChipHold = c.hold;
-        const key = `${hp01.toFixed(3)}|${playerChip.toFixed(3)}`;
-        if (key !== playerKey) {
-          pbar.fill.style.transform = `scaleX(${hp01.toFixed(4)})`;
-          pbar.chip.style.transform = `scaleX(${playerChip.toFixed(4)})`;
-          nums.textContent = `${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`;
-          panel.classList.toggle('is-low', hp01 < 0.3);
-          playerKey = key;
-        }
-      }
-
-      const seen = new Set<EntityId>();
-      for (const e of enemies) {
-        const damaged =
-          e.hp < e.maxHp ||
-          e.marks > 0 ||
-          (e.poise !== undefined && e.maxPoise !== undefined && e.poise < e.maxPoise);
-        if (!damaged || e.sx === undefined || e.sy === undefined) continue;
-        let b = byId.get(e.id);
-        if (!b) {
-          b = pool.find((p) => p.id === null);
-          if (!b) continue;
-          b.id = e.id;
-          b.kind = e.kind;
-          b.chipValue = 1;
-          b.chipHold = 0;
-          b.lastHp01 = 1;
-          b.shownKey = '';
-          b.el.className = `xm-ebar xm-ebar-${e.kind}`;
-          b.el.style.display = '';
-          byId.set(e.id, b);
-        }
-        seen.add(e.id);
-        const hp01 = e.maxHp > 0 ? Math.max(0, Math.min(1, e.hp / e.maxHp)) : 0;
-        if (hp01 < b.lastHp01 - 1e-6) b.chipHold = CHIP_HOLD;
-        b.lastHp01 = hp01;
-        const c = chipStep(b.chipValue, hp01, b.chipHold, dt);
-        b.chipValue = c.value;
-        b.chipHold = c.hold;
-        b.el.style.transform = `translate3d(${e.sx.toFixed(1)}px, ${e.sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-        const hasPoise = e.poise !== undefined && e.maxPoise !== undefined && e.maxPoise > 0;
-        const poise01 = hasPoise ? Math.max(0, Math.min(1, e.poise! / e.maxPoise!)) : 0;
-        const key = `${hp01.toFixed(3)}|${b.chipValue.toFixed(3)}|${poise01.toFixed(3)}|${e.marks}|${e.dying}`;
-        if (key !== b.shownKey) {
-          b.fill.style.transform = `scaleX(${hp01.toFixed(4)})`;
-          b.chip.style.transform = `scaleX(${b.chipValue.toFixed(4)})`;
-          if (b.poise) {
-            b.poise.style.display = hasPoise ? '' : 'none';
-            b.poiseFill.style.transform = `scaleX(${poise01.toFixed(4)})`;
-            b.poise.classList.toggle('is-broken', hasPoise && poise01 === 0);
-          }
-          b.pips.forEach((p, i) => p.classList.toggle('is-lit', i < e.marks));
-          b.el.classList.toggle('is-dying', e.dying);
-          b.shownKey = key;
-        }
-      }
-      for (const [id, b] of byId) {
-        if (seen.has(id)) continue;
-        b.id = null;
-        b.el.style.display = 'none';
-        byId.delete(id);
-      }
-
+      updatePlayer(dt, player);
+      updateEnemies(dt, enemies);
       if (bannerLeft > 0) {
         bannerLeft -= dt;
         if (bannerLeft <= 0) bannerEl.classList.remove('is-visible');
@@ -212,10 +236,9 @@ export function createCombatHud(container: HTMLElement): CombatHud {
         if (toastLeft <= 0) toastEl.classList.remove('is-visible');
       }
     },
-    banner: (text, seconds = 2, tone = 'ink') => {
-      bannerEl.textContent = text;
-      bannerEl.classList.toggle('is-seal', tone === 'seal');
-      bannerEl.classList.remove('is-visible');
+    banner: (text, seconds = 2, tone = 'wave') => {
+      bannerText.textContent = text;
+      bannerEl.className = `xm-banner is-${tone}`;
       void bannerEl.offsetWidth;
       bannerEl.classList.add('is-visible');
       bannerLeft = seconds;

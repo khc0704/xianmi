@@ -27,9 +27,11 @@ export function combatTexts(
             ? 'hurt'
             : e.crit
               ? 'crit'
-              : e.weight === 'heavy' || e.weight === 'burst'
-                ? 'heavy'
-                : 'normal';
+              : e.element === 'thunder'
+                ? 'thunder'
+                : e.weight === 'heavy' || e.weight === 'burst'
+                  ? 'heavy'
+                  : 'normal';
         out.push({ target: e.target, x: e.x, z: e.z, style, text: damageText(e.damage) });
         break;
       }

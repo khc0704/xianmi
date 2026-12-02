@@ -77,7 +77,8 @@ const api: AudioLabApi = {
   },
   async renderAmbience(seconds, seed = 1) {
     const ac = offline(seconds);
-    const amb = createAmbience(ac, createMixer(ac), 0, mulberry32(seed));
+    const mixer = createMixer(ac);
+    const amb = createAmbience(ac, { dry: mixer.ambience, wet: mixer.wet }, 0, mulberry32(seed));
     amb.scheduleUntil(seconds);
     return ac.startRendering();
   },

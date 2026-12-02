@@ -1,0 +1,83 @@
+:root {
+  --xm-panel: rgba(9, 38, 44, 0.74);
+  --xm-panel-top: rgba(18, 64, 70, 0.78);
+  --xm-panel-deep: rgba(5, 22, 27, 0.86);
+  --xm-ink-glass: rgba(10, 16, 20, 0.62);
+
+  --xm-gold: #e9c46a;
+  --xm-gold-hi: #fff0b8;
+  --xm-gold-lo: #9c7428;
+  --xm-jade: #5fd0a8;
+  --xm-jade-lo: #23826a;
+
+  --xm-text: #f7f2e4;
+  --xm-text-dim: rgba(247, 242, 228, 0.72);
+  --xm-outline: rgba(6, 10, 16, 0.92);
+
+  --xm-hp-hi: #ff7461;
+  --xm-hp: #d8291f;
+  --xm-hp-lo: #6e0d0a;
+  --xm-hp-chip: #ffe3a3;
+
+  --xm-thunder: #7f9bff;
+  --xm-thunder-core: #eef2ff;
+  --xm-crit: #ffd27a;
+  --xm-hurt: #ff3b2f;
+  --xm-wind: #9fe6c8;
+
+  --xm-font-title:
+    'Xingkai TC', 'STXingkai', 'Xingkai SC', 'HanziPen TC', 'Kaiti TC', 'BiauKai', 'STKaiti',
+    'KaiTi', 'DFKai-SB', 'Noto Serif TC', serif;
+  --xm-font-ui:
+    'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', 'Heiti TC', system-ui, sans-serif;
+  --xm-font-num: 'Trebuchet MS', 'Avenir Next', 'Segoe UI', 'Inter', system-ui, sans-serif;
+
+  --xm-filigree:
+    inset 0 0 0 1px rgba(233, 196, 106, 0.9), inset 0 0 0 3px rgba(5, 22, 27, 0.9),
+    inset 0 0 0 4px rgba(95, 208, 168, 0.5);
+  --xm-lift: 0 4px 16px rgba(4, 14, 20, 0.35);
+  --xm-cloud: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 20'><g fill='none' stroke='%23e9c46a' stroke-width='1.6' stroke-linecap='round'><path d='M3 16c-1-5 4-8 8-5 0-5 6-8 10-5 2-4 9-4 10 1 4-1 7 3 5 7'/><path d='M11 11c2 2 1 4-1 4M21 6c3 1 3 5 0 6M31 7c2 1 2 4 0 5'/></g></svg>");
+  --xm-cap: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 32'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23fff0b8'/><stop offset='.5' stop-color='%23e9c46a'/><stop offset='1' stop-color='%239c7428'/></linearGradient></defs><path d='M23 2 9 2C4 2 1 6 1 10c0 3 2 5 4 6-2 1-4 3-4 6 0 4 3 8 8 8h14z' fill='url(%23g)'/><path d='M23 7 11 7c-3 0-5 2-5 4s2 4 4 5c-2 1-4 3-4 5s2 4 5 4h12z' fill='%2305161b'/><circle cx='9' cy='16' r='2.6' fill='%235fd0a8'/></svg>");
+}
+
+.xm-panel {
+  position: relative;
+  color: var(--xm-text);
+  background: linear-gradient(
+    180deg,
+    var(--xm-panel-top),
+    var(--xm-panel) 55%,
+    var(--xm-panel-deep)
+  );
+  border-radius: 7px;
+  box-shadow: var(--xm-filigree), var(--xm-lift);
+}
+.xm-panel.has-clouds::before,
+.xm-panel.has-clouds::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  width: 30px;
+  height: 15px;
+  background: var(--xm-cloud) center / contain no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(5, 22, 27, 0.8));
+  pointer-events: none;
+}
+.xm-panel.has-clouds::before {
+  left: 8px;
+}
+.xm-panel.has-clouds::after {
+  right: 8px;
+  transform: scaleX(-1);
+}
+
+.xm-title {
+  font-family: var(--xm-font-title);
+  font-weight: 700;
+  color: var(--xm-gold);
+  background: linear-gradient(180deg, var(--xm-gold-hi), var(--xm-gold) 55%, var(--xm-gold-lo));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 0 var(--xm-outline)) drop-shadow(0 0 3px rgba(5, 22, 27, 0.9));
+}

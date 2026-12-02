@@ -1,3 +1,4 @@
+import './theme.css';
 import './hud.css';
 import type { QualitySettings } from '../platform/quality';
 import { STRINGS } from './strings';
@@ -53,7 +54,7 @@ export function createHud(container: HTMLElement, info: HudInfo): Hud {
   window.addEventListener('keydown', onKey);
 
   const hint = document.createElement('div');
-  hint.className = 'xm-hud-rotate';
+  hint.className = 'xm-hud-rotate xm-panel';
   hint.setAttribute('role', 'status');
   hint.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/>' +

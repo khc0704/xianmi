@@ -5,23 +5,88 @@
 
 ## 1. 檔案
 
-| 檔案                           | 內容                                                                                                                                                                                   |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `types.ts`                     | 公開合約（總監擁有）                                                                                                                                                                   |
-| `world.ts`                     | 公開 API：`createCombatWorld`、`spawnPlayer`、`spawnEnemy`、`removeEntity`、`getEntity`、`getEntities`、`stepCombat`；另有 `sanitizeCombatInput`、`getActiveHitShapes`（除錯畫判定區） |
-| `actor.ts`                     | 內部實體紀錄 `Actor`、`Intent`、`TickContext`                                                                                                                                          |
-| `input.ts`                     | 輸入清洗                                                                                                                                                                               |
-| `actions.ts`                   | 計時器、輸入緩衝、取消、技能開始、方向/自動瞄準、技能位移、擊退、自由移動、可走範圍                                                                                                    |
-| `hits.ts`                      | 命中判定、傷害、雷印/雷爆、破防、硬直/麻痺/倒地、死亡                                                                                                                                  |
-| `ai.ts`                        | 怪物 AI                                                                                                                                                                                |
-| `walkable.ts`                  | 把地面實體保持在可走範圍內                                                                                                                                                             |
-| `geometry.ts`                  | 扇形 / 圓 / 矩形對碰撞圓；`GroundShape` 互轉                                                                                                                                           |
-| `skills.ts`                    | 技能資料 `SKILLS`                                                                                                                                                                      |
-| `stats.ts`                     | 常數 `COMBAT`、各種族數值 `ENTITY_STATS`                                                                                                                                               |
-| `rng.ts`                       | mulberry32 種子化 RNG                                                                                                                                                                  |
-| `*.test.ts`、`test-helpers.ts` | 測試                                                                                                                                                                                   |
+| 檔案                           | 內容                                                                                                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types.ts`                     | 公開合約（總監擁有），語意見 §2                                                                                                                                                                      |
+| `world.ts`                     | 公開 API：`createCombatWorld`、`spawnPlayer`、`spawnEnemy`、`removeEntity`、`getEntity`、`getEntities`、`stepCombat`；另有 `sanitizeCombatInput`、`getActiveHitShapes`（除錯畫判定區）、`areHostile` |
+| `actor.ts`                     | 內部實體紀錄 `Actor`、`Intent`、`TickContext`                                                                                                                                                        |
+| `input.ts`                     | 輸入清洗                                                                                                                                                                                             |
+| `actions.ts`                   | 計時器、輸入緩衝、取消、技能開始、方向/自動瞄準、技能位移、擊退、自由移動、可走範圍                                                                                                                  |
+| `hits.ts`                      | 命中判定（含延遲補償回溯）、傷害、PvP 倍率、雷印/雷爆、破防、硬直/麻痺/倒地、麻痺遞減、死亡                                                                                                          |
+| `history.ts`                   | 每個實體的狀態環狀歷史（延遲補償用）                                                                                                                                                                 |
+| `hostility.ts`                 | 敵我判定 `isHostile`、`PvpMode`                                                                                                                                                                      |
+| `ai.ts`                        | 怪物 AI                                                                                                                                                                                              |
+| `walkable.ts`                  | 把地面實體保持在可走範圍內                                                                                                                                                                           |
+| `geometry.ts`                  | 扇形 / 圓 / 矩形對碰撞圓；`GroundShape` 互轉                                                                                                                                                         |
+| `skills.ts`                    | 技能資料 `SKILLS`                                                                                                                                                                                    |
+| `stats.ts`                     | 常數 `COMBAT`、各種族數值 `ENTITY_STATS`                                                                                                                                                             |
+| `rng.ts`                       | mulberry32 種子化 RNG                                                                                                                                                                                |
+| `*.test.ts`、`test-helpers.ts` | 測試                                                                                                                                                                                                 |
 
-## 2. Tick 流程（`stepCombat`，30 Hz）
+## 2. 介面合約（`types.ts`）
+
+`types.ts` 是總監擁有的公開合約，客戶端表現層、伺服器與測試都依賴它：新增 optional 欄位 / union
+成員可以，改動既有欄位要總監決定。模擬只**產出事件**；卡肉、震屏、特效、音效、傷害數字只消費事件
+（`docs/combat.md`、D-013、D-015）。以下是型別名稱帶不出來的語意；程式碼裡只留一行提示。
+
+**識別與種類**
+
+- `EntityId`：全域唯一（D-006）。模擬產生的 id 以 `CombatWorldOptions.idPrefix` 開頭。
+- `Team`：`'player' | 'enemy'`。PvP 分邊用 `faction`，不擴充 `Team`（§12）。
+- `EnemyKind`：`inkling` 小墨妖（雜兵）、`stoneGolem` 石魈（有破防值的精英）；`EntityKind` 另含玩家
+  `cultivator`。
+- `SkillId`：技能資料的 key，例如 `'sword.basic1'`、`'thunder.dashSlash'`、`'thunder.heavenCall'`（§7）。
+- `HitWeight`：命中的表現份量，客戶端據此決定卡肉/震屏（`docs/combat.md` §5）；`'burst'` = 這一擊引發雷爆。
+- `CombatButton`：玩家技能槽；桌面與手機映射到同一組槽位。
+
+**`CombatInput`**
+
+- `move`：同 `MovementInput`（`packages/shared/src/movement`）。
+- `aimX` / `aimZ`：世界 XZ 平面上的瞄準方向，長度不拘；`(0, 0)` = 沒有明確瞄準，模擬改用自動鎖定
+  （前方錐形內最近的敵對實體），沒有目標就用面向（§5）。
+- `pressed`：自上一 tick 以來**按下**的按鍵（邊緣觸發，不是按住）；模擬緩衝 5 tick（約 167 ms）。
+- `viewTick?`：送出這筆輸入時，攻擊者客戶端畫面上**其他實體**所在的 tick；延遲補償用（§11）。
+  不給 = 不回溯。
+
+**`GroundShape`**（預警與除錯用的判定區）
+
+- `x` / `z`：圓 = 圓心；扇形 = 頂點；矩形 = 中心。
+- `facing`：與 `MovementState.facing` 相同（0 = +Z）。矩形 `length` 沿 facing、`width` 垂直 facing。
+- 扇形 `angle` 是**整個**張角（弧度），不是半角。
+
+**`CombatEntityView`**（表現層與之後的網路看到的唯讀實體）
+
+- `faction?`：PvP 陣營；只有 spawn 時給了字串才存在（§12）。
+- `skillId` / `skillPhase`：只在 `action` 為 `'cast'` 或 `'dodge'` 時有值。
+- `actionTime`：目前動作開始後的秒數（§6）。
+- `thunderMarks`：雷印層數，0..3。
+- `poise` / `maxPoise`：精英的破防值；沒有破防值的實體不帶這兩欄。
+- `invulnerable`：本 tick 是否在無敵幀。
+- `cooldowns`：各槽位離可用還有幾秒；只有玩家有（§6）。
+- `telegraph`：敵人攻擊的地面預警；`remaining` / `total` 為秒（§6）。
+
+**`CombatEvent`**
+
+- `tick` 的定義見 §3，同 tick 內的順序見 §4。
+- `hit.x` / `hit.z`：地面上的命中點。`dirX` / `dirZ`：擊退方向（單位向量）；`knockback`：實際擊退距離
+  （m，霸體時為 0）。
+- `stun.duration`、`telegraph.duration`：秒。
+- `spawn`、`thunderBurst`、`death` 的 `x` / `z`：該實體當下的位置。
+
+**`CombatWorldOptions`**
+
+- `seed`：模擬內部 RNG（暴擊、AI 變化）的種子；相同種子 + 相同輸入 = 相同結果。
+- `idPrefix`：產生 id 的前綴（例如 zone / room id），讓 id 全域唯一。
+- `walkable?`：可走地面；`distanceToEdge` 是有號距離，正值 = 在範圍內。不給 = 無邊界平面（§10）。
+- `pvp?`：開啟 PvP 規則，`mode` 為 `'duel'` 或 `'teams'`（§12）。不給 = PvE。
+
+**`world.ts` 的合約補充**（只有新增）
+
+- `spawnPlayer(world, { id?, x, z, faction? })`：`faction` 不是字串時忽略。
+- `areHostile(world, a, b)`：兩個 view 在這個 world 的規則下是否敵對（客戶端選目標、名牌顏色用）。
+- `index.ts` 另匯出 `PvpMode` 型別。
+
+## 3. Tick 流程（`stepCombat`，30 Hz）
 
 所有迭代都依生成順序（Map 插入順序）。
 
@@ -30,13 +95,15 @@
 2. **動作與位移**（每個實體）：控制效果到期 → 雷印消退 → 破防值回復 → 技能自然結束 → 輸入緩衝
    （開始 / 取消）→ 移動取消 → 位移（施放/閃避用技能位移；受控/死亡用擊退滑行 + `stepMovement`
    處理高度；自由狀態用 `stepMovement`）→ 可走範圍修正 → 判定 idle / move。
-3. **命中**：每個施放者每個生效中的判定區，對所有敵對實體（用位移後的位置）。
-4. **清理**：到時間的屍體移除；同步所有 view。`world.tick++`。
+3. **命中**：每個施放者每個生效中的判定區，對所有敵對實體（§12）。施放者用位移後的位置；目標用位移後
+   的位置，或依施放者這 tick 的 `viewTick` 回溯到的歷史狀態（§11）。
+4. **清理**：到時間的屍體移除；同步所有 view；把每個實體本 tick 的狀態寫進歷史。`world.tick++`。
 
 `tick` 欄位：某次 `stepCombat` 產生的事件都帶該次開始時的 `world.tick`；兩次 step 之間的 spawn 事件
-帶下一次 step 的 tick，並排在該次事件陣列最前面。
+帶下一次 step 的 tick，並排在該次事件陣列最前面。step 結束後的 view 就是「tick T 的狀態」，T = 該次
+step 事件上的 `tick`。
 
-## 3. 事件順序（同一 tick 內）
+## 4. 事件順序（同一 tick 內）
 
 ```
 spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
@@ -54,7 +121,7 @@ spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
 - `evade`：命中區碰到無敵幀中的目標，每個判定實例對每個目標最多一次（之後無敵幀結束也不會再打中）。
 - `stun` 只在麻痺真的生效或延長時發（例如倒地中不會被麻痺覆蓋）。
 
-## 4. 輸入
+## 5. 輸入
 
 - **清洗**：非有限數值 → 0；移動向量走 `sanitizeMovementInput`；瞄準向量正規化為單位向量（長度
   < 1e-6 視為「沒有瞄準」）；`pressed` 只認已知按鍵且值為字面 `true`。
@@ -70,7 +137,7 @@ spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
 - **連招**：攻擊鍵在 `comboNext` 有值且未超過 `comboExpireTick`（= 開始 + 時長 + `comboWindowTicks`）
   時接下一段；第三段沒有 `comboNext`，之後重新從第一段開始。用技能、閃避或受控會重置連招。
 
-## 5. 動作狀態與 view
+## 6. 動作狀態與 view
 
 | `action`                      | 何時                                       | `skillId` / `skillPhase` |
 | ----------------------------- | ------------------------------------------ | ------------------------ |
@@ -91,7 +158,7 @@ spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
 - `movement.vx/vz`：施放/閃避/擊退時是實際位移速度，可能超過 6 m/s（驚雷步 30 m/s）。
 - view 物件是**同一個物件就地更新**；`movement` 每 tick 是新物件。要保留上一 tick 的數值請自行複製。
 
-## 6. 技能表（tick @ 30 Hz）
+## 7. 技能表（tick @ 30 Hz）
 
 | 技能                        | 時長 | 前搖           | 判定 tick | 收招起 | 可取消 | 移動取消 | 冷卻        | 位移                       | 無敵 |
 | --------------------------- | ---- | -------------- | --------- | ------ | ------ | -------- | ----------- | -------------------------- | ---- |
@@ -121,7 +188,7 @@ spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
 - 擊退方向：放射 = 從判定區中心/頂點指向目標；向前 = 技能方向；側向 = 垂直技能方向、往目標所在側。
 - 石魈攻擊沒有位移且方向鎖定，所以預警形狀就是實際判定區。小墨妖的預警是整段撲咬掃過的範圍。
 
-## 7. 戰鬥規則與數值
+## 8. 戰鬥規則與數值
 
 | 種族               | HP   | 攻擊 | 暴擊 | 半徑 | 破防值 | 受擊門檻 | 擊退倍率 | AI 移動         |
 | ------------------ | ---- | ---- | ---- | ---- | ------ | -------- | -------- | --------------- |
@@ -145,7 +212,7 @@ spawn（自上次 step 以來的 spawn 呼叫，依呼叫順序）
   `spawnPlayer` 帶同一個 id（取代舊實體，發新的 `spawn`）。
 - **飛行**：高度 > 1 m 的實體不會被打中；AI 仍會追其地面投影。
 
-## 8. 怪物 AI（`ai.ts`）
+## 9. 怪物 AI（`ai.ts`）
 
 AI 產生與玩家相同的 `Intent`，走同一套緩衝/冷卻/技能資料，所以不可能超出資料允許的行為。
 
@@ -157,7 +224,7 @@ AI 產生與玩家相同的 `Intent`，走同一套緩衝/冷卻/技能資料，
   （小墨妖 12–36、石魈 15–40）。等待時以極小輸入轉向目標（仍顯示 idle）。
 - 生成時第一次攻擊隨機延遲 0–20 tick，避免整群同步撲咬。
 
-## 9. 可走範圍（`CombatWorldOptions.walkable`）
+## 10. 可走範圍（`CombatWorldOptions.walkable`）
 
 - 呼叫端傳入 `distanceToEdge(x, z)`（有號距離，正值 = 在範圍內）。戰鬥模擬**不** import 地形；高原
   邊緣函式在 `packages/shared/src/zones/plateau.ts`，由客戶端 / 伺服器傳入。
@@ -169,15 +236,91 @@ AI 產生與玩家相同的 `Intent`，走同一套緩衝/冷卻/技能資料，
 - 沒給此選項時行為完全不變（有測試：永遠在深處的 walkable 與沒有 walkable 的結果逐位元相同）。
 - 可重現性取決於呼叫端函式本身是否確定性。
 
-## 10. 可重現性
+## 11. 延遲補償（`CombatInput.viewTick`）
+
+攻擊者看到的其他實體是過去的狀態（網路延遲 + 內插延遲）。玩家照自己的畫面瞄準，伺服器若用當下位置
+判定，目標已經移開就會揮空。所以判定時把**目標**回溯到攻擊者畫面上的那個 tick。
+
+- **歷史**（`history.ts`）：每個實體一個環狀緩衝，以 typed array 存 `tick`、`x`、`z`、`altitude`、
+  `invulnerable`，容量 `COMBAT.maxRewindTicks` = 12（400 ms），slot = `tick % 12`。只在 spawn 時配置
+  一次（每個實體約 0.4 KB），之後每 tick 在清理階段覆寫一格，不產生垃圾。碰撞半徑每個種族固定，不記錄。
+- **`viewTick` 的定義**：攻擊者客戶端畫面上「其他實體」所呈現的那次 step 的 tick，也就是該次 step
+  事件上的 `tick`（§3）。伺服器的快照 tick 必須對應到這個戰鬥 tick。內插在兩個快照之間時傳較舊的那個
+  （傳小數會被向下取整）；非有限值忽略，等同沒給。
+- **回溯 tick** = `min(now, max(now − 12, viewTick))`，`now` = 本次 step 的 tick（`rewindTickFor`）。
+  太舊的值夾到 `now − 12`；`viewTick ≥ now` 等於不回溯。
+- **用回溯狀態判定**：目標的位置、高度（> 1 m 打不到）、是否在無敵幀。施放者的判定區永遠用施放者
+  **當下**的位置與技能方向。
+- **用當下狀態**：目標是否活著、是否已被這個判定實例打過、敵我、倒地加傷、霸體、擊退方向、命中點
+  （`hit.x/z`）。擊退從目標當下的位置開始。也就是「判定用過去，結果套在現在」。
+- 目標在回溯 tick 還不存在（之後才 spawn）→ 用它最早有紀錄的 tick；本 tick 才 spawn、還沒有任何紀錄
+  → 用當下狀態。
+- **無敵幀**：攻擊者畫面上目標還沒閃 → 打中（即使目標此刻已在無敵幀）；畫面上已在無敵幀 → `evade`
+  （即使此刻已經結束）。被打的一方會覺得「明明閃掉了」，這是延遲補償的標準取捨，由上限 400 ms 控制。
+- **每 tick 獨立**：只有這個 tick 的輸入帶了 `viewTick`，這個 tick 的判定區才回溯。判定區通常在按鍵
+  後幾 tick 才生效，所以客戶端每個輸入都要帶 `viewTick`；伺服器在某 tick 沒收到輸入、沿用上一筆時，
+  要連同 `viewTick` 一起沿用，否則該 tick 不回溯。
+- 目標可以是玩家也可以是怪物（玩家打怪同樣回溯）。怪物 AI 不帶 `viewTick`，永遠用當下狀態。
+- **作弊面**：客戶端可以在 400 ms 內謊報 `viewTick`。上限之外沒有效果；伺服器可以再依該連線量到的 RTT
+  先把 `viewTick` 收緊後再傳入模擬（模擬只負責上限）。
+- 回溯不抽 RNG。不給 `viewTick` 時結果與加入延遲補償前逐位元相同（§13 golden test）。
+
+## 12. PvP（`CombatWorldOptions.pvp`）
+
+**敵我**（`isHostile`，`hostility.ts`；公開版本是 `world.ts` 的 `areHostile`），依序判斷：
+
+1. 同一個實體 → 否。
+2. `team` 不同 → 是。怪物對所有玩家永遠敵對，PvE / PvP 都一樣。
+3. 兩個都是怪物，或沒開 PvP → 否（即原本的 PvE 規則）。
+4. `mode: 'duel'` → 所有玩家互相敵對，忽略 `faction`。
+5. `mode: 'teams'` → `faction` 不同就敵對；沒有 `faction` 的玩家自成一隊，對所有玩家敵對。
+
+`teams` 範例（紅1、紅2 = `'red'`，藍 = `'blue'`，散人 = 無 faction）：
+
+|      | 紅1 | 紅2 | 藍  | 散人 | 怪物 |
+| ---- | --- | --- | --- | ---- | ---- |
+| 紅1  | –   | 否  | 是  | 是   | 是   |
+| 散人 | 是  | 是  | 是  | –    | 是   |
+| 怪物 | 是  | 是  | 是  | 是   | 否   |
+
+- 用到敵我的地方：命中判定、自動鎖定。怪物 AI 不變（追最近的活著的玩家；怪物之間只做分離）。
+- `faction`：`spawnPlayer` 的選項（不是字串就忽略），寫在 view 上。同 id 重生要再傳一次。怪物沒有
+  `faction`。`Team` union 不變。
+- **傷害倍率**：攻擊者與目標**都是玩家**時，命中傷害與雷爆傷害在四捨五入前 × `COMBAT.pvpDamageScale`
+  （0.5）。破防、擊退、雷印、麻痺不受影響；玩家打怪、怪打玩家不變。玩家攻擊 100、HP 1000，所以 PvP
+  中斬 ≈ 50 / 55、突刺 90、驚雷步 110、天雷引 150、三層雷爆 120（未計 ±5% 與暴擊）。
+- **麻痺遞減**（只在開 PvP 且目標是玩家時）：
+  - 上一次**生效**的麻痺後 300 tick（`pvpStunDiminishWindowTicks`，10 s）內再被麻痺算重複；每次生效都
+    從那一刻重新起算 10 s。
+  - 時長：第 1 次全額，第 2 次 ½，第 3 次 ¼（四捨五入到 tick），之後免疫直到視窗過期
+    （`pvpStunImmuneAfterRepeats` = 3）。三層雷爆 30 → 15 → 8 tick → 免疫；一層 18 → 9 → 5。
+  - 免疫時：不發 `stun`、不計次、不延長視窗；那一擊改成一般受擊硬直（目標沒有霸體時）。
+  - 沒有生效也沒有延長的麻痺（目標倒地中，或已在更長的麻痺中）不計次；只延長既有麻痺的算一次。
+  - 怪物（精英仍是 × 0.6）和 PvE 中的玩家不遞減。
+- 受擊門檻沿用：玩家的門檻是 medium，所以 PvP 中被斬（light）只扣血、不硬直、不被擊退。
+- 沒給 `pvp` 時結果與加入 PvP 前逐位元相同（§13 golden test）。
+
+## 13. 可重現性
 
 - 所有亂數走 `world.rng`（mulberry32，32 位元整數運算）；消耗順序由生成順序決定。
 - 位置運算只用 + − × ÷ √ 與比較；`Math.atan2 / sin / cos` 只用在面向、扇形半角、自動鎖定的面向
   向量。同一 JS 引擎（客戶端重播、伺服器）逐位元相同；不同引擎間可能差最後一位，屬預期（伺服器權威）。
-- 測試：兩個 world、相同種子與 600 tick 腳本輸入 → 每 tick 的事件與 view、最終內部狀態完全相同。
+- 測試：兩個 world、相同種子與 600 tick 腳本輸入 → 每 tick 的事件與 view、最終內部狀態完全相同
+  （`determinism.test.ts`；PvP + 隨機 `viewTick` 版在 `pvp.test.ts`）。
+- **Golden test**（`golden.test.ts`）：600 tick 的 PvE 場景（可走範圍、玩家 + 15 小墨妖 + 石魈、種子化
+  腳本輸入），把每 tick 的事件與 view 做 FNV-1a 雜湊，跟加入延遲補償與 PvP **之前**錄下的值比對
+  （長度 1094183、雜湊 748695857）。刻意改變 PvE 行為（調數值、改 RNG 順序）時要重錄，並在交接與
+  決策紀錄寫明原因；非刻意的不同就是回歸。
 
-## 11. 效能
+## 14. 效能
 
-1 玩家 + 150 怪物（140 小墨妖 + 10 石魈）、300 tick（`perf.test.ts`，本機）：平均約 0.3 ms/tick，
-穩定狀態約 0.2 ms/tick，最差（冷 JIT）約 5 ms。主要成本是 AI 的 O(n²) 分離；之後若單一房間怪物數
-上千再加空間格網。
+`perf.test.ts`，本機，各案例分開執行（每次都是冷 JIT），300 tick，三次執行的範圍：
+
+| 場景                                              | 平均 ms/tick | 穩定狀態 ms/tick | 最差（冷 JIT） |
+| ------------------------------------------------- | ------------ | ---------------- | -------------- |
+| 1 玩家 + 150 怪物（PvE）                          | 0.32–0.50    | 0.23–0.34        | 7–9 ms         |
+| 同上，玩家每 tick 回溯 10 tick                    | 0.32–0.48    | 0.21–0.34        | 6–10 ms        |
+| PvP teams：20 玩家（兩陣營，回溯 4–12）+ 100 怪物 | 0.27–0.30    | 0.17–0.18        | 5–6 ms         |
+
+延遲補償的成本在量測雜訊內（每次命中測試多一次最多 12 格的掃描，通常第一格就中）。主要成本仍是 AI
+的 O(n²) 分離；之後若單一房間怪物數上千再加空間格網。

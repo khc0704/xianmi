@@ -1,7 +1,8 @@
+import './theme.css';
 import './damage-numbers.css';
 
 export type FloatStyle =
-  'normal' | 'heavy' | 'crit' | 'burst' | 'hurt' | 'break' | 'evade' | 'stun';
+  'normal' | 'heavy' | 'crit' | 'thunder' | 'burst' | 'hurt' | 'break' | 'evade' | 'stun';
 
 export interface FloatSpawn {
   x: number;
@@ -26,6 +27,7 @@ const POP: Record<FloatStyle, number> = {
   normal: 0.5,
   heavy: 0.6,
   crit: 0.9,
+  thunder: 0.6,
   burst: 1.0,
   hurt: 0.45,
   break: 0.8,
@@ -36,6 +38,7 @@ const LIFE: Record<FloatStyle, number> = {
   normal: 0.8,
   heavy: 0.9,
   crit: 1.05,
+  thunder: 0.95,
   burst: 1.25,
   hurt: 0.95,
   break: 1.3,
@@ -120,7 +123,9 @@ export function createDamageNumbers(
       it.life = LIFE[s.style];
       it.pop = POP[s.style];
       it.born = serial++;
-      it.driftX = (Math.random() - 0.5) * (s.style === 'normal' || s.style === 'heavy' ? 34 : 14);
+      it.driftX =
+        (Math.random() - 0.5) *
+        (s.style === 'normal' || s.style === 'heavy' || s.style === 'thunder' ? 34 : 14);
       it.el.className = `xm-float xm-float-${s.style}`;
       it.text.textContent = s.text;
       it.caption.textContent = s.caption ?? '';

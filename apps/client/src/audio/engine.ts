@@ -46,10 +46,10 @@ const WEIGHT_PRIORITY: Readonly<Record<HitWeight, number>> = {
 };
 /** Nominal dry peak of an impact per weight, for the voice pool's loudness budget. */
 export const IMPACT_LEVEL: Readonly<Record<HitWeight, number>> = {
-  light: 0.5,
-  medium: 0.6,
-  heavy: 0.7,
-  burst: 0.8,
+  light: 0.6,
+  medium: 0.7,
+  heavy: 0.78,
+  burst: 0.9,
 };
 export const EVENT_OFFSET = { death: 0.07, stun: 0.04 } as const;
 const SELF_RADIUS = 0.25;
@@ -151,10 +151,16 @@ export function createSfxEngine(
               const heavy = e.skillId === 'sword.basic3';
               const delay = Math.max(0, lead - SWISH_PEAK[heavy ? 'heavy' : 'light']);
               const factor = e.skillId === 'sword.basic2' ? 1.08 : 1;
-              add('swish', `swish:${owner}`, p, pitched(factor, (s) => swish(s, { heavy })), {
-                owner,
-                delay,
-              });
+              add(
+                'swish',
+                `swish:${owner}`,
+                p,
+                pitched(factor, (s) => swish(s, { heavy })),
+                {
+                  owner,
+                  delay,
+                },
+              );
             }
             break;
           }
@@ -169,11 +175,17 @@ export function createSfxEngine(
               blade: isBlade(e.skillId),
               hurt,
             };
-            add(kind, hurt ? 'hurt' : `impact:${e.weight}`, at(e.x, e.z), (s) => impact(s, params), {
-              priority: RULES[kind].priority + WEIGHT_PRIORITY[e.weight],
-              level: IMPACT_LEVEL[e.weight],
-              gain: e.crit ? 1.15 : 1,
-            });
+            add(
+              kind,
+              hurt ? 'hurt' : `impact:${e.weight}`,
+              at(e.x, e.z),
+              (s) => impact(s, params),
+              {
+                priority: RULES[kind].priority + WEIGHT_PRIORITY[e.weight],
+                level: IMPACT_LEVEL[e.weight],
+                gain: e.crit ? 1.15 : 1,
+              },
+            );
             break;
           }
           case 'thunderBurst':
@@ -207,10 +219,17 @@ export function createSfxEngine(
           case 'death': {
             interrupt(e.target);
             const big = e.kind !== 'inkling';
-            add('death', big ? 'death:big' : 'death', at(e.x, e.z), (s) => purify(s, { big }), {
-              priority: RULES.death.priority + (big ? 3 : 0),
-              delay: EVENT_OFFSET.death,
-            });
+            const chime = e.kind !== 'cultivator';
+            add(
+              'death',
+              big ? 'death:big' : 'death',
+              at(e.x, e.z),
+              (s) => purify(s, { big, chime }),
+              {
+                priority: RULES.death.priority + (big ? 3 : 0),
+                delay: EVENT_OFFSET.death,
+              },
+            );
             break;
           }
           case 'thunderMark':

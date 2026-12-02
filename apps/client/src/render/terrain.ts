@@ -4,7 +4,7 @@ import {
   DataTexture,
   LinearFilter,
   Mesh,
-  MeshBasicNodeMaterial,
+  MeshStandardNodeMaterial,
   NoColorSpace,
   RGBAFormat,
   UnsignedByteType,
@@ -189,11 +189,10 @@ function buildGroundGeometry(): BufferGeometry {
   return g;
 }
 
-function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
-  const m = new MeshBasicNodeMaterial();
-  m.name = 'ink-ground';
+function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial();
+  m.name = 'ground';
   const p = positionWorld.xz;
-  const t = time;
 
   const st = streamTSL(p);
   const lake = lakeTSL(p);
@@ -201,80 +200,32 @@ function buildGroundMaterial(data: DataTexture): MeshBasicNodeMaterial {
   const inLake = step(lake, st.sdf);
   const rd = rimTSL(p);
   const gd = texture(data, p.add(GROUND_EXTENT).div(2 * GROUND_EXTENT));
-  const ao = gd.r;
-  const moss = gd.g;
+  const contact = gd.r;
   const meadow = gd.b;
-
-  const n1 = noiseAt(p.mul(0.011), 'r');
-  const n2 = noiseAt(p.mul(0.045), 'g');
+  const n2 = noiseAt(p.mul(0.07), 'g');
   const n3 = noiseAt(p.mul(0.23), 'b');
-  const n4 = noiseAt(p.mul(0.07).add(vec2(0.31, 0.77)), 'r');
 
-  const washN = n1.mul(0.7).add(n2.mul(0.3));
-  const wash = smoothstep(0.54, 0.74, washN);
-  const bloom = smoothstep(0.035, 0.0, abs(washN.sub(0.56))).mul(smoothstep(0.3, 0.6, n3));
-  let v: FloatNode = float(1.02)
-    .sub(wash.mul(0.15))
-    .sub(bloom.mul(0.07))
-    .sub(meadow.mul(smoothstep(0.4, 0.8, n4)).mul(0.06))
-    .add(n3.sub(0.5).mul(0.04));
-  v = v.sub(ao.mul(n3.mul(0.5).add(0.65)).mul(0.42));
-  const bank = pow(smoothstep(3.8, 0.0, wd), float(1.6)).mul(step(0, wd));
-  const bankBreak = smoothstep(0.25, 0.65, n3.mul(0.6).add(n2.mul(0.4)));
-  v = v.sub(bank.mul(bankBreak.mul(0.3).add(0.12)));
-  v = v.sub(pow(smoothstep(7, 0, rd), float(1.5)).mul(n2.mul(0.3).add(0.25)));
+  const grass = surfaceNodes('grassGround');
+  const earth = surfaceNodes('earth', { scale: 1.3 });
+  const rock = surfaceNodes('rock', { scale: 1.4, moss: 0.35 });
+  const bank = smoothstep(2.4, 0.15, wd.add(n2.sub(0.5).mul(1.4))).mul(step(-0.3, wd));
+  const worn = smoothstep(0.35, 0.8, contact).mul(0.7);
+  const rimRock = smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6)));
+  let ground = mixSurfaces(grass, earth, max(bank, worn));
+  ground = mixSurfaces(ground, rock, rimRock);
+  ground = { ...ground, color: ground.color.mul(mix(float(1), float(0.82), meadow.mul(smoothstep(0.35, 0.75, n2)))) };
 
-  const clump = smoothstep(0.3, 0.7, noiseAt(p.mul(0.16), 'g'));
-  const dotLayer = (scale: number, seed: number, size: number) => {
-    const cp = p.mul(scale).add(seed);
-    const cell = floor(cp);
-    const h1 = hash12(cell);
-    const h2 = hash12(cell.add(17.17));
-    const h3 = hash12(cell.add(41.73));
-    const centre = cell.add(vec2(h2, h3).mul(0.7).add(0.15));
-    const rad = h1.mul(size).add(size * 0.45);
-    const present = step(h3.mul(0.5).add(h1.mul(0.5)), moss.mul(clump).mul(0.95));
-    return smoothstep(rad, rad.mul(0.45), length(cp.sub(centre))).mul(present);
-  };
-  const dotMask = max(dotLayer(1.3, 0, 0.16), dotLayer(2.9, 7.3, 0.13));
-  v = mix(v, n3.mul(0.18).add(0.02), dotMask);
+  const water = smoothstep(0.02, -0.22, wd);
+  const shore = smoothstep(0.45, 0.0, abs(wd.add(0.12)));
+  const stones = smoothstep(0.25, 0.6, contact).mul(step(wd, 0));
+  const flow = mix(vec2(STREAM_DIR.x, STREAM_DIR.z).mul(0.9), vec2(0.06, 0.02), inLake);
+  const wet = waterNodes({ shallow: smoothstep(-3.5, -0.1, wd), foam: clamp(shore.mul(0.8).add(stones), 0, 1), flow });
+  const surface = mixSurfaces(ground, wet, water);
 
-  const water = smoothstep(0.05, -0.2, wd);
-  const lane = st.s.div(st.hw);
-  const ripS = fract(lane.mul(1.4).add(sin(st.u.mul(0.55).sub(t.mul(1.3))).mul(0.18)).add(n2.mul(0.5)));
-  const dashS = smoothstep(0.42, 0.62, noiseAt(vec2(st.u.mul(0.05).sub(t.mul(0.05)), lane.mul(0.21)), 'g'));
-  const lineS = smoothstep(0.075, 0.015, abs(ripS.sub(0.5))).mul(dashS);
-  const ripL = fract(p.y.mul(0.5).add(sin(p.x.mul(0.28).add(t.mul(0.3))).mul(0.3)).add(n2.mul(0.7)));
-  const dashL = smoothstep(0.45, 0.64, noiseAt(vec2(p.x.mul(0.035).add(t.mul(0.004)), p.y.mul(0.12)), 'g'));
-  const lineL = smoothstep(0.06, 0.012, abs(ripL.sub(0.5))).mul(dashL);
-  const lines = mix(lineS, lineL, inLake);
-  const deep = smoothstep(0, -4, wd);
-  const waterV = float(0.97).sub(deep.mul(0.08)).sub(lines.mul(0.38));
-  v = mix(v, waterV, water);
-
-  const cw = n3.mul(0.2).add(0.06).mul(smoothstep(0.25, 0.6, n4).mul(0.8).add(0.4));
-  const contour = smoothstep(cw, cw.mul(0.25), abs(wd.sub(0.04)));
-  v = mix(v, n2.mul(0.15).add(0.12), contour.mul(0.9));
-  const rimLine = smoothstep(0.55, 0.12, rd);
-  v = mix(v, float(0.06), rimLine);
-
-  if (!renderState.writeOutlineBuffer) {
-    const pp = paperAt(p.mul(0.35));
-    v = v.add(pp.r.sub(0.5).mul(0.06)).add(pp.g.sub(0.5).mul(0.08));
-  }
-
-  const { q } = quantizeInk(v, 0.3);
-  let col = inkRamp(q);
-  const shadeK = mix(float(0.5), float(1.05), q);
-  const azurite = colorUniform(PIGMENT_HEX.azurite);
-  const malachite = colorUniform(PIGMENT_HEX.malachite);
-  const ochre = colorUniform(PIGMENT_HEX.ochre);
-  col = mix(col, azurite.mul(shadeK), water.mul(0.16).add(contour.mul(0.06)));
-  col = mix(col, malachite.mul(shadeK), clamp(bank.mul(0.12).add(dotMask.mul(0.18)), 0, 1));
-  col = mix(col, ochre.mul(shadeK), smoothstep(8, 1, rd).mul(0.12));
-
-  m.colorNode = col;
-  applyOutlineMRT(m, 0.75);
+  m.colorNode = surface.color.mul(float(1).sub(contact.mul(0.3)));
+  m.roughnessNode = surface.roughness;
+  m.metalnessNode = surface.metalness;
+  m.normalNode = bumpNormal(surface.height, mix(float(0.28), float(0.5), water));
   return m;
 }
 
@@ -430,43 +381,20 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
   const ground = new Mesh(buildGroundGeometry(), buildGroundMaterial(data));
   ground.name = 'ground';
 
-  const inkAttr = attribute<'vec3'>('ink', 'vec3');
-  const cliffFade = smoothstep(-1.0, -26, positionWorld.y);
-  const cliffs = new Mesh(
-    buildCliffGeometry(),
-    createInkMaterial({
-      name: 'ink-cliff',
-      vertexInk: true,
-      shade: 0.4,
-      brush: 0.14,
-      brushScale: 0.16,
-      streak: true,
-      rim: 0.2,
-      softness: 0.16,
-      fadeToPaper: cliffFade,
-      outline: 0.8,
-    }),
-  );
-  cliffs.name = 'cliffs';
+  ground.receiveShadow = true;
 
-  const mistNoise = noiseAt(positionWorld.xz.mul(0.004).add(positionWorld.y.mul(0.002)), 'r');
-  const peakFade = smoothstep(0.18, 0.62, inkAttr.z.add(mistNoise.sub(0.5).mul(0.45)));
-  const peaks = new Mesh(
-    buildPeaksGeometry(),
-    createInkMaterial({
-      name: 'ink-peaks',
-      vertexInk: true,
-      shade: 0.3,
-      brush: 0.12,
-      brushScale: 0.05,
-      streak: true,
-      rim: 0.3,
-      softness: 0.16,
-      pigment: 'indigo',
-      fadeToPaper: peakFade,
-      outline: 0.6,
-    }),
-  );
+  const cliffs = new Mesh(buildCliffGeometry(), createSurfaceMaterial('rock', { name: 'cliffs', scale: 0.45, moss: 0.55 }));
+  cliffs.name = 'cliffs';
+  cliffs.receiveShadow = true;
+
+  const inkAttr = attribute<'vec3'>('ink', 'vec3');
+  const peakRock = surfaceNodes('rock', { scale: 0.06, moss: 1.0 });
+  const cloudLine = smoothstep(0.38, 0.86, inkAttr.z.add(noiseAt(positionWorld.xz.mul(0.004), 'r').sub(0.5).mul(0.5)));
+  const peakMat = new MeshStandardNodeMaterial();
+  peakMat.name = 'peaks';
+  applySurface(peakMat, { ...peakRock, color: mix(peakRock.color, surfaceColor('cloud').mul(1.05), cloudLine) }, 0.5);
+  peakMat.roughnessNode = mix(peakRock.roughness, float(1), cloudLine);
+  const peaks = new Mesh(buildPeaksGeometry(), peakMat);
   peaks.name = 'peaks';
 
   return {
@@ -475,7 +403,7 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
       data.dispose();
       for (const m of [ground, cliffs, peaks]) {
         m.geometry.dispose();
-        (m.material as MeshBasicNodeMaterial).dispose();
+        (m.material as MeshStandardNodeMaterial).dispose();
       }
     },
   };
