@@ -1,0 +1,164 @@
+/* Touch controls — ink on paper. Owner: gameplay engineer.
+   Palette: 焦墨 #1a1714, 紙 #efe6d2, 印章紅 #b22222. */
+
+.xm-touch {
+  --xm-ink: 26, 23, 20; /* #1a1714 */
+  --xm-paper: 239, 230, 210; /* #efe6d2 */
+  --xm-seal: #b22222;
+  --xm-stick: clamp(108px, 30vmin, 148px);
+  --xm-btn: clamp(72px, 21vmin, 96px);
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Left half: anywhere a thumb lands spawns the joystick. */
+.xm-stick-zone {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.xm-stick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--xm-stick);
+  height: var(--xm-stick);
+  pointer-events: none;
+  opacity: 0.42;
+  transition: opacity 160ms ease-out;
+  will-change: transform;
+}
+.xm-stick.is-active {
+  opacity: 0.95;
+  transition-duration: 60ms;
+}
+
+.xm-stick-base,
+.xm-flight-ring {
+  position: absolute;
+  inset: 0;
+}
+.xm-stick-base svg,
+.xm-flight-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ink blot knob: dense core, wet soft edge. */
+.xm-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle at 42% 38%,
+    rgba(var(--xm-ink), 0.62) 0%,
+    rgba(var(--xm-ink), 0.78) 42%,
+    rgba(var(--xm-ink), 0.5) 60%,
+    rgba(var(--xm-ink), 0.12) 69%,
+    rgba(var(--xm-ink), 0) 72%
+  );
+  will-change: transform;
+}
+.xm-stick.is-active .xm-stick-knob {
+  background: radial-gradient(
+    circle at 42% 38%,
+    rgba(var(--xm-ink), 0.78) 0%,
+    rgba(var(--xm-ink), 0.88) 42%,
+    rgba(var(--xm-ink), 0.6) 60%,
+    rgba(var(--xm-ink), 0.15) 69%,
+    rgba(var(--xm-ink), 0) 72%
+  );
+}
+
+/* 御劍 button: paper disc, brush ring, red seal stamp. */
+.xm-flight {
+  position: absolute;
+  right: calc(env(safe-area-inset-right, 0px) + max(28px, 5vmin));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + max(28px, 7vmin));
+  width: var(--xm-btn);
+  height: var(--xm-btn);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  background: radial-gradient(
+    circle,
+    rgba(var(--xm-paper), 0.55) 0 58%,
+    rgba(var(--xm-paper), 0) 72%
+  );
+  transition: transform 90ms ease-out;
+}
+/* Enlarge the hit area beyond the visible disc (thumbs are imprecise). */
+.xm-flight::before {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+}
+.xm-flight.is-pressed {
+  transform: scale(0.9);
+}
+
+.xm-seal {
+  position: relative;
+  /* Characters stacked top-to-bottom like a two-character seal (one span per character;
+     more robust than writing-mode across mobile browsers). */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.08em;
+  font-family:
+    'BiauKai', 'DFKai-SB', 'Kaiti TC', 'STKaiti', 'KaiTi', 'TW-Kai', 'Noto Serif TC', 'Songti TC',
+    'PMingLiU', serif;
+  font-size: calc(var(--xm-btn) * 0.22);
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.26em 0.24em;
+  color: rgb(var(--xm-paper));
+  /* 白文 seal: paper-coloured characters cut into red, with uneven ink pickup. */
+  background:
+    radial-gradient(circle at 24% 72%, rgba(var(--xm-paper), 0.22) 0 7%, transparent 8%),
+    radial-gradient(circle at 78% 18%, rgba(var(--xm-paper), 0.16) 0 5%, transparent 6%),
+    radial-gradient(circle at 60% 88%, rgba(0, 0, 0, 0.12) 0 10%, transparent 11%), var(--xm-seal);
+  border-radius: 3px 5px 2px 4px;
+  box-shadow:
+    0 0 0 1px rgba(178, 34, 34, 0.55),
+    0 1px 4px rgba(var(--xm-ink), 0.25);
+  opacity: 0.92;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.xm-flight.is-pressed .xm-seal {
+  opacity: 1;
+}
+/* Airborne: switch to a 朱文 seal (red characters on paper) — "tap again to land". */
+.xm-flight.is-airborne .xm-seal {
+  color: var(--xm-seal);
+  background: rgba(var(--xm-paper), 0.92);
+  box-shadow:
+    inset 0 0 0 2px var(--xm-seal),
+    0 1px 4px rgba(var(--xm-ink), 0.25);
+}
+.xm-flight.is-airborne .xm-flight-ring {
+  filter: drop-shadow(0 0 3px rgba(178, 34, 34, 0.35));
+}
