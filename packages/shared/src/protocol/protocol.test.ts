@@ -8,6 +8,7 @@ import {
   isValidName,
   jsonCodec,
   quantizeView,
+  simulatedInput,
   validateC2S,
   validateS2C,
   wireMovementInput,
@@ -136,12 +137,20 @@ describe('movement input quantization', () => {
     expect(Object.is(encodeMovementInput(3, { moveX: -0.001, moveZ: 0, toggleFlight: false }).mx, 0)).toBe(true);
   });
 
-  it('is idempotent, so prediction and authority see the same input', () => {
+  it('the wire encoding is idempotent', () => {
     for (let i = -300; i <= 300; i++) {
       const v = i / 300 + 1e-7 * i;
-      const once = wireMovementInput({ moveX: v, moveZ: -v, toggleFlight: false });
-      const twice = wireMovementInput(once);
+      const once = encodeMovementInput(0, { moveX: v, moveZ: -v / 2, toggleFlight: false });
+      const twice = encodeMovementInput(0, decodeMovementInput(once));
       expect(twice).toEqual(once);
+    }
+  });
+
+  it('the client predicts with exactly what the server simulates', () => {
+    for (let i = -40; i <= 40; i++) {
+      const raw = { moveX: i / 40, moveZ: 1 - Math.abs(i) / 80, toggleFlight: i % 7 === 0 };
+      const r = validateC2S(jsonCodec.decode(jsonCodec.encode(encodeMovementInput(i + 40, raw))));
+      expect(r.ok && r.msg.t === 'input' && simulatedInput(r.msg)).toEqual(wireMovementInput(raw));
     }
   });
 
