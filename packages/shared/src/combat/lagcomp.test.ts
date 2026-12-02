@@ -8,7 +8,10 @@ import { createCombatWorld, getEntities, spawnEnemy, spawnPlayer, stepCombat } f
 const ATTACK_TICK = 10;
 const FIRST_ACTIVE_TICK = ATTACK_TICK + 4;
 
-function fleeingInkling(viewTickAt: (tick: number) => number | undefined, attackTick = ATTACK_TICK) {
+function fleeingInkling(
+  viewTickAt: (tick: number) => number | undefined,
+  attackTick = ATTACK_TICK,
+) {
   const w = createCombatWorld({ seed: 1, idPrefix: 'lag' });
   const hero = spawnPlayer(w, { x: 0, z: 0 });
   const ink = spawnEnemy(w, 'inkling', 0, 2);

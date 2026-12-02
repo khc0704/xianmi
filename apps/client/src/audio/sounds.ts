@@ -1,5 +1,5 @@
 import type { ElementKind, HitWeight } from '@xianmi/shared';
-import { clamp, lerp, noise, tone, type Synth } from './dsp';
+import { clamp, lerp, noise, pts, tone, type Synth } from './dsp';
 
 /** Every sound builds its graph into `s.out` starting at `s.t` and returns its length in seconds. */
 export type SoundFn<P = void> = (s: Synth, p: P) => number;
@@ -10,6 +10,7 @@ export interface SwishParams {
   heavy: boolean;
 }
 
+/** Seconds from the start of a swish to its loudest point (aligned to the skill's active frame). */
 export const SWISH_PEAK = { light: 0.085, heavy: 0.13 } as const;
 
 export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
@@ -19,11 +20,7 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
       s,
       noise(s, {
         type: 'bandpass',
-        freq: [
-          [0, 650],
-          [a, 4200],
-          [0.2, 1400],
-        ],
+        freq: pts(0, 650, a, 4200, 0.2, 1400),
         q: 1.6,
         attack: a,
         decay: 0.12,
@@ -31,24 +28,13 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
       }),
       noise(s, {
         type: 'bandpass',
-        freq: [
-          [0, 1300],
-          [a, 7000],
-          [0.2, 2600],
-        ],
+        freq: pts(0, 1300, a, 7000, 0.2, 2600),
         q: 9,
         attack: a,
         decay: 0.1,
         peak: 0.5,
       }),
-      noise(s, {
-        type: 'highpass',
-        freq: 2500,
-        at: a - 0.012,
-        attack: 0.012,
-        decay: 0.05,
-        peak: 0.12,
-      }),
+      noise(s, { type: 'highpass', freq: 2500, at: a - 0.012, attack: 0.012, decay: 0.05, peak: 0.12 }),
     );
   }
   const a = SWISH_PEAK.heavy;
@@ -56,50 +42,29 @@ export const swish: SoundFn<SwishParams> = (s, { heavy }) => {
     s,
     noise(s, {
       type: 'bandpass',
-      freq: [
-        [0, 420],
-        [a, 3000],
-        [0.3, 900],
-      ],
+      freq: pts(0, 420, a, 3000, 0.3, 900),
       q: 1.1,
       attack: a,
       decay: 0.17,
-      peak: 0.62,
+      peak: 0.75,
     }),
     noise(s, {
       src: 'brown',
       type: 'lowpass',
-      freq: [
-        [0, 200],
-        [a - 0.02, 650],
-        [0.3, 200],
-      ],
+      freq: pts(0, 200, a - 0.02, 650, 0.3, 200),
       attack: a - 0.02,
       decay: 0.2,
-      peak: 0.55,
+      peak: 0.75,
     }),
     noise(s, {
       type: 'bandpass',
-      freq: [
-        [0, 900],
-        [a, 5200],
-        [0.3, 1800],
-      ],
+      freq: pts(0, 900, a, 5200, 0.3, 1800),
       q: 7,
       attack: a,
       decay: 0.12,
-      peak: 0.4,
+      peak: 0.45,
     }),
-    tone(s, {
-      wave: 'sine',
-      freq: [
-        [0, 70],
-        [0.25, 48],
-      ],
-      attack: a - 0.03,
-      decay: 0.18,
-      peak: 0.22,
-    }),
+    tone(s, { wave: 'sine', freq: pts(0, 70, 0.25, 48), attack: a - 0.03, decay: 0.18, peak: 0.25 }),
   );
 };
 
@@ -112,12 +77,14 @@ export interface ImpactParams {
 }
 
 interface ImpactTuning {
+  /** Thump pitch drop f0 → f1 (Hz), level and -60 dB time. */
   f0: number;
   f1: number;
   body: number;
   bodyDecay: number;
   click: number;
   clickDecay: number;
+  /** Flesh texture band centre (Hz). */
   tex: number;
   texPeak: number;
   texDecay: number;
@@ -130,15 +97,15 @@ interface ImpactTuning {
 
 export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
   light: {
-    f0: 170,
-    f1: 62,
-    body: 0.55,
+    f0: 150,
+    f1: 58,
+    body: 0.42,
     bodyDecay: 0.16,
-    click: 0.45,
-    clickDecay: 0.012,
+    click: 0.6,
+    clickDecay: 0.018,
     tex: 1500,
-    texPeak: 0.4,
-    texDecay: 0.07,
+    texPeak: 0.45,
+    texDecay: 0.08,
     sub: 0,
     subDecay: 0,
     tail: 0,
@@ -146,50 +113,50 @@ export const IMPACT: Readonly<Record<HitWeight, ImpactTuning>> = {
     sizzle: 0.14,
   },
   medium: {
-    f0: 150,
-    f1: 52,
-    body: 0.65,
+    f0: 135,
+    f1: 50,
+    body: 0.48,
     bodyDecay: 0.22,
-    click: 0.55,
-    clickDecay: 0.016,
+    click: 0.65,
+    clickDecay: 0.022,
     tex: 1200,
-    texPeak: 0.48,
+    texPeak: 0.5,
     texDecay: 0.1,
-    sub: 0.2,
+    sub: 0.18,
     subDecay: 0.3,
     tail: 0,
     tailDecay: 0,
     sizzle: 0.2,
   },
   heavy: {
-    f0: 130,
+    f0: 120,
     f1: 44,
-    body: 0.72,
-    bodyDecay: 0.32,
-    click: 0.6,
-    clickDecay: 0.02,
+    body: 0.5,
+    bodyDecay: 0.3,
+    click: 0.7,
+    clickDecay: 0.026,
     tex: 950,
     texPeak: 0.52,
     texDecay: 0.14,
-    sub: 0.6,
+    sub: 0.42,
     subDecay: 0.5,
-    tail: 0.28,
+    tail: 0.24,
     tailDecay: 0.6,
     sizzle: 0.3,
   },
   burst: {
-    f0: 120,
+    f0: 110,
     f1: 38,
-    body: 0.75,
-    bodyDecay: 0.4,
-    click: 0.7,
-    clickDecay: 0.025,
+    body: 0.5,
+    bodyDecay: 0.36,
+    click: 0.75,
+    clickDecay: 0.03,
     tex: 850,
     texPeak: 0.55,
     texDecay: 0.16,
-    sub: 0.72,
+    sub: 0.5,
     subDecay: 0.7,
-    tail: 0.36,
+    tail: 0.3,
     tailDecay: 0.85,
     sizzle: 0.45,
   },
@@ -201,14 +168,11 @@ export const impactThump: SoundFn<HitWeight> = (s, weight) => {
     s,
     tone(s, {
       wave: 'sine',
-      freq: [
-        [0, w.f0],
-        [w.bodyDecay * 0.35, w.f1],
-      ],
+      freq: pts(0, w.f0, w.bodyDecay * 0.35, w.f1),
       attack: 0.0015,
       decay: w.bodyDecay,
       peak: w.body,
-      drive: 2.2,
+      drive: 1.5,
     }),
   );
 };
@@ -228,10 +192,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
     p.hurt
       ? noise(s, {
           type: 'lowpass',
-          freq: [
-            [0, 1400],
-            [0.08, 500],
-          ],
+          freq: pts(0, 1400, 0.08, 500),
           q: 1.2,
           at: 0.002,
           attack: 0.002,
@@ -240,10 +201,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
         })
       : noise(s, {
           type: 'bandpass',
-          freq: [
-            [0, w.tex * 1.6],
-            [0.06, w.tex * 0.55],
-          ],
+          freq: pts(0, w.tex * 1.6, 0.06, w.tex * 0.55),
           q: 1.3,
           at: 0.002,
           attack: 0.002,
@@ -265,10 +223,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
     ends.push(
       tone(s, {
         wave: 'sine',
-        freq: [
-          [0, 64],
-          [w.subDecay * 0.5, 31],
-        ],
+        freq: pts(0, 64, w.subDecay * 0.5, 31),
         attack: 0.004,
         decay: w.subDecay,
         peak: w.sub,
@@ -280,10 +235,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
       noise(s, {
         src: 'brown',
         type: 'lowpass',
-        freq: [
-          [0, 500],
-          [w.tailDecay, 140],
-        ],
+        freq: pts(0, 500, w.tailDecay, 140),
         attack: 0.012,
         decay: w.tailDecay,
         peak: w.tail,
@@ -321,7 +273,7 @@ export const impact: SoundFn<ImpactParams> = (s, p) => {
         at: 0.004,
         attack: 0.004,
         decay: 0.24,
-        peak: 0.9,
+        peak: 0.6,
       }),
     );
   }
@@ -335,25 +287,23 @@ export interface ThunderParams {
 export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
   const r = s.rng;
   const ends = [
-    noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.06, peak: 0.8, drive: 2.5 }),
+    noise(s, { type: 'highpass', freq: 450, attack: 0.0006, decay: 0.1, peak: 0.75, drive: 2.5 }),
     noise(s, {
       src: 'crackle',
       type: 'highpass',
       freq: 2000,
       attack: 0.002,
       decay: big ? 0.45 : 0.3,
-      peak: big ? 1.1 : 0.9,
+      peak: big ? 1.2 : 1,
     }),
     tone(s, {
       wave: 'sine',
-      freq: [
-        [0, 75],
-        [0.25, 34],
-      ],
-      attack: 0.003,
+      freq: pts(0, 75, 0.25, 34),
+      at: 0.02,
+      attack: 0.015,
       decay: big ? 0.9 : 0.6,
-      peak: big ? 0.75 : 0.6,
-      drive: 1.8,
+      peak: big ? 0.42 : 0.34,
+      drive: 1.6,
     }),
   ];
   const splits = big ? 5 : 3;
@@ -368,7 +318,7 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
         at,
         attack: 0.0005,
         decay: 0.025 + r() * 0.03,
-        peak: 0.65 * (1 - i / (splits + 1)),
+        peak: 0.7 * (1 - i / (splits + 1)),
       }),
     );
   }
@@ -382,13 +332,10 @@ export const thunder: SoundFn<ThunderParams> = (s, { big }) => {
     noise(s, {
       src: 'brown',
       type: 'lowpass',
-      freq: [
-        [0, 520],
-        [t + 0.6, 130],
-      ],
+      freq: pts(0, 520, t + 0.6, 130),
       shape: roll,
       decay: big ? 1.3 : 0.7,
-      peak: big ? 0.6 : 0.42,
+      peak: big ? 0.45 : 0.32,
       drive: 1.5,
     }),
   );
@@ -400,18 +347,8 @@ export const charge: SoundFn<number> = (s, windup) =>
     s,
     tone(s, {
       wave: 'sawtooth',
-      freq: [
-        [0, 80],
-        [windup, 190],
-      ],
-      filter: {
-        type: 'bandpass',
-        freq: [
-          [0, 500],
-          [windup, 2200],
-        ],
-        q: 2.5,
-      },
+      freq: pts(0, 80, windup, 190),
+      filter: { type: 'bandpass', freq: pts(0, 500, windup, 2200), q: 2.5 },
       tremolo: { rate: 30, depth: 0.4 },
       attack: windup * 0.95,
       decay: 0.06,
@@ -430,26 +367,18 @@ export const charge: SoundFn<number> = (s, windup) =>
 export const dash: SoundFn = (s) =>
   done(
     s,
-    noise(s, { type: 'highpass', freq: 3000, attack: 0.0005, decay: 0.03, peak: 0.35 }),
+    noise(s, { type: 'highpass', freq: 3000, attack: 0.0005, decay: 0.03, peak: 0.4 }),
     noise(s, {
       type: 'bandpass',
-      freq: [
-        [0, 500],
-        [0.14, 3600],
-        [0.38, 1100],
-      ],
+      freq: pts(0, 500, 0.14, 3600, 0.38, 1100),
       q: 1.3,
       attack: 0.14,
       decay: 0.24,
-      peak: 0.6,
+      peak: 0.8,
     }),
     tone(s, {
       wave: 'sawtooth',
-      freq: [
-        [0, 70],
-        [0.14, 210],
-        [0.38, 120],
-      ],
+      freq: pts(0, 70, 0.14, 210, 0.38, 120),
       filter: { type: 'bandpass', freq: 1300, q: 2 },
       tremolo: { rate: 45, depth: 0.45 },
       drive: 2,
@@ -464,7 +393,7 @@ export const dash: SoundFn = (s) =>
       attack: 0.03,
       hold: 0.1,
       decay: 0.2,
-      peak: 0.6,
+      peak: 0.7,
     }),
   );
 
@@ -473,27 +402,19 @@ export const dodge: SoundFn = (s) =>
     s,
     noise(s, {
       type: 'bandpass',
-      freq: [
-        [0, 380],
-        [0.07, 1900],
-        [0.24, 520],
-      ],
+      freq: pts(0, 380, 0.07, 1900, 0.24, 520),
       q: 0.9,
       attack: 0.07,
       decay: 0.17,
-      peak: 0.45,
+      peak: 0.6,
     }),
     noise(s, {
       src: 'brown',
       type: 'lowpass',
-      freq: [
-        [0, 180],
-        [0.07, 420],
-        [0.22, 160],
-      ],
+      freq: pts(0, 180, 0.07, 420, 0.22, 160),
       attack: 0.06,
       decay: 0.16,
-      peak: 0.4,
+      peak: 0.5,
     }),
   );
 
@@ -506,17 +427,13 @@ const BELL: readonly (readonly [ratio: number, gain: number, decay: number])[] =
 ];
 
 export const ting: SoundFn = (s) => {
-  const ends = [
-    noise(s, { type: 'highpass', freq: 5000, attack: 0.0005, decay: 0.012, peak: 0.25 }),
-  ];
+  const ends = [noise(s, { type: 'highpass', freq: 5000, attack: 0.0005, decay: 0.012, peak: 0.25 })];
   for (const [f, at, level] of [
     [1568, 0, 1],
     [2349, 0.06, 0.35],
   ] as const) {
     for (const [ratio, gain, decay] of BELL) {
-      ends.push(
-        tone(s, { wave: 'sine', freq: f * ratio, at, attack: 0.001, decay, peak: gain * level }),
-      );
+      ends.push(tone(s, { wave: 'sine', freq: f * ratio, at, attack: 0.001, decay, peak: gain * level }));
     }
   }
   return done(s, ...ends);
@@ -541,15 +458,7 @@ export const stunBuzz: SoundFn<number> = (s, stunSeconds) => {
     noise(s, { type: 'highpass', freq: 2500, attack: 0.0005, decay: 0.04, peak: 0.45 }),
     buzz(96),
     buzz(99.5),
-    noise(s, {
-      src: 'crackle',
-      type: 'highpass',
-      freq: 3000,
-      attack: 0.005,
-      hold,
-      decay: 0.15,
-      peak: 0.55,
-    }),
+    noise(s, { src: 'crackle', type: 'highpass', freq: 3000, attack: 0.005, hold, decay: 0.15, peak: 0.55 }),
   );
 };
 
@@ -558,36 +467,20 @@ export const warDrum: SoundFn<number> = (s, size) => {
   const f0 = lerp(175, 100, size);
   const f1 = lerp(110, 50, size);
   const decay = lerp(0.28, 0.75, size);
-  const peak = lerp(0.4, 0.85, size);
+  const peak = lerp(0.4, 0.75, size);
   return done(
     s,
+    tone(s, { wave: 'sine', freq: pts(0, f0, 0.09, f1), attack: 0.002, decay, peak, drive: 1.6 }),
     tone(s, {
       wave: 'sine',
-      freq: [
-        [0, f0],
-        [0.09, f1],
-      ],
-      attack: 0.002,
-      decay,
-      peak,
-      drive: 1.6,
-    }),
-    tone(s, {
-      wave: 'sine',
-      freq: [
-        [0, f0 * 1.59],
-        [0.09, f1 * 1.59],
-      ],
+      freq: pts(0, f0 * 1.59, 0.09, f1 * 1.59),
       attack: 0.002,
       decay: decay * 0.45,
       peak: peak * 0.25,
     }),
     noise(s, {
       type: 'bandpass',
-      freq: [
-        [0, 900],
-        [0.04, 300],
-      ],
+      freq: pts(0, 900, 0.04, 300),
       q: 1,
       attack: 0.001,
       decay: 0.07,
@@ -600,16 +493,14 @@ export const warDrum: SoundFn<number> = (s, size) => {
 export const stoneCrack: SoundFn = (s) => {
   const r = s.rng;
   const ends = [
-    noise(s, { type: 'highpass', freq: 1100, attack: 0.0005, decay: 0.05, peak: 0.7, drive: 2 }),
+    noise(s, { type: 'highpass', freq: 1100, attack: 0.0005, decay: 0.07, peak: 0.8, drive: 2 }),
     tone(s, {
       wave: 'sine',
-      freq: [
-        [0, 105],
-        [0.12, 46],
-      ],
-      attack: 0.002,
+      freq: pts(0, 105, 0.12, 46),
+      at: 0.006,
+      attack: 0.004,
       decay: 0.42,
-      peak: 0.8,
+      peak: 0.45,
       drive: 2,
     }),
     noise(s, {
@@ -628,30 +519,9 @@ export const stoneCrack: SoundFn = (s) => {
     const f = 1200 + r() * 2400;
     const level = 1 - i * 0.15;
     ends.push(
-      noise(s, {
-        type: 'highpass',
-        freq: 1500,
-        at,
-        attack: 0.0005,
-        decay: 0.012,
-        peak: 0.35 * level,
-      }),
-      tone(s, {
-        wave: 'sine',
-        freq: f,
-        at,
-        attack: 0.0008,
-        decay: 0.05 + r() * 0.03,
-        peak: 0.15 * level,
-      }),
-      tone(s, {
-        wave: 'sine',
-        freq: f * 1.73,
-        at,
-        attack: 0.0008,
-        decay: 0.04,
-        peak: 0.08 * level,
-      }),
+      noise(s, { type: 'highpass', freq: 1500, at, attack: 0.0005, decay: 0.012, peak: 0.45 * level }),
+      tone(s, { wave: 'sine', freq: f, at, attack: 0.0008, decay: 0.05 + r() * 0.03, peak: 0.18 * level }),
+      tone(s, { wave: 'sine', freq: f * 1.73, at, attack: 0.0008, decay: 0.04, peak: 0.1 * level }),
     );
   });
   return done(s, ...ends);
@@ -667,115 +537,39 @@ export const inkPoof: SoundFn<PoofParams> = (s, { big }) => {
       s,
       noise(s, {
         type: 'lowpass',
-        freq: [
-          [0, 1600],
-          [0.35, 200],
-        ],
+        freq: pts(0, 1600, 0.35, 200),
         q: 0.8,
         attack: 0.025,
         decay: 0.45,
         peak: 0.55,
       }),
       noise(s, { type: 'bandpass', freq: 2800, q: 0.7, attack: 0.012, decay: 0.18, peak: 0.1 }),
-      tone(s, {
-        wave: 'sine',
-        freq: [
-          [0, 120],
-          [0.4, 82],
-        ],
-        attack: 0.02,
-        decay: 0.6,
-        peak: 0.34,
-      }),
-      tone(s, {
-        wave: 'triangle',
-        freq: [
-          [0, 240],
-          [0.4, 164],
-        ],
-        attack: 0.02,
-        decay: 0.35,
-        peak: 0.07,
-      }),
+      tone(s, { wave: 'sine', freq: pts(0, 120, 0.4, 82), attack: 0.02, decay: 0.6, peak: 0.34 }),
+      tone(s, { wave: 'triangle', freq: pts(0, 240, 0.4, 164), attack: 0.02, decay: 0.35, peak: 0.07 }),
     );
   }
   return done(
     s,
     noise(s, {
       type: 'lowpass',
-      freq: [
-        [0, 1100],
-        [0.6, 140],
-      ],
+      freq: pts(0, 1100, 0.6, 140),
       q: 0.8,
       attack: 0.04,
       decay: 0.8,
       peak: 0.6,
     }),
-    tone(s, {
-      wave: 'sine',
-      freq: [
-        [0, 90],
-        [0.3, 40],
-      ],
-      attack: 0.003,
-      decay: 0.4,
-      peak: 0.55,
-      drive: 1.6,
-    }),
-    tone(s, {
-      wave: 'sine',
-      freq: [
-        [0, 78],
-        [0.6, 48],
-      ],
-      attack: 0.03,
-      decay: 1.0,
-      peak: 0.45,
-    }),
-    tone(s, {
-      wave: 'triangle',
-      freq: [
-        [0, 156],
-        [0.6, 96],
-      ],
-      attack: 0.03,
-      decay: 0.5,
-      peak: 0.08,
-    }),
-    noise(s, {
-      src: 'crackle',
-      type: 'lowpass',
-      freq: 1800,
-      at: 0.03,
-      attack: 0.02,
-      decay: 0.7,
-      peak: 0.8,
-    }),
+    tone(s, { wave: 'sine', freq: pts(0, 90, 0.3, 40), attack: 0.003, decay: 0.4, peak: 0.5, drive: 1.6 }),
+    tone(s, { wave: 'sine', freq: pts(0, 78, 0.6, 48), attack: 0.03, decay: 1.0, peak: 0.4 }),
+    tone(s, { wave: 'triangle', freq: pts(0, 156, 0.6, 96), attack: 0.03, decay: 0.5, peak: 0.08 }),
+    noise(s, { src: 'crackle', type: 'lowpass', freq: 1800, at: 0.03, attack: 0.02, decay: 0.7, peak: 0.8 }),
   );
 };
 
 export const markChirp: SoundFn<number> = (s, stacks) => {
-  const f = 2100 * (stacks >= 2 ? 1.335 : 1);
+  const f = 2600 * (stacks >= 2 ? 1.335 : 1);
   return done(
     s,
-    tone(s, {
-      wave: 'sine',
-      freq: [
-        [0, f * 0.8],
-        [0.03, f],
-      ],
-      attack: 0.002,
-      decay: 0.09,
-      peak: 0.12,
-    }),
-    noise(s, {
-      src: 'crackle',
-      type: 'highpass',
-      freq: 4000,
-      attack: 0.001,
-      decay: 0.06,
-      peak: 0.3,
-    }),
+    tone(s, { wave: 'sine', freq: pts(0, f * 0.8, 0.03, f), attack: 0.002, decay: 0.09, peak: 0.16 }),
+    noise(s, { src: 'crackle', type: 'highpass', freq: 4000, attack: 0.001, decay: 0.06, peak: 0.4 }),
   );
 };
