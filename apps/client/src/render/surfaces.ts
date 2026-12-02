@@ -22,7 +22,7 @@ import {
   triplanarTexture,
   vec2,
 } from 'three/tsl';
-import { colorUniform, noiseAt } from './materials';
+import { colorUniform } from './materials';
 import { worldColor, type WorldColorName } from './palette';
 import { surfaceNoiseTexture } from './textures';
 
@@ -70,6 +70,10 @@ const C = (name: WorldColorName) => colorUniform(worldColor(name));
 export function triNoise(scale: number, space: 'world' | 'local' = 'world'): Vec4Node {
   const p = space === 'world' ? positionWorld : positionLocal;
   return triplanarTexture(texture(surfaceNoiseTexture()), null, null, float(scale), p, normalWorld);
+}
+
+export function surfaceNoiseAt(uv: Node<'vec2'>, channel: 'r' | 'g' | 'b' | 'a'): FloatNode {
+  return texture(surfaceNoiseTexture(), uv)[channel];
 }
 
 export function bumpNormal(height: FloatNode, strength: number | FloatNode): Vec3Node {
@@ -235,9 +239,9 @@ export function waterNodes(opts: WaterOptions = {}): SurfaceNodes {
   const flow = opts.flow ?? vec2(0.25, 0.08);
   const p = positionWorld.xz;
   const t = time;
-  const w1 = noiseAt(p.mul(0.35 * s).add(flow.mul(t).mul(0.35)), 'g');
-  const w2 = noiseAt(p.mul(0.9 * s).sub(flow.mul(t).mul(0.6)).add(vec2(0.37, 0.71)), 'b');
-  const w3 = noiseAt(p.mul(2.3 * s).add(vec2(t.mul(0.05), t.mul(-0.09))), 'b');
+  const w1 = surfaceNoiseAt(p.mul(0.35 * s).add(flow.mul(t).mul(0.35)), 'g');
+  const w2 = surfaceNoiseAt(p.mul(0.9 * s).sub(flow.mul(t).mul(0.6)).add(vec2(0.37, 0.71)), 'b');
+  const w3 = surfaceNoiseAt(p.mul(2.3 * s).add(vec2(t.mul(0.05), t.mul(-0.09))), 'b');
   const shallow = clamp(opts.shallow ?? float(0.3), 0, 1);
   const foam = clamp(opts.foam ?? float(0), 0, 1);
   const foamBreak = smoothstep(0.35, 0.65, w2.add(w3.mul(0.5)).sub(float(1).sub(foam).mul(0.9))).mul(foam);

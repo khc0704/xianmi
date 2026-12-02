@@ -18,7 +18,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three/webgpu';
-import { mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
+import { float, mix, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import {
   getSkill,
   skillPhaseAt,
@@ -232,14 +232,15 @@ function buildLabStage(scene: Scene, focus: Vector3, shadows: boolean): void {
   cam.far = 70;
   scene.add(sun, sun.target, new HemisphereLight('#cfe2ff', '#6f6a4c', 1.1));
 
-  const n = noiseAt(positionWorld.xz.mul(0.045));
-  const fine = noiseAt(positionWorld.xz.mul(0.31));
-  const grass = mix(vec3(0.16, 0.27, 0.07), vec3(0.3, 0.38, 0.12), n.x);
-  const stone = mix(vec3(0.42, 0.41, 0.37), vec3(0.56, 0.54, 0.49), fine.y);
-  const flag = smoothstep(0.5, 0.56, fine.w.oneMinus()).mul(smoothstep(14, 11, positionWorld.xz.length()));
+  const xz = positionWorld.xz;
+  const broad = noiseAt(xz.mul(0.045));
+  const slab = noiseAt(xz.mul(0.22));
+  const grass = mix(vec3(0.15, 0.26, 0.07), vec3(0.29, 0.37, 0.12), broad.x).mul(slab.z.mul(0.3).add(0.85));
+  const stone = mix(vec3(0.46, 0.45, 0.41), vec3(0.58, 0.56, 0.5), slab.y).mul(smoothstep(0.0, 0.06, slab.w).mul(0.35).add(0.65));
+  const plaza = smoothstep(13.5, 12.5, xz.length().add(broad.y.sub(0.5).mul(2)));
   const ground = new MeshStandardNodeMaterial({ name: 'lab-ground' });
-  ground.colorNode = mix(grass.mul(fine.z.mul(0.35).add(0.8)), stone, flag.mul(0.85));
-  ground.roughnessNode = mix(vec3(0.92).x, vec3(0.7).x, flag);
+  ground.colorNode = mix(grass, stone, plaza);
+  ground.roughnessNode = mix(float(0.95), float(0.78), plaza);
   const plane = new Mesh(new PlaneGeometry(220, 220), ground);
   plane.rotation.x = -Math.PI / 2;
   plane.receiveShadow = true;

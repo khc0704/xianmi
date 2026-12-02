@@ -203,7 +203,7 @@ function bodyGeometry(): BufferGeometry {
 const FX: CreatureFxOptions = {
   name: 'creature-inkling-fx',
   shadowRadius: 0.6,
-  shadowAlpha: 0.55,
+  shadowAlpha: 0.4,
   runeOrbit: 0.42,
   runeHeight: 1.12,
   runeSize: 0.14,

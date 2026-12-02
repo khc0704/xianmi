@@ -2,6 +2,7 @@
 import type {
   ActionState,
   CombatButton,
+  CombatEvent,
   ElementKind,
   EntityKind,
   GroundShape,
@@ -99,8 +100,7 @@ export const NET_EVENT_TYPES = [
   'death',
 ] as const;
 
-// Compile errors here mean the movement or combat contract gained a member: add it to the lists above
-// (and to the codec / validation / replication if it carries new fields).
+// Compile errors here mean the movement or combat contract gained a member: add it to the lists above.
 type AssertNever<T extends never> = T;
 export type _AllModesCovered = AssertNever<Exclude<MovementMode, (typeof MOVEMENT_MODES)[number]>>;
 export type _AllStateFieldsCovered = AssertNever<
@@ -115,7 +115,7 @@ export type _AllButtonsCovered = AssertNever<Exclude<CombatButton, (typeof COMBA
 export type _AllPvpModesCovered = AssertNever<Exclude<PvpMode, (typeof PVP_MODES)[number]>>;
 export type _AllShapesCovered = AssertNever<Exclude<GroundShape['kind'], (typeof SHAPE_KINDS)[number]>>;
 export type _AllEventsCovered = AssertNever<
-  Exclude<import('../combat').CombatEvent['type'], (typeof NET_EVENT_TYPES)[number]>
+  Exclude<CombatEvent['type'], (typeof NET_EVENT_TYPES)[number]>
 >;
 
 export type { EntityKind };
@@ -136,7 +136,6 @@ export interface WireTelegraph {
   readonly ticks: number;
 }
 
-/** `as` = tick the current action started; actionTime at tick T = (T - as) / tickRate. */
 export interface CombatView {
   readonly h: number;
   readonly hp: number;
@@ -155,7 +154,6 @@ export type Cooldowns = Readonly<Record<CombatButton, number>>;
 export interface SelfView {
   readonly state: MovementState;
   readonly combat: CombatView;
-  /** Ticks until each slot accepts a press again. */
   readonly cooldowns: Cooldowns;
 }
 
@@ -169,7 +167,6 @@ export interface EntityEnter {
   combat: CombatView;
 }
 
-/** Participants are handles; 0 = an entity the server has no handle for. */
 export type NetEvent =
   | { type: 'spawn'; tick: number; h: number; kind: EntityKind; x: number; z: number }
   | { type: 'skillStart'; tick: number; caster: number; skillId: SkillId; x: number; z: number; facing: number }
@@ -206,10 +203,6 @@ export interface HelloMsg {
   resume?: string;
 }
 
-/**
- * mx/mz: movement axes; ax/az: aim direction (both or neither); b: buttons pressed since the previous
- * input (bit per COMBAT_BUTTONS index); vt: snapshot tick the client was showing other entities at.
- */
 export interface InputMsg {
   t: 'input';
   seq: number;
@@ -357,7 +350,6 @@ export function decodeMovementInput(msg: Pick<InputMsg, 'mx' | 'mz' | 'fl'>): Mo
   };
 }
 
-/** Unsanitised on purpose: the combat sim sanitises it exactly once, like `wireMovementInput` does. */
 export function decodeInput(msg: InputMsg): DecodedInput {
   return {
     move: decodeMovementInput(msg),
@@ -372,7 +364,6 @@ export function simulatedInput(msg: Pick<InputMsg, 'mx' | 'mz' | 'fl'>): Movemen
   return sanitizeMovementInput(decodeMovementInput(msg));
 }
 
-/** The movement intent the server's combat sim derives from this raw input. */
 export function wireMovementInput(input: MovementInput): MovementInput {
   return simulatedInput(encodeMovementInput(0, input));
 }

@@ -39,8 +39,16 @@ import {
 } from 'three/tsl';
 import { LAKE, STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance, rimRadius, waterDistance } from '@xianmi/shared';
 import { GROUND_EXTENT } from './layout';
-import { noiseAt } from './materials';
-import { applySurface, bumpNormal, createSurfaceMaterial, mixSurfaces, surfaceColor, surfaceNodes, waterNodes } from './surfaces';
+import {
+  applySurface,
+  bumpNormal,
+  createSurfaceMaterial,
+  mixSurfaces,
+  surfaceColor,
+  surfaceNodes,
+  surfaceNoiseAt,
+  waterNodes,
+} from './surfaces';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 import { hash12 } from './tsl-utils';
 
@@ -193,8 +201,8 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   const gd = texture(data, p.add(GROUND_EXTENT).div(2 * GROUND_EXTENT));
   const contact = gd.r;
   const meadow = gd.b;
-  const n2 = noiseAt(p.mul(0.07), 'g');
-  const n3 = noiseAt(p.mul(0.23), 'b');
+  const n2 = surfaceNoiseAt(p.mul(0.07), 'g');
+  const n3 = surfaceNoiseAt(p.mul(0.23), 'b');
 
   const grass = surfaceNodes('grassGround');
   const earth = surfaceNodes('earth', { scale: 1.3 });
@@ -380,7 +388,7 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
 
   const inkAttr = attribute<'vec3'>('ink', 'vec3');
   const peakRock = surfaceNodes('rock', { scale: 0.06, moss: 1.0 });
-  const cloudLine = smoothstep(0.38, 0.86, inkAttr.z.add(noiseAt(positionWorld.xz.mul(0.004), 'r').sub(0.5).mul(0.5)));
+  const cloudLine = smoothstep(0.38, 0.86, inkAttr.z.add(surfaceNoiseAt(positionWorld.xz.mul(0.004), 'r').sub(0.5).mul(0.5)));
   const peakMat = new MeshStandardNodeMaterial();
   peakMat.name = 'peaks';
   applySurface(peakMat, { ...peakRock, color: mix(peakRock.color, surfaceColor('cloud').mul(1.05), cloudLine) }, 0.5);

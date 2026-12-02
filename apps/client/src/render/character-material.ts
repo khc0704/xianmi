@@ -373,8 +373,8 @@ export function createFxMaterial(o: CreatureFxOptions): MeshBasicNodeMaterial {
 
   const glyph = noiseFreeGlyph(uv);
   const pulse = angles.w;
-  const stroke = vcol(THUNDER_CORE).mul(float(2.2).add(pulse.mul(2.5)));
-  const halo = vcol(THUNDER_GLOW).mul(glyph.b.mul(float(1.6).add(pulse.mul(2))));
+  const stroke = vcol(THUNDER_CORE).mul(float(1.1).add(pulse.mul(2.2)));
+  const halo = vcol(THUNDER_GLOW).mul(glyph.b.mul(float(0.6).add(pulse.mul(1.6))));
   const runeEmissive = mix(halo, vec3(0, 0, 0), glyph.g).add(stroke.mul(glyph.r));
   const runeBase = mix(vcol(THUNDER_GLOW).mul(0.3), vcol('#141a33'), glyph.g);
   const runeA = max(max(glyph.r, glyph.g.mul(0.85)), glyph.b.mul(float(0.55).add(pulse.mul(0.35))));
