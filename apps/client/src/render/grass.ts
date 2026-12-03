@@ -33,6 +33,7 @@ import { rng } from './random';
 import { surfaceColor, surfaceNoiseAt } from './surfaces';
 import { lakeTSL, rimTSL, streamTSL } from './terrain';
 import { hash12 } from './tsl-utils';
+import { runnelDistanceTSL } from './waterfall';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;
@@ -131,7 +132,8 @@ function groundDensity(p: Vec2Node): { bare: FloatNode; bank: FloatNode; pave: F
   const paveK = mix(float(1), float(1).sub(pave.stone).mul(0.2), pave.cover).mul(float(1).sub(pave.apron.mul(0.6)));
   const water = smoothstep(0.15, 0.7, wd);
   const bank = smoothstep(2.5, 0.6, wd).mul(water);
-  return { bare: water.mul(rim).mul(paveK), bank, pave: pave.cover };
+  const runnel = smoothstep(0.7, 1.5, runnelDistanceTSL(p));
+  return { bare: water.mul(rim).mul(paveK).mul(runnel), bank, pave: pave.cover };
 }
 
 export interface GrassField {

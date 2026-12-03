@@ -36,7 +36,7 @@ function frame(n: number, over: Partial<OptimisticTick> = {}): OptimisticTick {
   return {
     frameTick: n,
     selfTick: 100 + n,
-    confirmedTick: 95 + n,
+    confirmWithin: 30,
     self: selfView(),
     pressed: {},
     aimX: 0,
@@ -64,7 +64,7 @@ describe('OptimisticActions against the real sim (zero latency)', () => {
       const self = { ...v, actionTime: v.actionTime + DT, cooldowns: { ...v.cooldowns } };
       const pressed = press ? { [press]: true } : {};
       const r = opt.update(
-        frame(i, { selfTick: world.tick, confirmedTick: world.tick - 1, self, pressed }),
+        frame(i, { selfTick: world.tick, self, pressed }),
         echoes,
       );
       for (const e of starts(r.events)) predicted.push(`${e.tick}:${e.skillId}`);
@@ -158,10 +158,10 @@ describe('OptimisticActions', () => {
     const opt = new OptimisticActions();
     opt.update(frame(0, { pressed: { skill1: true } }), []);
     expect(opt.update(frame(2), []).self.skillId).toBe('thunder.dashSlash');
-    const late = opt.update(frame(3, { confirmedTick: 108 }), []);
+    const late = opt.update(frame(30), []);
     expect(late.self.action).toBe('idle');
     expect(opt.counts.rejected).toBe(1);
-    const retry = opt.update(frame(4, { pressed: { skill1: true } }), []);
+    const retry = opt.update(frame(31, { pressed: { skill1: true } }), []);
     expect(starts(retry.events)).toHaveLength(1);
   });
 
@@ -208,5 +208,33 @@ describe('OptimisticActions', () => {
     expect(opt.holdsMovement()).toBe(false);
     const r = opt.update(frame(12, { moveX: 1 }), []);
     expect(r.self.action).toBe('idle');
+  });
+});
+
+describe('OptimisticActions rollback', () => {
+  it('restores the cooldown of a start the server never echoed, even after it finished locally', () => {
+    const opt = new OptimisticActions();
+    opt.update(frame(0, { pressed: { skill1: true }, confirmWithin: 40 }), []);
+    expect(opt.update(frame(25), []).self.action).toBe('idle');
+    expect(starts(opt.update(frame(26, { pressed: { skill1: true } }), []).events)).toHaveLength(0);
+    opt.update(frame(40), []);
+    expect(opt.counts.rejected).toBe(1);
+    expect(starts(opt.update(frame(41, { pressed: { skill1: true } }), []).events)).toHaveLength(1);
+  });
+
+  it('still swallows an echo that arrives after the deadline', () => {
+    const opt = new OptimisticActions();
+    opt.update(frame(0, { pressed: { attack: true }, confirmWithin: 5 }), []);
+    opt.update(frame(6), []);
+    const echo: CombatEvent = {
+      type: 'skillStart',
+      tick: 112,
+      caster: 'pl_me',
+      skillId: 'sword.basic1',
+      x: 0,
+      z: 0,
+      facing: 0,
+    };
+    expect(opt.update(frame(12), [echo]).events).toEqual([]);
   });
 });

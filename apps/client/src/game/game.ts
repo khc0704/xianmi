@@ -72,6 +72,8 @@ const TEXT_LIFT = 0.15;
 const MUTE_STORAGE_KEY = 'xianmi.muted';
 const UI_MAX_DT = 0.1;
 const ENGAGE_RADIUS = 10;
+const CONFIRM_MIN_TICKS = 15;
+const CONFIRM_SLACK_MS = 300;
 const LINK_TEXT: Record<LinkState, StringKey> = {
   connecting: 'netConnecting',
   reconnecting: 'netReconnecting',
@@ -83,6 +85,11 @@ type Aim =
   | { kind: 'none' }
   | { kind: 'point'; x: number; z: number }
   | { kind: 'direction'; x: number; z: number };
+
+function confirmWithinTicks(rttMs: number): number {
+  const ms = 2 * (Number.isFinite(rttMs) ? rttMs : 0) + CONFIRM_SLACK_MS;
+  return Math.max(CONFIRM_MIN_TICKS, Math.ceil(ms / (MOVEMENT_DT * 1000)));
+}
 
 function seedFromUrl(): number {
   const raw = Number(new URLSearchParams(location.search).get('seed'));
@@ -444,7 +451,7 @@ export class Game {
         {
           frameTick: frame.tick,
           selfTick: frame.selfTick,
-          confirmedTick: net.lastSnapshotTick,
+          confirmWithin: confirmWithinTicks(net.client.clock.rttMs),
           self: frame.self,
           pressed,
           aimX: aim.x,

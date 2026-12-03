@@ -6,8 +6,9 @@ import {
   MeshBasicNodeMaterial,
   MeshStandardNodeMaterial,
   Vector3,
+  type Node,
 } from 'three/webgpu';
-import { attribute, cameraPosition, cross, float, length, mix, normalize, smoothstep, time, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, cross, float, length, mix, normalize, smoothstep, step, time, uv, vec2, vec3 } from 'three/tsl';
 import { rimRadius } from '@xianmi/shared';
 import { blob } from './flora';
 import { mergeGeometries, paint } from './geometry';
@@ -18,7 +19,7 @@ import { rng } from './random';
 
 const WATERFALL_THETA = 1.25;
 const HALF_WIDTH = 1.05;
-const RUNNEL = 2.4;
+const RUNNEL = 7;
 
 export function waterfallLip(): { at: Vector3; flow: Vector3 } {
   const flow = new Vector3(Math.cos(WATERFALL_THETA), 0, Math.sin(WATERFALL_THETA));
@@ -30,7 +31,7 @@ const LAUNCH_SPEED = 3.2;
 
 function sheetGeometry(at: Vector3, flow: Vector3, halfWidth: number): BufferGeometry {
   const side = new Vector3(-flow.z, 0, flow.x);
-  const runnelRows = 4;
+  const runnelRows = 10;
   const rows = runnelRows + 32;
   const cols = 6;
   const pos: number[] = [];
@@ -46,7 +47,7 @@ function sheetGeometry(at: Vector3, flow: Vector3, halfWidth: number): BufferGeo
       const a = j / cols - 0.5;
       p.copy(at)
         .addScaledVector(flow, fallRow < 0 ? (fallRow / runnelRows) * RUNNEL : LAUNCH_SPEED * tau + Math.cos(a * Math.PI) * 0.25 * tau)
-        .addScaledVector(side, a * halfWidth * 2 * (fallRow < 0 ? 0.75 + 0.25 * (1 + fallRow / runnelRows) : spread));
+        .addScaledVector(side, a * halfWidth * 2 * (fallRow < 0 ? 0.55 + 0.45 * (1 + fallRow / runnelRows) : spread) + (fallRow < 0 ? Math.sin(fallRow * 0.9) * 0.35 : 0));
       p.y = fallRow < 0 ? 0.03 : 0.03 - 4.9 * tau * tau;
       pos.push(p.x, p.y, p.z);
       uvs.push(j / cols, fallRow < 0 ? (fallRow / runnelRows) * 0.08 : t);
@@ -78,7 +79,8 @@ function sheetMaterial(): MeshStandardNodeMaterial {
   const streak = surfaceNoiseAt(vec2(across.mul(2.2), fall.mul(0.45).sub(time.mul(0.32))), 'g');
   const fine = surfaceNoiseAt(vec2(across.mul(5), fall.mul(1.6).sub(time.mul(0.9))), 'b');
   const foam = smoothstep(0.3, 0.7, streak.mul(0.7).add(fine.mul(0.3)));
-  const whiten = foam.mul(0.6).add(fall.mul(0.5)).clamp(0, 1);
+  const onGround = step(fall, 0);
+  const whiten = foam.mul(mix(float(0.6), float(0.22), onGround)).add(fall.mul(0.5)).clamp(0, 1);
   m.colorNode = mix(surfaceColor('water'), surfaceColor('foam'), whiten);
   m.roughnessNode = float(0.3);
   m.metalnessNode = float(0);
@@ -158,6 +160,8 @@ function lipRocks(at: Vector3, flow: Vector3): BufferGeometry {
     [1.95, 0.1, 0.85, 7],
     [-2.8, -0.4, 0.6, 11],
     [2.9, -0.5, 0.55, 13],
+    [-0.9, -RUNNEL - 0.3, 0.42, 17],
+    [0.7, -RUNNEL - 0.1, 0.36, 19],
   ];
   return mergeGeometries(
     spots.map(([s, f, size, seed]) => {
@@ -167,6 +171,15 @@ function lipRocks(at: Vector3, flow: Vector3): BufferGeometry {
       return paint(g, 0.6);
     }),
   );
+}
+
+export function runnelDistanceTSL(p: Node<'vec2'>): Node<'float'> {
+  const { at, flow } = waterfallLip();
+  const a = vec2(at.x, at.z);
+  const d = vec2(flow.x, flow.z);
+  const rel = p.sub(a);
+  const along = rel.dot(d).clamp(-RUNNEL, 0);
+  return length(rel.sub(d.mul(along)));
 }
 
 export interface Waterfall {

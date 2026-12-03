@@ -671,7 +671,7 @@
 @keyframes xm-auto-badge-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -8px);
+    translate: 0 -8px;
   }
 }
 .xm-chud:has(> .xm-net-status:not([hidden])) > .xm-auto-badge {
@@ -754,7 +754,7 @@
 @keyframes xm-net-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -6px);
+    translate: 0 -6px;
   }
 }
 @keyframes xm-net-pulse {
@@ -769,4 +769,21 @@
       0 0 0 2px rgba(5, 11, 14, 0.7),
       0 0 14px 2px rgba(255, 90, 50, 0.55);
   }
+}
+
+@media (max-height: 480px) {
+  .xm-auto-badge {
+    padding: 4px 14px 5px 10px;
+  }
+  .xm-auto-badge-label {
+    font-size: var(--xm-fs-md);
+  }
+  .xm-chud:has(> .xm-auto-badge:not([hidden])) > .xm-banner {
+    top: 30%;
+  }
+}
+:has(> .xm-touch) > .xm-chud > .xm-auto-badge,
+:has(> .xm-touch) > .xm-chud > .xm-net-status {
+  left: calc(env(safe-area-inset-left, 0px) + clamp(150px, 26vw, 220px) + 113px);
+  transform: none;
 }

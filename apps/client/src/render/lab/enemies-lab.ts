@@ -341,7 +341,7 @@ async function main(): Promise<void> {
   gfx.renderer.toneMappingExposure = num('exposure', 1);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
-  const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero');
+  const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero' || mode === 'poses');
   const defs =
     mode === 'single'
       ? [singleStation()]

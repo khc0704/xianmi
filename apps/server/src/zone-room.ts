@@ -767,10 +767,9 @@ export class ZoneRoom {
   private updateEvery(d2: number, current: number): number {
     const r = this.opts.updateRates;
     if (!r) return 1;
-    const slack = (every: number) => (current <= every ? RATE_HYSTERESIS_M : 0);
-    const near = r.nearRadius + slack(1);
+    const near = current === 1 ? r.nearRadius + RATE_HYSTERESIS_M : r.nearRadius;
     if (d2 <= near * near) return 1;
-    const mid = r.midRadius + slack(r.midEvery);
+    const mid = current <= r.midEvery ? r.midRadius + RATE_HYSTERESIS_M : r.midRadius;
     if (d2 <= mid * mid) return r.midEvery;
     return r.farEvery;
   }
