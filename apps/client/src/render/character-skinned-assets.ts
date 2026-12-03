@@ -304,6 +304,7 @@ function buildTemplate(gltf: GLTF): CultivatorTemplate {
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const HERO_SKIN = { color: '#ffffff', rough: 0.5, metal: 0, glow: 0, aux: 2 };
 
 function counterpart(bone: string, rig: Rig): string {
@@ -312,10 +313,40 @@ function counterpart(bone: string, rig: Rig): string {
   return 'pelvis';
 }
 
-function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig): void {
+type Shift = (bone: string) => Vec3;
+const CROWN_SEAT: Vec3 = [0, -0.03, 0.01];
+
+function topOf(rig: Rig, bone: string): Vec3 {
+  const p = new Vector3();
+  let best: Vec3 = [0, -Infinity, 0];
+  for (const mesh of rig.meshes) {
+    const pos = mesh.geometry.getAttribute('position');
+    const si = mesh.geometry.getAttribute('skinIndex');
+    const sw = mesh.geometry.getAttribute('skinWeight');
+    for (let v = 0; v < pos.count; v++) {
+      let k = 0;
+      for (let j = 1; j < 4; j++) if (sw.getComponent(v, j) > sw.getComponent(v, k)) k = j;
+      if (rig.bones[si.getComponent(v, k)]!.name !== bone) continue;
+      p.fromBufferAttribute(pos, v).applyMatrix4(rig.dequant);
+      if (p.y > best[1]) best = [0, p.y, p.z];
+    }
+  }
+  return best;
+}
+
+function heroShift(from: Rig, to: Rig): Shift {
+  const joint = (bone: string): Vec3 => sub(to.dress.joint(bone), from.dress.joint(bone));
+  const special = new Map<string, Vec3>([
+    ['Head', add(sub(topOf(to, 'Head'), topOf(from, 'Head')), CROWN_SEAT)],
+    ['spine_03', joint('neck_01')],
+  ]);
+  return (bone) => special.get(bone) ?? joint(bone);
+}
+
+function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig, shift: Shift): void {
   const map = from.bones.map((b) => {
     const name = counterpart(b.name, to);
-    return { index: to.dress.bone(name), offset: sub(to.dress.joint(name), from.dress.joint(name)) };
+    return { index: to.dress.bone(name), offset: shift(name) };
   });
   for (const g of parts) {
     const pos = g.getAttribute('position');
@@ -338,14 +369,14 @@ function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig): void {
   }
 }
 
-function heroBody(hero: Rig, mannequin: Rig): BufferGeometry {
+function heroBody(hero: Rig, mannequin: Rig, shift: Shift): BufferGeometry {
   const src = hero.meshes[0]!.geometry;
   const pos = src.getAttribute('position');
   const nrm = src.getAttribute('normal');
   const tex = src.getAttribute('uv');
   const si = src.getAttribute('skinIndex');
   const sw = src.getAttribute('skinWeight');
-  const back = hero.bones.map((b) => sub(mannequin.dress.joint(counterpart(b.name, mannequin)), hero.dress.joint(b.name)));
+  const back = hero.bones.map((b) => sub([0, 0, 0], shift(counterpart(b.name, mannequin))));
   const count = pos.count;
   const position = new Float32Array(count * 3);
   const normal = new Float32Array(count * 3);
@@ -377,7 +408,7 @@ function heroBody(hero: Rig, mannequin: Rig): BufferGeometry {
     const bone = hero.bones[best]!.name;
     n.fromBufferAttribute(nrm, v).normalize();
     const s = bodySurface(bone, q, n);
-    const skin = bone === 'Head' || s === CULTIVATOR_PALETTE.skin;
+    const skin = bone === 'Head' || bone === 'neck_01' || s === CULTIVATOR_PALETTE.skin;
     surfaces[v] = skin ? HERO_SKIN : s;
     if (!skin) p.addScaledVector(n, bodyInflation(bone, q));
     position.set([p.x, p.y, p.z], v * 3);
@@ -414,17 +445,18 @@ function scalePelvis(clips: AnimationClip[], from: Object3D, to: Object3D, ratio
 function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
   const mannequin = rigFrom(base, 'cultivator-rig');
   const hero = rigFrom(heroGltf, 'hero-rig');
-  const dress = dressParts(mannequin.dress, { hands: false, locks: false });
-  retargetDress(dress, mannequin, hero);
-  const geometry = mergeParts([heroBody(hero, mannequin), ...dress]);
+  const shift = heroShift(mannequin, hero);
+  const dress = dressParts(mannequin.dress, { hands: false, face: false });
+  retargetDress(dress, mannequin, hero, shift);
+  const geometry = mergeParts([heroBody(hero, mannequin, shift), ...dress]);
   const map = (hero.meshes[0]!.material as MeshStandardMaterial).map;
   if (!map) throw new Error('hero-rig: body has no base colour texture');
 
   const leg = (r: Rig) => r.dress.joint('thigh_l')[1] - r.dress.joint('foot_l')[1];
   const stride = leg(hero) / leg(mannequin);
   scalePelvis(base.animations, mannequin.byName.get('pelvis')!, hero.byName.get('pelvis')!, stride);
-  const chest = sub(hero.dress.joint('spine_03'), mannequin.dress.joint('spine_03'));
-  const backHilt: Vec3 = [BACK_HILT[0] + chest[0], BACK_HILT[1] + chest[1], BACK_HILT[2] + chest[2]];
+  const chest = shift('spine_03');
+  const backHilt = add(BACK_HILT, chest);
 
   for (const m of mannequin.meshes) {
     m.removeFromParent();

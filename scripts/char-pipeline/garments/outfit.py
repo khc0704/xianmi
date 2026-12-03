@@ -54,7 +54,7 @@ class Skirt:
         blend = smoothstep(self.lm.seat + 0.05, self.lm.seat - 0.02, z)
         return np.where(below, np.maximum(base, hipr), base * (1 - blend) + np.maximum(base, hipr) * blend)
 
-    def surface(self, z_top, hem_front, hem_back, theta_rows, offset, flare, rows):
+    def surface(self, z_top, hem_front, hem_back, theta_rows, offset, flare, rows, extra=lambda th, z: 0.0):
         s = np.linspace(0, 1, rows) ** 1.15
         P = []
         T = []
@@ -66,7 +66,8 @@ class Skirt:
             t = np.clip((self.lm.seat - z) / (self.lm.seat - hem), 0, 1)
             fl = np.where(np.cos(th) > 0, flare[0] * np.cos(th) ** 2, flare[2] * np.cos(th) ** 2) + flare[1] * np.sin(th) ** 2
             off = offset[0] + (offset[1] - offset[0]) * smoothstep(z_top, self.lm.seat, z)
-            r = r + off + fl * t ** 1.35
+            u = np.clip((self.lm.seat - z) / (self.lm.seat - self.lm.ankle), 0, 1)
+            r = r + off + fl * u ** 1.35 + extra(th, z)
             P.append(np.array([0.0, self.lm.cy, 0.0]) + direction(th) * r[:, None] + np.stack([np.zeros_like(z), np.zeros_like(z), z], 1))
             T.append(t)
         return np.array(P), np.array(T)
@@ -82,13 +83,19 @@ def fold_field(theta, t, k=16, seed=0):
     return f * t ** 1.2
 
 
-def apply_folds(piece, lm, amp, k, seed, top=None):
+FOLD_K, FOLD_SEED = 14, 3
+
+
+def apply_folds(piece, lm, amp):
     V = piece.V
     rel = V - np.array([0.0, lm.cy, 0.0])
     th = np.arctan2(rel[:, 0], -rel[:, 1])
     radial = normalize(rel * np.array([1, 1, 0]))
-    t = np.clip((lm.seat - V[:, 2]) / (lm.seat - (top if top is not None else 0.1)), 0, 1)
-    V += radial * (amp * fold_field(th, t, k, seed))[:, None]
+    u = np.clip((lm.seat - V[:, 2]) / (lm.seat - lm.ankle), 0, 1)
+    front = 0.55 + 0.45 * np.sin(th) ** 2 + 0.2 * np.clip(-np.cos(th), 0, None)
+    f = fold_field(th, u, FOLD_K, FOLD_SEED) * front
+    V += radial * (amp * f)[:, None]
+    V[:, 2] -= 0.25 * amp * f * u
 
 
 def panel_ramp(lm, z):
@@ -107,13 +114,13 @@ def robe_skirt(body, lm, sk):
     pieces = []
     for name, lo, hi, bind in (('robe_skirt_f', 0.0, theta_s, PANEL_F), ('robe_skirt_b', theta_s, np.pi, PANEL_B)):
         cols = 12
-        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.06, lm.ankle + 0.03, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.06, 0.11, 0.12), 15)
+        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.07, 0.12, 0.13), 15)
         P = hem_rim(P, lm, 0.006)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         p.trims.append(('hem', P[-2]))
         p.orient(body)
         p.mirror_half = True
-        p.post = lambda q: apply_folds(q, lm, 0.016, 18, 3, lm.ankle)
+        p.post = lambda q: apply_folds(q, lm, 0.03)
         pieces.append(p)
     return pieces
 
@@ -126,7 +133,9 @@ def coat_skirt(body, lm, sk):
         ('coat_skirt_b', lambda s: theta_s, np.pi, PANEL_B),
     ):
         cols = 11
-        P, T = sk.surface(lm.sash_hi - 0.03, lm.knee - 0.1, lm.knee - 0.14, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), (0.02, 0.034), (0.05, 0.1, 0.11), 11)
+        hem = lm.knee - 0.12
+        bell = lambda th, z: (0.025 + 0.03 * np.sin(th) ** 2) * np.clip((lm.seat - z) / (lm.seat - hem), 0, 1) ** 2
+        P, T = sk.surface(lm.sash_hi - 0.03, hem + 0.02, hem - 0.02, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), (0.02, 0.036), (0.07, 0.12, 0.13), 12, extra=bell)
         P = hem_rim(P, lm, 0.007)
         if name == 'coat_skirt_f':
             rel = P[:, 0] - np.array([0.0, lm.cy, 0.0])
@@ -138,7 +147,7 @@ def coat_skirt(body, lm, sk):
             p.trims.append(('edge', P[:, 1]))
         p.orient(body)
         p.mirror_half = True
-        p.post = lambda q: apply_folds(q, lm, 0.022, 18, 3, lm.ankle)
+        p.post = lambda q: apply_folds(q, lm, 0.037)
         pieces.append(p)
     return pieces
 
@@ -188,7 +197,7 @@ def leg_rings(body, lm, side, zs, offsets, n, phase=0.0):
 
 def trousers(body, lm):
     zs = np.array([lm.hip + 0.05, lm.slit, lm.slit - 0.1, lm.slit - 0.2, (lm.slit - 0.2 + lm.knee) / 2, lm.knee + 0.06, lm.knee - 0.02])
-    offs = np.array([0.012, 0.018, 0.026, 0.028, 0.026, 0.018, 0.008])
+    offs = np.array([0.006, 0.01, 0.013, 0.014, 0.013, 0.011, 0.007])
     P = leg_rings(body, lm, 'l', zs, offs, 14)
     p = grid('trousers', P, 'trousers', closed=True)
     p.orient(body)
@@ -326,6 +335,16 @@ def coat_torso(body, lm):
     V = relax(body, V, F, off, iters=16, center=np.abs(V[:, 0]) < 1e-6, boundary_iters=10)
     V, F = half(V, F)
     p = Piece('coat_torso', V, F, 'coat_teal')
+    from accessories import boundary_loops
+    from atlas import seam_path
+    loops = boundary_loops(V, F)
+    arm_loop = [l for l in loops if not (np.abs(V[l, 0]) < 1e-6).any()][0]
+    p.armhole = V[arm_loop + arm_loop[:1]]
+    low = arm_loop[int(np.argmin(V[arm_loop, 2]))]
+    zmin = V[:, 2].min()
+    bottom = [i for i in range(len(V)) if V[i, 2] < zmin + 0.004]
+    side = min(bottom, key=lambda i: abs(np.arctan2(V[i, 0], -(V[i, 1] - lm.cy)) - np.pi / 2))
+    p.seams = seam_path(V, F, low, side)
     p.orient(body)
     p.mirror_half = True
     p.density = 1.5
@@ -409,6 +428,8 @@ def bracers(body, lm):
         c = P[i].mean(0)
         P[i] = c + (P[i] - c) * 0.88
     p = grid('bracer', P, 'leather_dark', closed=True)
+    p.span = (x0, x1)
+    p.axis = arm_frame(lm)
     for i in range(len(p.F)):
         r = i // 12
         if 3 <= r <= 5 or 7 <= r <= 9:

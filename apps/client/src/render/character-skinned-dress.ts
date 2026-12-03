@@ -176,7 +176,7 @@ function sleeves(r: DressRig, hands: boolean): BufferGeometry[] {
 
 const HEAD_TOP = 1.83;
 
-function hair(r: DressRig, locks: boolean): BufferGeometry[] {
+function hair(r: DressRig, face: boolean): BufferGeometry[] {
   const head = r.bone('Head');
   const tail = r.bone('hair');
   const parts: BufferGeometry[] = [
@@ -185,7 +185,7 @@ function hair(r: DressRig, locks: boolean): BufferGeometry[] {
     paint(ellipsoid([0.038, 0.05, 0.013], [0, HEAD_TOP + 0.09, 0.022], [-0.2, 0, 0], 8, 6), S.gold),
     paint(limb([0.125, HEAD_TOP + 0.065, -0.035], [-0.125, HEAD_TOP + 0.065, -0.035], 0.01, 0.008, 6, 2), S.jade),
   ];
-  for (const side of locks ? [1, -1] : []) {
+  for (const side of face ? [1, -1] : []) {
     parts.push(paint(ellipsoid([0.026, 0.0065, 0.008], [side * 0.035, 1.718, 0.108], [0, 0, side * -0.2], 8, 4), S.hair));
     parts.push(paint(ellipsoid([0.012, 0.008, 0.006], [side * 0.033, 1.69, 0.108], [0, 0, 0], 8, 4), S.hair));
   }
@@ -262,9 +262,9 @@ export function weaponParts(r: DressRig): BufferGeometry[] {
 
 export interface DressOptions {
   hands?: boolean;
-  locks?: boolean;
+  face?: boolean;
 }
 
 export function dressParts(r: DressRig, o: DressOptions = {}): BufferGeometry[] {
-  return [skirt(r), ...sash(r), ...collar(r), ...sleeves(r, o.hands ?? true), ...hair(r, o.locks ?? true), ...scabbard(r), swordPart(r)];
+  return [skirt(r), ...sash(r), ...collar(r), ...sleeves(r, o.hands ?? true), ...hair(r, o.face ?? true), ...scabbard(r), swordPart(r)];
 }

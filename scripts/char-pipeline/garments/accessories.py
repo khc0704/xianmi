@@ -1,8 +1,8 @@
 import numpy as np
 
-from fitting import Surface, adjacency, cast, normalize, smoothstep
+from fitting import Surface, adjacency, cast, normalize, relax, smoothstep
 from outfit import FRONT, UP, direction, panel_ramp, surf_pt
-from piece import FOLLOW, PANEL_F, RIGID, SURF, Piece, grid, merge, resample
+from piece import FOLLOW, PANEL_F, RIGID, SURF, Piece, grid, merge, resample, subdivide
 
 X = np.array([1.0, 0.0, 0.0])
 Y = np.array([0.0, 1.0, 0.0])
@@ -148,6 +148,7 @@ def coat_collar(body, lm, coat):
     surf = Surface.from_faces(coat.V, coat.F)
     p = band('coat_collar', surf, path + surf_normal(surf, path) * 0.003, np.array([1.0, 0.0, -1.0]), 0.05, 0.004, 'coat_band', rim=0.007, lift_surface=surf, rows=3)
     p.V[np.abs(p.V[:, 0]) < 2e-3, 0] = 0.0
+    p.path = path
     p.orient(body)
     p.mirror_half = True
     p.density = 1.8
@@ -163,7 +164,7 @@ def pauldron(body, lm):
     a = lm.J['upperarm_l']
     axis = normalize(lm.J['hand_l'] - a)
     pieces = []
-    lames = [(0.115, 0.255, 1.35, 0.036, 'bronze'), (0.215, 0.31, 1.25, 0.031, 'leather_dark'), (0.275, 0.355, 1.15, 0.027, 'leather_dark')]
+    lames = [(0.085, 0.27, 1.5, 0.042, 'bronze'), (0.225, 0.33, 1.42, 0.036, 'leather_dark'), (0.29, 0.385, 1.32, 0.031, 'leather_dark')]
     for k, (x0, x1, half, off, surf) in enumerate(lames):
         cols, rows = 11, 4
         phis = np.linspace(-half, half, cols)
@@ -172,14 +173,14 @@ def pauldron(body, lm):
             s = r / (rows - 1)
             row = []
             for phi in phis:
-                scallop = 0.022 * (phi / half) ** 2
+                scallop = 0.03 * (phi / half) ** 2
                 x = x0 + (x1 - scallop - x0) * s
                 c = a + axis * (x - a[0]) / axis[0]
                 d = np.cos(phi) * UP + np.sin(phi) * FRONT
                 hit, nrm = cast(body, c + d * 0.4, -d)
                 if hit is None:
                     hit, nrm = c + d * 0.06, d
-                dome = 0.006 * np.sin(np.pi * s)
+                dome = 0.012 * np.sin(np.pi * s) * np.cos(phi / half * 1.2)
                 row.append(hit + d * (off + dome))
             P.append(row)
         P = np.array(P)
@@ -187,6 +188,8 @@ def pauldron(body, lm):
         rim = P[-1] + normalize(P[-1] - c_end) * -0.006
         P = np.concatenate([P, rim[None]], 0)
         p = grid(f'pauldron_{k}', P, surf, bind=FOLLOW)
+        p.lower = P[-2]
+        p.center = a
         for i in range(len(p.F)):
             if i // (cols - 1) >= rows - 2:
                 p.surf[i] = SURF['bronze']
@@ -210,6 +213,10 @@ def chest_strap(body, lm):
     rows = [body.push_out(r_, 0.024) for r_ in rows]
     P = np.array(rows)
     p = grid('chest_strap', P, 'leather_brown', closed=True)
+    p.edges = [np.concatenate([r_, r_[:1]]) for r_ in P]
+    mid = P.mean(0)
+    front = mid[(mid[:, 1] < lm.cy) ]
+    p.buckle = front[np.argmin(np.abs(front[:, 0] + 0.01))]
     p.orient(body)
     p.density = 1.4
     return [p]
@@ -230,10 +237,14 @@ def belt(body, lm, sk):
             x_guess = d[0] * 0.16
             z = zc + slope * x_guess + dz
             base = np.max([sk.radius(zz, t) for zz in (lm.sash_lo, (lm.sash_lo + lm.sash_hi) / 2, lm.sash_hi)])
-            row.append(np.array([0.0, lm.cy, z]) + d * (base + 0.04))
+            row.append(np.array([0.0, lm.cy, z]) + d * (base + 0.037))
         rows.append(row)
     P = np.array(rows)
     p = grid('belt', P, 'leather_brown', closed=True)
+    p.edges = [np.concatenate([r_, r_[:1]]) for r_ in P]
+    mid = P.mean(0)
+    front = mid[mid[:, 1] < lm.cy]
+    p.buckle = front[np.argmin(np.abs(front[:, 0] - 0.045))]
     p.orient(body)
     p.density = 1.3
     return [p]
@@ -296,40 +307,50 @@ def disc_piece(name, c, facing, r_out, r_in, thick, surf):
 
 def boots(body, lm):
     foot = lm.J['foot_l']
-    ball = lm.J['ball_l']
     fx = foot[0]
-    pts = body.V[(body.V[:, 2] < 0.12) & (body.V[:, 0] > 0.02)]
-    toe_y = pts[:, 1].min()
-    heel_y = pts[:, 1].max()
-    path = [
-        np.array([fx, foot[1] - 0.005, lm.ankle + 0.13]),
-        np.array([fx, foot[1] - 0.003, lm.ankle + 0.06]),
-        np.array([fx, foot[1] - 0.012, 0.075]),
-        np.array([fx, foot[1] - 0.045, 0.058]),
-        np.array([fx + 0.003, (foot[1] + ball[1]) / 2 - 0.01, 0.05]),
-        np.array([fx + 0.006, ball[1], 0.042]),
-        np.array([fx + 0.008, ball[1] - 0.04, 0.036]),
-        np.array([fx + 0.008, toe_y + 0.012, 0.03]),
+    pts = body.V[(body.V[:, 2] < 0.06) & (body.V[:, 0] > 0.02)]
+    toe_y, heel_y = pts[:, 1].min(), pts[:, 1].max()
+    xlo, xhi = pts[:, 0].min(), pts[:, 0].max()
+    mid = np.array([(xlo + xhi) / 2, (toe_y + heel_y) / 2])
+    half_l, half_w = (heel_y - toe_y) / 2 + 0.014, (xhi - xlo) / 2 + 0.012
+    ankle = body.V[(np.abs(body.V[:, 2] - lm.ankle - 0.03) < 0.01) & (body.V[:, 0] > 0.02)]
+    ac = np.array([(ankle[:, 0].min() + ankle[:, 0].max()) / 2, (ankle[:, 1].min() + ankle[:, 1].max()) / 2])
+    th = np.radians(np.arange(0, 360, 30))
+    d = np.stack([np.sin(th), -np.cos(th)], 1)
+
+    def ellipse(z, cx, cy, ax, ay, toe=1.0):
+        out = []
+        for (dx, dy) in d:
+            k = toe if dy < 0 else 1.0
+            out.append([cx + dx * ax, cy + dy * ay * k, z])
+        return out
+
+    rings = [
+        ellipse(-0.004, mid[0], mid[1], half_w + 0.006, half_l + 0.012, 1.12),
+        ellipse(0.016, mid[0], mid[1], half_w + 0.01, half_l + 0.016, 1.12),
+        ellipse(0.062, mid[0], mid[1] + 0.01, half_w * 0.98, half_l * 0.95, 1.05),
+        ellipse(lm.ankle + 0.01, ac[0], ac[1], 0.058, 0.064),
+        ellipse(lm.ankle + 0.125, ac[0], ac[1] - 0.004, 0.056, 0.058),
     ]
-    path = resample(np.array(path), 11)
-    T = normalize(np.gradient(path, axis=0))
-    n = 14
-    th = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    rings = []
-    prev = X
-    for i, (c, t) in enumerate(zip(path, T)):
-        a = normalize(prev - t * (prev @ t))
-        prev = a
-        r, ref, side = body.ring(c, t, a, th, keep=lambda p, c=c: (np.linalg.norm(p - c, axis=1) < 0.13) & (p[:, 0] > 0.01) & (p[:, 2] < 0.3))
-        off = 0.012 if i < 2 else 0.008
-        ring = body.ring_points(c, t, a, th, r + off)
-        ring[:, 2] = np.maximum(ring[:, 2], 0.0)
-        rings.append(ring)
-    tip = path[-1] + T[-1] * 0.012
-    tip[2] = 0.028
-    rings.append(np.repeat(tip[None], n, 0))
-    P = np.array(rings)
-    p = grid('boot', P, 'boot', closed=True)
+    V = [p for r in rings for p in r]
+    F = []
+    n = len(th)
+    for k in range(len(rings) - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            F.append([k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i])
+    F.append(list(range(n - 1, -1, -1)))
+    V, F = subdivide(np.array(V), F, 1)
+    V = body.push_out(V, 0.01)
+    V = relax(body, V, F, 0.009, iters=8, rate=0.15, boundary_iters=2, floor=-0.004)
+    p = Piece('boot', V, F, 'boot')
+    from atlas import seam_path
+    loops = boundary_loops(V, F)
+    top = loops[0]
+    back = top[int(np.argmax(V[top, 1]))]
+    sole = int(np.argmin(V[:, 2] + np.abs(V[:, 1] - mid[1]) * 0.2))
+    p.seams = seam_path(V, F, back, sole)
+    p.top = V[:, 2].max()
     p.orient(body)
     p.mirror_half = True
     p.density = 0.9

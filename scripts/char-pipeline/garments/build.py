@@ -11,6 +11,7 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
 import accessories  # noqa: E402
+import hair  # noqa: E402
 import outfit  # noqa: E402
 import preview  # noqa: E402
 from fitting import Body  # noqa: E402
@@ -92,6 +93,7 @@ def main():
     lm, sk, pieces = outfit.build(body)
     coat = next(p for p in pieces if p.name == 'coat_torso')
     pieces += accessories.build(body, lm, sk, coat)
+    pieces += hair.build(body)
     pieces = finish_geometry(pieces, lm)
     if a.only:
         pieces = [p for p in pieces if p.name in a.only.split(',')]

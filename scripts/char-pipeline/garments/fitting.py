@@ -237,7 +237,7 @@ def laplacian(V, E, mask_edges=None):
     return np.where(deg[:, None] > 0, acc / np.maximum(deg, 1)[:, None] - V, 0.0)
 
 
-def relax(body, V, faces, offset, iters=12, rate=0.5, pin=None, boundary_rate=0.3, center=None, boundary_iters=0):
+def relax(body, V, faces, offset, iters=12, rate=0.5, pin=None, boundary_rate=0.3, center=None, boundary_iters=0, floor=None):
     V = np.array(V, float)
     E, bnd = adjacency(len(V), faces)
     on_bnd = np.zeros(len(V), bool)
@@ -252,6 +252,8 @@ def relax(body, V, faces, offset, iters=12, rate=0.5, pin=None, boundary_rate=0.
         V = body.push_out(V, offset)
         if center is not None:
             V[center, 0] = 0.0
+        if floor is not None:
+            V[:, 2] = np.maximum(V[:, 2], floor)
     for _ in range(boundary_iters):
         V = V + laplacian(V, E, bnd) * 0.5
         V = body.push_out(V, offset)

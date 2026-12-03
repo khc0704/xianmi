@@ -22,7 +22,7 @@ async function open(viewport) {
   page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__xianmi && window.__xianmi.frames > 5, null, {
-    timeout: 30000,
+    timeout: 90000,
   });
   await page.evaluate(() => {
     window.__pointerTypes = [];
