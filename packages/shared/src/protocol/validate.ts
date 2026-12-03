@@ -136,6 +136,9 @@ function checkC2S(raw: unknown): C2SMessage {
   switch (o.t) {
     case 'input':
       return checkInput(o);
+    case 'auto':
+      exactKeys(o, ['t', 'on'], [], 'auto');
+      return { t: 'auto', on: bool(o.on, 'auto.on') };
     case 'ping':
       exactKeys(o, ['t', 'id', 'ct'], [], 'ping');
       return {
@@ -252,11 +255,13 @@ function checkCooldowns(raw: unknown, what: string): Cooldowns {
 
 function checkSelf(raw: unknown, what: string): SelfView {
   const o = obj(raw, what);
-  return {
+  exactKeys(o, ['state', 'combat', 'cooldowns'], ['auto'], what);
+  const self = {
     state: checkMovementState(o.state, `${what}.state`),
     combat: checkCombatView(o.combat, `${what}.combat`),
     cooldowns: checkCooldowns(o.cooldowns, `${what}.cooldowns`),
   };
+  return o.auto === undefined ? self : { ...self, auto: bool(o.auto, `${what}.auto`) };
 }
 
 function checkEnter(raw: unknown, what: string): EntityEnter {

@@ -57,6 +57,7 @@ export function roomOptions(overrides: Partial<ZoneRoomOptions> = {}): ZoneRoomO
     spawn: { x: 0, z: 0, radius: 0 },
     seed: 7,
     respawnSeconds: 3,
+    autoplayLeash: 15,
     random: seededRandom(1),
     ...overrides,
   };

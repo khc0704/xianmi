@@ -137,17 +137,21 @@ function unpackState(raw: unknown): unknown {
 }
 
 function packSelf(y: SelfView): unknown[] {
-  return [packState(y.state), packCombat(y.combat), COMBAT_BUTTONS.map((b) => y.cooldowns[b])];
+  const packed: unknown[] = [packState(y.state), packCombat(y.combat), COMBAT_BUTTONS.map((b) => y.cooldowns[b])];
+  if (y.auto !== undefined) packed.push(y.auto ? 1 : 0);
+  return packed;
 }
 
 function unpackSelf(raw: unknown): unknown {
-  if (!Array.isArray(raw) || raw.length !== 3) return raw;
+  if (!Array.isArray(raw) || raw.length < 3 || raw.length > 4) return raw;
   const cd = raw[2];
   const cooldowns =
     Array.isArray(cd) && cd.length === COMBAT_BUTTONS.length
       ? Object.fromEntries(COMBAT_BUTTONS.map((b, i) => [b, cd[i]]))
       : cd;
-  return { state: unpackState(raw[0]), combat: unpackCombat(raw[1]), cooldowns };
+  const self: Record<string, unknown> = { state: unpackState(raw[0]), combat: unpackCombat(raw[1]), cooldowns };
+  if (raw.length === 4) self.auto = raw[3] === 1 ? true : raw[3] === 0 ? false : raw[3];
+  return self;
 }
 
 function packEnter(e: EntityEnter): unknown[] {

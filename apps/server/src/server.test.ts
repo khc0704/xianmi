@@ -248,6 +248,23 @@ describe('server integration', () => {
     expect(b.c.invalid).toEqual([]);
   });
 
+  it('a client toggles server-side autoplay for its own character; malformed toggles strike', async () => {
+    const server = await boot({ strikeLimit: 100 });
+    const { c, welcome } = await TestClient.join(server.url, '掛');
+    c.send(JSON.stringify({ t: 'auto', on: true }));
+    await c.waitFor((m) => (m.t === 'snap' && m.you.auto === true ? m : undefined));
+    expect(server.world.lines[0]!.get(welcome.id)?.autoplay).toBeDefined();
+
+    for (const b of ['{"t":"auto"}', '{"t":"auto","on":1}', '{"t":"auto","on":true,"leash":500}', '{"t":"auto","on":"yes"}']) {
+      c.send(b);
+    }
+    await expect.poll(() => server.metrics.counters.get('conn.strike')).toBeGreaterThanOrEqual(4);
+
+    c.send(JSON.stringify({ t: 'auto', on: false }));
+    await expect.poll(() => server.world.lines[0]!.get(welcome.id)?.autoplay).toBeUndefined();
+    expect(c.invalid).toEqual([]);
+  });
+
   it('announces the PvP mode in the welcome', async () => {
     const server = await boot({ pvpMode: 'duel' });
     const { welcome } = await TestClient.join(server.url, '決');

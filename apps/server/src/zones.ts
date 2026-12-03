@@ -5,6 +5,7 @@ export interface ZoneDefinition {
   walkable?: CombatWorldOptions['walkable'];
   isLand: (x: number, z: number) => boolean;
   spawnRegions: readonly SpawnRegionConfig[];
+  autoplayLeash: number;
 }
 
 const pack = (id: string, x: number, z: number, radius: number, packs: number): SpawnRegionConfig => ({
@@ -31,10 +32,10 @@ export const QINGYUN_SPAWN_REGIONS: readonly SpawnRegionConfig[] = [
 ];
 
 export const ZONES: Readonly<Record<string, ZoneDefinition>> = {
-  qingyun: { walkable: PLATEAU_WALKABLE, isLand, spawnRegions: QINGYUN_SPAWN_REGIONS },
+  qingyun: { walkable: PLATEAU_WALKABLE, isLand, spawnRegions: QINGYUN_SPAWN_REGIONS, autoplayLeash: 20 },
 };
 
-export const OPEN_PLANE: ZoneDefinition = { isLand: () => true, spawnRegions: [] };
+export const OPEN_PLANE: ZoneDefinition = { isLand: () => true, spawnRegions: [], autoplayLeash: 30 };
 
 export function zoneDefinition(zoneId: string): ZoneDefinition {
   return Object.hasOwn(ZONES, zoneId) ? ZONES[zoneId]! : OPEN_PLANE;

@@ -75,6 +75,7 @@ export class World {
       isLand: zone.isLand,
       ...(c.pvpMode ? { pvp: { mode: c.pvpMode } } : {}),
       respawnSeconds: c.respawnSeconds,
+      autoplayLeash: zone.autoplayLeash,
       worldRadius: c.worldRadius,
       ...(c.spawners && regions.length > 0
         ? { spawner: { regions, playerClearance: c.spawnPlayerClearance, monsterCap: c.monsterCap } }

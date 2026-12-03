@@ -283,6 +283,18 @@ describe('JSON codec round trip', () => {
     expect(decodeC2S(jsonCodec.encode(m) as string)).toEqual({ ok: true, msg: m });
   });
 
+  it('`you.auto` round-trips and is omitted when absent', () => {
+    for (const auto of [true, false, undefined]) {
+      const self: SelfView = { ...you, ...(auto === undefined ? {} : { auto }) };
+      const msg: S2CMessage = { t: 'snap', tick: 1, ack: 0, you: self, ents: [], cs: [], ev: [] };
+      const r = validateS2C(jsonCodec.decode(jsonCodec.encode(msg)));
+      expect(r.ok && r.msg.t === 'snap' && r.msg.you.auto).toBe(auto ?? undefined);
+    }
+    const tampered = JSON.parse(jsonCodec.encode({ t: 'snap', tick: 1, ack: 0, you, ents: [], cs: [], ev: [] }) as string);
+    tampered.you.push(7);
+    expect(validateS2C(tampered).ok).toBe(false);
+  });
+
   it('packs snapshots compactly', () => {
     const base = { t: 'snap' as const, tick: 1, ack: 0, you, cs: [] as CombatView[], ev: [] as NetEvent[] };
     const text = jsonCodec.encode({ ...base, ents: [view] }) as string;
@@ -395,6 +407,20 @@ describe('combat input on the wire', () => {
     for (const m of bad) expect(validateC2S(m).ok, JSON.stringify(m)).toBe(false);
     expect(validateC2S({ ...GOOD_COMBAT_INPUT, b: 0 }).ok).toBe(true);
     expect(validateC2S({ ...GOOD_COMBAT_INPUT, ax: 0, az: 0 }).ok).toBe(true);
+  });
+
+  it('validates the autoplay toggle strictly', () => {
+    expect(validateC2S({ t: 'auto', on: true })).toEqual({ ok: true, msg: { t: 'auto', on: true } });
+    expect(decodeC2S(jsonCodec.encode({ t: 'auto', on: false }) as string)).toEqual({ ok: true, msg: { t: 'auto', on: false } });
+    const bad: unknown[] = [
+      { t: 'auto' },
+      { t: 'auto', on: 1 },
+      { t: 'auto', on: 'true' },
+      { t: 'auto', on: null },
+      { t: 'auto', on: true, anchor: { x: 0, z: 0 } },
+      { t: 'auto', on: true, leash: 999 },
+    ];
+    for (const m of bad) expect(validateC2S(m).ok, JSON.stringify(m)).toBe(false);
   });
 
   it('a fully loaded input stays far below the message size limit', () => {

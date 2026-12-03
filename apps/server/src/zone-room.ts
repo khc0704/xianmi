@@ -1,5 +1,6 @@
 import {
   COMBAT,
+  createAutoplay,
   createCombatWorld,
   getEntities,
   getEntity,
@@ -8,6 +9,7 @@ import {
   spawnEnemy,
   spawnPlayer,
   stepCombat,
+  type Autoplay,
   type CombatButton,
   type CombatEntityView,
   type CombatEvent,
@@ -78,6 +80,7 @@ export interface ZoneRoomOptions {
   isLand?: (x: number, z: number) => boolean;
   pvp?: CombatWorldOptions['pvp'];
   respawnSeconds: number;
+  autoplayLeash: number;
   worldRadius?: number;
   spawner?: Omit<SpawnerOptions, 'tickRate'>;
   lagComp?: LagCompOptions;
@@ -103,6 +106,8 @@ const VIEW_STRIKE_INTERVAL_TICKS = TICK_RATE;
 const RATE_WINDOW_TICKS = 3 * TICK_RATE;
 const RATE_WINDOW_ALLOWANCE = RATE_WINDOW_TICKS * 1.25 + 20;
 const NO_PRESS: Partial<Record<CombatButton, boolean>> = Object.freeze({});
+const AUTOPLAY_TOGGLE_WINDOW_TICKS = 3 * TICK_RATE;
+const AUTOPLAY_TOGGLES_PER_WINDOW = 6;
 
 export class Replica implements GridItem {
   cellKey = Number.NaN;
@@ -158,6 +163,9 @@ export class Player extends Replica {
   rateWindowStart: number;
   rateCount = 0;
   lastViewStrikeTick = Number.NEGATIVE_INFINITY;
+  autoplay: Autoplay | undefined;
+  autoToggleWindowStart = Number.NEGATIVE_INFINITY;
+  autoToggleCount = 0;
   private boundsWarned = false;
 
   constructor(
@@ -219,6 +227,8 @@ class HandleAllocator {
     this.freed.push({ h, tick });
   }
 }
+
+export type AutoplayToggleResult = 'on' | 'off' | 'dead' | 'rate_limited';
 
 export interface JoinOptions {
   faction?: string;
@@ -416,6 +426,35 @@ export class ZoneRoom {
     return strike === undefined ? { result } : { result, strike };
   }
 
+  setAutoplay(p: Player, on: boolean): { result: AutoplayToggleResult; strike?: string } {
+    const counters = this.opts.counters;
+    if (this.tick - p.autoToggleWindowStart >= AUTOPLAY_TOGGLE_WINDOW_TICKS) {
+      p.autoToggleWindowStart = this.tick;
+      p.autoToggleCount = 0;
+    }
+    if (++p.autoToggleCount > AUTOPLAY_TOGGLES_PER_WINDOW) {
+      counters?.inc('autoplay.rate_limited');
+      return { result: 'rate_limited', strike: 'autoplay toggle rate' };
+    }
+    if (!on) {
+      this.stopAutoplay(p, 'request');
+      return { result: 'off' };
+    }
+    if (p.live.action === 'dead') return { result: 'dead' };
+    if (!p.autoplay) {
+      const { x, z } = p.state;
+      p.autoplay = createAutoplay({ anchor: { x, z }, leashRadius: this.opts.autoplayLeash });
+      counters?.inc('autoplay.on');
+    }
+    return { result: 'on' };
+  }
+
+  private stopAutoplay(p: Player, reason: 'request' | 'manual' | 'death'): void {
+    if (!p.autoplay) return;
+    p.autoplay = undefined;
+    this.opts.counters?.inc(`autoplay.off_${reason}`);
+  }
+
   rewindAllowance(p: Player): number {
     return Math.min(COMBAT.maxRewindTicks, this.expectedViewLag(p));
   }
@@ -439,9 +478,11 @@ export class ZoneRoom {
     const inputs = this.inputs;
     inputs.clear();
     for (const p of this.players.values()) {
-      if (p.attached) inputs.set(p.id, this.combatInput(p, p.queue.next(), tick));
+      const input = this.playerInput(p, tick);
+      if (input) inputs.set(p.id, input);
     }
     const events = stepCombat(this.world, inputs);
+    this.stopAutoplayOnDeath(events);
     this.syncReplicas(tick);
     this.recordEvents(tick, events);
     const t1 = clock?.() ?? 0;
@@ -451,6 +492,24 @@ export class ZoneRoom {
       if (p.attached && (tick + p.phase) % every === 0) this.replicate(p);
     }
     if (clock) this.opts.onTiming?.(t1 - t0, clock() - t1);
+  }
+
+  private playerInput(p: Player, tick: number): CombatInput | undefined {
+    const manual = p.attached ? p.queue.next() : undefined;
+    if (p.autoplay && manual && isManualControl(manual)) this.stopAutoplay(p, 'manual');
+    if (p.autoplay) {
+      const auto = p.autoplay.decide(this.world, p.id);
+      return { ...auto, move: this.leashed(p, auto.move) };
+    }
+    return manual && this.combatInput(p, manual, tick);
+  }
+
+  private stopAutoplayOnDeath(events: readonly CombatEvent[]): void {
+    for (const e of events) {
+      if (e.type !== 'death') continue;
+      const p = this.players.get(e.target);
+      if (p) this.stopAutoplay(p, 'death');
+    }
   }
 
   private combatInput(p: Player, d: DecodedInput, tick: number): CombatInput {
@@ -651,7 +710,7 @@ export class ZoneRoom {
       t: 'snap',
       tick,
       ack: o.queue.ackSeq,
-      you: { state: o.state, combat: o.combat, cooldowns: cooldownTicks(o.live) },
+      you: { state: o.state, combat: o.combat, cooldowns: cooldownTicks(o.live), ...(o.autoplay ? { auto: true } : {}) },
       ents: changed,
       cs: changedCombat,
       ev,
@@ -697,4 +756,8 @@ export class ZoneRoom {
     }
     return best;
   }
+}
+
+function isManualControl(d: DecodedInput): boolean {
+  return d.move.moveX !== 0 || d.move.moveZ !== 0 || d.move.toggleFlight || d.buttons !== NO_BUTTONS;
 }

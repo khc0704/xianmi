@@ -421,6 +421,87 @@ describe('server-authoritative combat', () => {
   });
 });
 
+describe('server-side autoplay (挂機)', () => {
+  function autoplayRoom() {
+    const room = new ZoneRoom(roomOptions({ aoiEnterRadius: 30, aoiLeaveRadius: 35, autoplayLeash: 12 }));
+    const hero = joinAt(room, 'pl_hero', 0, 0);
+    return { room, hero };
+  }
+
+  it('an autoplaying player kills a pack of inklings without sending any input', () => {
+    const { room, hero } = autoplayRoom();
+    const pack = [room.spawnEnemyAt('inkling', 5, 0), room.spawnEnemyAt('inkling', 5, 2), room.spawnEnemyAt('inkling', 6, -1)];
+    expect(room.setAutoplay(hero.p, true).result).toBe('on');
+    const alive = () => pack.filter((id) => room.entity(id) && room.entity(id)!.action !== 'dead').length;
+    for (let t = 0; t < 60 * 30 && alive() > 0; t++) room.step();
+    expect(alive()).toBe(0);
+    for (let t = 0; t < 4; t++) room.step();
+    expect(hero.p.live.action).not.toBe('dead');
+    expect(hero.p.autoplay).toBeDefined();
+    const handles = new Set(pack.map((id) => room.replica(id)?.handle));
+    const deaths = events(hero.sink).filter((e) => e.type === 'death' && handles.has(e.target));
+    expect(deaths).toHaveLength(3);
+    expect(hero.sink.of('snap').at(-1)!.you.auto).toBe(true);
+    expect(Math.hypot(hero.p.state.x, hero.p.state.z)).toBeLessThanOrEqual(12);
+  });
+
+  it('keeps fighting while the connection is detached, and stays on after attach', () => {
+    const { room, hero } = autoplayRoom();
+    const enemy = room.spawnEnemyAt('inkling', 4, 0);
+    room.setAutoplay(hero.p, true);
+    room.detach('pl_hero');
+    for (let t = 0; t < 40 * 30 && room.entity(enemy)?.action !== 'dead'; t++) room.step();
+    expect(room.entity(enemy)?.action).toBe('dead');
+    const sink = new RecordingSink();
+    room.attach('pl_hero', sink);
+    for (let t = 0; t < 4; t++) room.step();
+    expect(sink.of('snap').at(-1)!.you.auto).toBe(true);
+  });
+
+  it('manual movement or an attack turns autoplay off; aim alone does not', () => {
+    const { room, hero } = autoplayRoom();
+    const d = new Driver(room, hero.p);
+    room.setAutoplay(hero.p, true);
+    d.send(STILL, { aim: [1, 0] });
+    room.step();
+    expect(hero.p.autoplay).toBeDefined();
+    d.send(RIGHT);
+    room.step();
+    expect(hero.p.autoplay).toBeUndefined();
+    for (let t = 0; t < 2; t++) room.step();
+    expect(hero.sink.of('snap').at(-1)!.you.auto).toBeUndefined();
+
+    room.setAutoplay(hero.p, true);
+    d.send(STILL, { press: 'attack' });
+    room.step();
+    expect(hero.p.autoplay).toBeUndefined();
+  });
+
+  it('death turns autoplay off, and a dead player cannot turn it on', () => {
+    const room = new ZoneRoom(roomOptions({ pvp: { mode: 'duel' }, autoplayLeash: 12 }));
+    const victim = joinAt(room, 'pl_victim', 0, 0);
+    const killer = joinAt(room, 'pl_killer', 1.5, 0);
+    room.setAutoplay(victim.p, true);
+    const d = new Driver(room, killer.p);
+    for (let t = 0; t < 1200 && victim.p.live.action !== 'dead'; t++) {
+      d.fight('pl_victim');
+      room.step();
+    }
+    expect(victim.p.live.action).toBe('dead');
+    expect(victim.p.autoplay).toBeUndefined();
+    expect(room.setAutoplay(victim.p, true).result).toBe('dead');
+  });
+
+  it('toggle spam is rate limited and strikes', () => {
+    const { room, hero } = autoplayRoom();
+    const results = Array.from({ length: 8 }, (_, i) => room.setAutoplay(hero.p, i % 2 === 0));
+    expect(results.slice(0, 6).every((r) => r.strike === undefined)).toBe(true);
+    expect(results[6]).toEqual({ result: 'rate_limited', strike: 'autoplay toggle rate' });
+    for (let t = 0; t < 3 * 30; t++) room.step();
+    expect(room.setAutoplay(hero.p, true).result).toBe('on');
+  });
+});
+
 describe('connection lifecycle', () => {
   it('detach keeps the character in the world (no disconnect healing); attach resumes with a fresh view', () => {
     const room = new ZoneRoom(roomOptions());

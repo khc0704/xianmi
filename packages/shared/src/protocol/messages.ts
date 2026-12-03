@@ -155,6 +155,7 @@ export interface SelfView {
   readonly state: MovementState;
   readonly combat: CombatView;
   readonly cooldowns: Cooldowns;
+  readonly auto?: boolean;
 }
 
 export interface EntityEnter {
@@ -221,7 +222,12 @@ export interface PingMsg {
   ct: number;
 }
 
-export type C2SMessage = HelloMsg | InputMsg | PingMsg;
+export interface AutoplayMsg {
+  t: 'auto';
+  on: boolean;
+}
+
+export type C2SMessage = HelloMsg | InputMsg | PingMsg | AutoplayMsg;
 export type C2SType = C2SMessage['t'];
 
 export interface WelcomeMsg {

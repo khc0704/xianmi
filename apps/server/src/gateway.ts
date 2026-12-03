@@ -299,6 +299,12 @@ export class Connection implements ClientSink {
         if (r.strike !== undefined) this.strike(r.strike);
         return;
       }
+      case 'auto': {
+        if (!this.player || !this.room) return;
+        const r = this.room.setAutoplay(this.player, msg.on);
+        if (r.strike !== undefined) this.strike(r.strike);
+        return;
+      }
       case 'ping':
         return this.send({ t: 'pong', id: msg.id, ct: msg.ct, st: this.gw.deps.serverTimeMs() });
       case 'hello':
