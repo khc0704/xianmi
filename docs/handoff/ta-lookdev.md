@@ -1,6 +1,6 @@
 # 交接：材質／光影／調色 look-dev（技術美術 #3）
 
-> 最後更新：2026-12-03 03:35 UTC。接手者先讀本檔，再讀 `docs/tech/rendering.md` §10。
+> 最後更新：2026-12-03 03:40 UTC（任務完成，已交最終報告）。接手者先讀本檔，再讀 `docs/tech/rendering.md` §10。
 
 ## 目標
 
@@ -27,7 +27,9 @@
 - `lighting.ts` 陰影柔邊；`atmosphere.ts` 指數空氣透視；`sky.ts` 新增 `skyReflection`。
 - 草 `grass.ts`：照片草叢卡片＋成簇花與苜蓿葉，圖集 `textures/meadow_atlas/diff.webp`（`scripts/build-meadow-atlas.py` 產生，已登記 `docs/assets.md`）。
 - 地表 `terrain.ts`：旋轉第二層＋高度混合反重複、lush / dry 色偏、粗糙度變化、法線 × 1.35、苔與苜蓿底色、空隙透出落葉土（與草的 `meadowFields.density` 一致）、溪岸土帶收窄壓暗。
-- 瀑布 `waterfall.ts`：水幕改用 `riverDeep` / `riverShallow` / `riverFoam`；`plunge > 0` 的瀑布在落點加順流漂的浪花圓盤（併在水幕同一個 draw）。
+- 瀑布 `waterfall.ts`：水幕改用 `riverDeep` / `riverShallow` / `riverFoam`；`plunge > 0` 的瀑布在落點加順流漂的浪花圓盤（併在水幕同一個 draw，外緣平方淡出）；水霧往 `riverFoam` 混 0.35。
+- 量測（HUD 穩定值，出生點）：high 67 draws / 36 萬面、medium 67 / 31 萬、手機 medium 67 / 31 萬、low 42–43 / 36 萬（look-dev 前 low 42 / 44 萬，draw 沒增加、面數下降）。
+- 驗證：`pnpm test`（39 檔 453 個測試通過）、`pnpm typecheck`、`pnpm build` 都通過。快照 a991488 裡 `terrain.ts` 的 `.bias(1.5)` 與 `water.ts` 的 `float(strength)` 有型別錯誤，已修正（`bias(float(1.5))`、數字才包 `float`）。
 
 ## 下一步（建議）
 
