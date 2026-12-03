@@ -173,7 +173,7 @@ function bodyGeometry(meshes: SkinnedMesh[], bones: Bone[], dequant: Matrix4, ke
       dominant[v] = bone;
       p.fromBufferAttribute(pos, v).applyMatrix4(dequant);
       n.fromBufferAttribute(nrm, v).normalize();
-      p.addScaledVector(n, bodyInflation(bone));
+      p.addScaledVector(n, bodyInflation(bone, p));
       position.set([p.x, p.y, p.z], v * 3);
       normal.set([n.x, n.y, n.z], v * 3);
     }

@@ -163,7 +163,7 @@ export class Game {
   private presentTick = 0;
   private link: LinkState | undefined;
   private everOnline = false;
-  private offlineSeconds = 0;
+  private offlineSinceMs: number | undefined;
   private autoplayShown = false;
   private readonly remoteById = new Map<EntityId, RemoteView>();
 
@@ -291,12 +291,13 @@ export class Game {
     return frame && this.link === 'online' ? frame.autoplay : this.localAutoplay.on;
   }
 
-  private updateLink(dt: number): void {
+  private updateLink(nowMs: number): void {
     const net = this.deps.net;
     if (!net) return;
     const online = net.online;
-    this.offlineSeconds = online ? 0 : this.offlineSeconds + dt;
-    const next = linkState(net.client.status, online, this.everOnline, this.offlineSeconds);
+    this.offlineSinceMs = online ? undefined : (this.offlineSinceMs ?? nowMs);
+    const downSeconds = this.offlineSinceMs === undefined ? 0 : (nowMs - this.offlineSinceMs) / 1000;
+    const next = linkState(net.client.status, online, this.everOnline, downSeconds);
     if (next === this.link) return;
     this.link = next;
     if (next === 'online') this.localAutoplay.stop();
@@ -335,7 +336,7 @@ export class Game {
     const frameDt = Math.min(realDt, this.clock.maxFrameDt);
     this.stats.frames++;
 
-    this.updateLink(Math.min(realDt, UI_MAX_DT));
+    this.updateLink(nowMs);
     const frame = this.deps.input.poll();
     this.stats.lastInput = frame;
     this.readInput(frame);

@@ -31,14 +31,16 @@ const WAIST_Y = 1.075;
 
 export function lapel(p: Vector3, n: Vector3, base: Surface): Surface {
   if (n.z < 0.1 || p.y < WAIST_Y + 0.03 || p.y > NECK_Y + 0.01) return base;
-  const line = 0.075 - (NECK_Y - p.y) * 0.62;
+  const line = 0.07 - (NECK_Y - p.y) * 0.62;
   const d = p.x - line;
-  if (Math.abs(d) < 0.012) return S.gold;
-  if (d > 0.012 && d < 0.05) return S.azure;
-  return base;
+  return d > -0.005 && d < 0.055 ? S.azure : base;
 }
 
+const hairline = (p: Vector3) => 1.6 + 0.155 * ss(-0.08, 0.09, p.z);
+const isHair = (bone: string, p: Vector3) => bone === 'Head' && p.y > hairline(p);
+
 export function bodySurface(bone: string, p: Vector3, n: Vector3): Surface {
+  if (isHair(bone, p)) return S.hair;
   if (bone === 'Head' || bone === 'neck_01') return p.y < 1.5 ? lapel(p, n, S.robe) : S.skin;
   if (/^(hand|thumb|index|middle|ring|pinky)/.test(bone)) return S.skin;
   if (/^(foot|ball)/.test(bone)) return S.boot;
@@ -48,8 +50,8 @@ export function bodySurface(bone: string, p: Vector3, n: Vector3): Surface {
   return lapel(p, n, S.robe);
 }
 
-export const bodyInflation = (bone: string): number =>
-  /^(spine|clavicle|pelvis)/.test(bone) ? 0.014 : /^upperarm/.test(bone) ? 0.018 : /^lowerarm/.test(bone) ? 0.012 : 0;
+export const bodyInflation = (bone: string, p: Vector3): number =>
+  isHair(bone, p) ? 0.01 : /^(spine|clavicle|pelvis)/.test(bone) ? 0.014 : /^upperarm/.test(bone) ? 0.018 : /^lowerarm/.test(bone) ? 0.012 : 0;
 
 function skirt(r: DressRig): BufferGeometry {
   const prof: Vector2[] = [];
@@ -70,7 +72,6 @@ function skirt(r: DressRig): BufferGeometry {
   paintBy(g, (p) => {
     if (p.y < hem + 0.045) return S.gold;
     if (p.y < hem + 0.11) return S.azure;
-    if (p.z > 0 && Math.abs(p.x + 0.03 + (top - p.y) * 0.03) < 0.012) return S.gold;
     return p.z < 0 ? S.robeShade : S.robe;
   });
   const pelvis = r.bone('pelvis');
@@ -155,7 +156,7 @@ function sleeves(r: DressRig): BufferGeometry[] {
     const wr = r.joint(`hand_${s}`);
     const fore = r.bone(`lowerarm_${s}`);
     const hand = r.bone(`hand_${s}`);
-    const cuff: Vec3 = [wr[0] + side * 0.03, wr[1], wr[2]];
+    const cuff: Vec3 = [wr[0] + side * 0.005, wr[1], wr[2]];
     const bell = limb([el[0] - side * 0.02, el[1], el[2]], cuff, 0.062, 0.115, 14, 2);
     parts.push(
       skinBy(
@@ -167,6 +168,10 @@ function sleeves(r: DressRig): BufferGeometry[] {
       ),
     );
     parts.push(skinRigid(paint(ring([cuff[0] - side * 0.004, cuff[1], cuff[2]], el, 0.112, 0.01), S.gold), fore));
+    parts.push(skinRigid(paint(ellipsoid([0.058, 0.044, 0.048], [wr[0] + side * 0.065, wr[1] - 0.004, wr[2] + 0.004], [0, 0, 0], 10, 8), S.skin), hand));
+    parts.push(
+      skinRigid(paint(ellipsoid([0.03, 0.02, 0.022], [wr[0] + side * 0.045, wr[1] - 0.012, wr[2] + 0.045], [0, 0, 0], 8, 6), S.skin), r.bone(`thumb_01_${s}`)),
+    );
   }
   return parts;
 }
@@ -177,14 +182,14 @@ function hair(r: DressRig): BufferGeometry[] {
   const head = r.bone('Head');
   const tail = r.bone('hair');
   const parts: BufferGeometry[] = [
-    paint(ellipsoid([0.097, 0.1, 0.112], [0, 1.722, -0.012], [-0.5, 0, 0], 18, 12), S.hair),
     paint(ellipsoid([0.058, 0.056, 0.06], [0, HEAD_TOP + 0.04, -0.035], [0, 0, 0], 12, 8), S.hair),
     paint(ellipsoid([0.074, 0.036, 0.076], [0, HEAD_TOP + 0.056, -0.035], [0, 0, 0], 14, 6), S.gold),
     paint(ellipsoid([0.038, 0.05, 0.013], [0, HEAD_TOP + 0.09, 0.022], [-0.2, 0, 0], 8, 6), S.gold),
     paint(limb([0.125, HEAD_TOP + 0.065, -0.035], [-0.125, HEAD_TOP + 0.065, -0.035], 0.01, 0.008, 6, 2), S.jade),
   ];
   for (const side of [1, -1]) {
-    parts.push(paint(ellipsoid([0.024, 0.006, 0.006], [side * 0.034, 1.712, 0.1], [0, 0, side * -0.18], 8, 4), S.hair));
+    parts.push(paint(ellipsoid([0.026, 0.0065, 0.008], [side * 0.035, 1.718, 0.108], [0, 0, side * -0.2], 8, 4), S.hair));
+    parts.push(paint(ellipsoid([0.012, 0.008, 0.006], [side * 0.033, 1.69, 0.108], [0, 0, 0], 8, 4), S.hair));
   }
   const rigid = parts.map((g) => skinRigid(g, head));
   const fall = tube(

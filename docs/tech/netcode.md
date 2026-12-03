@@ -14,7 +14,7 @@
 - **ID 全域唯一**（D-006）：玩家 `pl_<ULID>`，怪物 `<房間 id>:<n>`（模擬的 `idPrefix` = 房間 id）。`h`（handle）只是
   單一分線內的 u16，用來壓縮封包；事件裡的參與者一律是 handle，0 = 不明。
 
-## 2. 訊息（協議 v2，`PROTOCOL_VERSION = 2`）
+## 2. 訊息（協議 v3，`PROTOCOL_VERSION = 3`）
 
 ### 客戶端 → 伺服器（C2S）
 
@@ -32,7 +32,7 @@
 | `t` | 欄位 | 說明 |
 |---|---|---|
 | `welcome` | `id` `h` `zone` `line` `tickRate` `snapshotRate` `tick` `time` `state`（`MovementState`）`resume` `aoiEnter` `aoiLeave`、`pvp?`（`'duel' \| 'teams'`）、`faction?` | 握手完成 |
-| `snap` | `tick`、`ack`、`you`（`SelfView`）、`ents`（有變的移動 view）、`cs`（有變的戰鬥 view）、`ev`（戰鬥事件） | 快照 |
+| `snap` | `tick`、`ack`、`you`（`SelfView`）、`ents`（有變的移動 view，依 handle 排序）、`cs`（有變的戰鬥 view）、`ev`（戰鬥事件）、`rt?`（更新頻率變更，§7） | 快照 |
 | `enter` | `tick`、`ents[]`：`id` `kind` `team` `name` `faction?` `view` `combat` | 實體進入視野 |
 | `leave` | `tick`、`hs[]` | 實體離開視野、離開分線、屍體移除 |
 | `pong` / `error` | 同 v1 | |
@@ -71,7 +71,35 @@
 - 兩個 step 之間生成的實體（`spawnPlayer` / `spawnEnemy`），`spawn` 事件帶下一步的 tick。
 - `viewTick`（線上 `vt`）用房間 tick；伺服器減去 offset 交給模擬（§9）。
 
-## 4. Codec（JSON）
+## 4. Codec
+
+兩種 codec 實作同一個 `Codec` 介面，語意完全相同（同一組 round-trip 測試）。客戶端預設二進位；JSON 留給除錯。
+伺服器依**第一則訊框的類型**決定這條連線的 codec（文字 = JSON、二進位 = binary），`WIRE_CODECS` 限制可接受的種類
+（預設兩種都收）。之後訊框類型不符記違規。
+
+### 二進位（`binary.ts`，預設）
+
+- 第一個 byte 是訊息類型：C2S `1 hello`、`2 input`、`3 ping`、`4 auto`；S2C `16 welcome`、`17 snap`、`18 enter`、
+  `19 leave`、`20 pong`、`21 error`。`hello` / `welcome` / `error` 很少送，內容是 UTF-8 JSON（上限 4 KB）。
+- 整數用 LEB128 varint（最多 8 bytes、≤ 2⁵³、拒絕非最短編碼），有號數用 zigzag；固定寬度欄位 little-endian。
+- 量化值以整數送：位置 / 高度 1 cm、朝向 0.01 rad、速度 0.1 m/s、韌性 0.1、方向與形狀角度 0.001、距離 1 cm
+  （`VIEW_PRECISION`，與 `quantizeView` 相同，所以解碼結果與 JSON 完全相等）。HP、傷害等「stat」：非負整數送 `2n`，
+  其他值送 `1` + f64。
+- `you.state` 送 f64（預測要位元一致）。
+- 列舉（模式、動作、種類、陣營、元素、份量、形狀、事件類型、技能）送 u8 索引。技能表是 `SKILLS` 的 id 排序後的
+  `WIRE_SKILL_IDS`；**任何列舉或技能表變動都要升 `PROTOCOL_VERSION`**（`binary.test.ts` 釘住了目前的技能表）。
+- 版面：
+  - view：`zz(handle − 前一個 handle)` + `zz(x) zz(z) zz(alt) zz(facing) u8 mode zz(vx) zz(vz)`；移動中的實體約 11–14 B。
+  - 戰鬥 view：`uv h, stat hp, stat maxHp, u8 action, u8 flags, [u8 skill], zz as, uv marks, [poise], [maxPoise], [shape, uv ticks]`。
+  - 事件：`u8 type, zz(snapTick − tick)` + 依類型的欄位（`writeEventTail`）。
+  - `snap`：`uv tick, zz ack, you, uv n, views…, uv n, 戰鬥 view…, uv n, 事件…, uv n, (zz Δh, u8 every)…`。
+  - `input`：`u8 flags(fl|aim|b|vt), uv seq, i8 mx, i8 mz, [i8 ax, i8 az], [u8 b], [uv vt]`：10–14 B（JSON 約 90 B）。
+- 片段快取與 JSON 相同：view、戰鬥 view、事件尾段各編碼一次，所有觀察者共用 bytes。
+- 解碼嚴格：讀超過尾端、多餘的尾端 bytes、未知類型、列舉越界、未知旗標位元、計數超過上限或超過剩餘 bytes、
+  無效 UTF-8（過長、代理字元、截斷）一律回傳 `undefined`（閘道記違規），絕不丟例外；之後照樣經過 `validateC2S` /
+  `validateS2C` 檢查值域。`binary.test.ts` 以 2 萬個隨機訊框與 3 萬個突變的合法訊框做模糊測試。
+
+### JSON（`codec.ts`，除錯用）
 
 - 熱路徑打包成 tuple；trailing `null` 省略：
   - view：`[h, x, z, altitude, facing, modeIndex, vx, vz]`
@@ -81,6 +109,7 @@
     （`auto` 開著時為 1，關著時省略整項）
   - `enter` 項目：`[id, kindIndex, teamIndex, name, view, 戰鬥 view, faction?]`
   - 事件：`[typeIndex, snapTick − tick, ...欄位]`（欄位順序見 `codec.ts` 的 `EVENT_FIELDS`）
+  - `rt`：`[[h, every], …]`，空的時候省略
 - 片段快取（`WeakMap`）：每個 view / 戰鬥 view 物件只編碼一次；事件的尾段也只編碼一次，`dt` 依快照計算。所以這些物件都是
   `readonly`，伺服器變化時建立新物件。
 - `decode` 只做結構解析，**一定**要再經過 `validateC2S` / `validateS2C`（嚴格欄位集合、範圍、已知技能 id、事件 tick
@@ -108,10 +137,20 @@
 - 怪物由伺服器生成時（刷怪），房間同步建立 replica；模擬移除屍體（死後 30 tick）時，房間釋放 handle、通知刷怪器，
   觀察者收到 `leave`。
 
-## 7. AOI
+## 7. AOI 與依距離的更新頻率
 
 - 均勻網格，格子大小 = 離開半徑；進入 60 m、離開 70 m（遲滯）；每位玩家最多 96 個實體（取最近的）。
 - 玩家與怪物都在同一個網格裡。AOI 在每次送快照時重算。
+- **更新頻率**（只影響移動 view；戰鬥 view 與事件永遠立即送）：對每位觀察者，每個可見實體依距離分級：
+  - ≤ 20 m：每則快照（`every = 1`，15 Hz）；20–40 m：每 2 則（7.5 Hz）；> 40 m：每 3 則（5 Hz）。
+  - 往遠的一級移動要多走 2 m 才降級（遲滯）。`AOI_NEAR_RADIUS` / `AOI_MID_RADIUS` / `AOI_MID_EVERY` / `AOI_FAR_EVERY`
+    可調，兩個 `EVERY` 設 1 即關閉。
+  - 等級改變時，該則快照的 `rt` 帶 `{ h, every }`（新進入的實體預設 1，同一則快照就會宣告）。
+  - 輪到與否由共用函式 `isUpdateDue(snapTick, ticksPerSnapshot, h, every)` 決定：`(floor(snapTick / ticksPerSnapshot) + h) % every === 0`。
+    每位觀察者的快照 tick 相差固定的 `ticksPerSnapshot`，所以每 `every` 則快照恰好輪到一次；以 handle 錯開，避免同一則快照擠滿。
+  - 伺服器記錄每個 (觀察者, 實體) 最後送出 view 的 tick；輪到且之後有變才送。
+- **客戶端的意義**：快照沒提到某實體時，若這則快照輪到它 → 「沒變」（插入停住的樣本）；沒輪到 → 「這次沒送」
+  （不插樣本，內插直接跨過）。`zone-room.test.ts` 驗證客戶端保留的每個樣本都等於該 tick 的真實狀態。
 
 ## 8. 戰鬥事件
 
@@ -119,7 +158,7 @@
   `tick > 上次送出事件的 tick` 的部分，**批次放進 `snap.ev`**（15 Hz，每則快照帶兩個 tick 的事件）。
 - 路由規則（任一成立就送）：事件的參與者是觀察者本人；參與者在觀察者「這次或上次」的可見集合裡；事件位置在進入半徑內。
   「上次」讓剛離開視野的實體的死亡事件仍送得到。
-- 每位觀察者每個事件只會收到一次。塞車跳過快照超過 30 tick 的客戶端會漏掉中間的事件（狀態仍由 view 補齊）。
+- 每位觀察者每個事件只會收到一次。事件不受更新頻率影響（遠處實體的事件比它的動作最多早 4 tick 放出，見 §12）。塞車跳過快照超過 30 tick 的客戶端會漏掉中間的事件（狀態仍由 view 補齊）。
 - 客戶端釋放時機（`NetSession`）：
   - 主角是自己的事件（自己的命中、自己的施法、自己的生成 / 死亡 …；`primaryActor`）**收到就放出**，打擊回饋不等內插延遲。
   - 其他事件放進 `EventQueue`，等繪製時間 `renderTick ≥ 事件 tick` 才放出，和內插的遠端動作對齊。
@@ -148,7 +187,7 @@
 | 項目 | 值 |
 |---|---|
 | 模擬 tick | 30 Hz |
-| 快照 | 每位玩家 15 Hz，依 handle 錯開相位 |
+| 快照 | 每位玩家 15 Hz，依 handle 錯開相位；其中遠處實體的移動 view 7.5 / 5 Hz（§7） |
 | 事件 | 隨快照批次送出（每則快照兩個 tick） |
 | 客戶端 ping | 握手後 5 次（200 ms），之後每 2 秒；伺服器 RTT 探測每 2 秒 |
 
@@ -170,7 +209,11 @@
 
 ## 12. 遠端內插（`RemoteEntities`）
 
-- 每個實體一串移動樣本與一串戰鬥 view 樣本。快照沒提到的已知實體加「維持」樣本，靜止後再起步不會被內插成滑動。
+- 每個實體一串移動樣本與一串戰鬥 view 樣本。快照沒提到、且這則快照輪到它（§7 `isUpdateDue`）的已知實體加「維持」樣本，
+  靜止後再起步不會被內插成滑動；沒輪到的不加，內插跨過那一段。
+- 降頻的實體要晚一點畫，才永遠夾在兩個樣本之間：每個實體額外延遲 `(every − 1) × ticksPerSnapshot` tick
+  （每 2 則 → 2 tick、每 3 則 → 4 tick）。延遲改變時以每次取樣 0.1 tick 的速度漸變（時間略快 / 略慢，不會跳）；
+  剛進入視野就宣告的頻率直接套用。代價：遠處實體的事件（在全域繪製時間放出）最多比它的動作早 4 tick（133 ms）。
 - 輸出 `RemoteView extends CombatEntityView`（加上 `handle`、`name`、`hostile`），可直接餵給 `EntityPresenter`。
   - 移動：兩個樣本之間線性內插；`modeTime` 由模式切換的 tick 推得；`vy` 不複製（0）。
   - 戰鬥：取 `tick ≤ renderTick` 的最新戰鬥 view，再 `combatFieldsAt(view, renderTick)`。
@@ -209,7 +252,7 @@
 
 | API | 何時 | 說明 |
 |---|---|---|
-| `new NetSession({ url, name, constrain? })`、`connect()` / `close()` | 啟動 / 結束 | 自動重連、續連 |
+| `new NetSession({ url, name, constrain?, codec? })`、`connect()` / `close()` | 啟動 / 結束 | 自動重連、續連；`codec` 預設 `binaryCodec`，除錯可傳 `jsonCodec` |
 | `tick(input: ClientInput): NetFrame \| undefined` | 每個模擬 tick 一次 | 送輸入 + 預測 + 取樣遠端 + 放出事件；`undefined` = 尚未連上 |
 | `NetFrame` | | `tick`（本地遞增）、`selfTick`、`renderTick`、`self`、`autoplay`、`remotes`、`views`（self + remotes）、`events`（`CombatEvent[]`） |
 | `setAutoplay(on)`、`autoplay` | 挂機按鈕 | 送 `auto`；狀態以伺服器的 `you.auto` 為準（§18） |
@@ -254,19 +297,24 @@ private tick(): number {
 1. **`EntityPresenter` 會把死掉的非本地實體列入 `retired`，之後同 id 的 view 都忽略**。線上的其他玩家死亡後會用同一個 id
    重生，必須改成：收到該 id 的 `spawn` 事件時把它從 `retired` 移除並 `resetHistory`（本地玩家已有 `resetHistory` 路徑）。
 2. 線上模式的 `afterTick` tick 是 `frame.tick`（每次 `tick()` +1，連續），遠端實體的位置已經是內插後的值。
-3. 可走區域：`keepOnWalkable` 目前沒有從 `@xianmi/shared` 匯出；匯出後在 `NetSession` 傳
-   `constrain: (a, b) => keepOnWalkable(PLATEAU_WALKABLE, a, b, COMBAT.walkableEdgeMargin)`，貼邊時就不會被校正。
+3. 可走區域：`NetSession` 傳 `constrain: (a, b) => keepOnWalkable(PLATEAU_WALKABLE, a, b, COMBAT.walkableEdgeMargin)`
+   （`game/online.ts` 已接），貼邊時就不會被校正。
 4. 出手動畫要「按下就播」可以在本地依 `pressed` 先播；伺服器確認的施法會在下一個快照帶回（`self.action/skillId`）。
 
 本機測試：`pnpm dev:server`（port 7300）+ `pnpm dev`，開 `http://localhost:5173/?server=ws://localhost:7300/ws`。
+除錯想看明文封包：在建立 `NetSession` 的地方（`game/online.ts`）讀 `?codec=json`，傳 `codec: jsonCodec`
+（`@xianmi/shared/protocol`）；伺服器預設兩種都收。協議升到 v3 後，舊的 dev server 要重開（否則 4001）。
 
 ## 17. 已知限制與下一步
 
 - 技能開始不預測（約一個 RTT 才看到自己的施法位移）；若要預測，需要模擬提供「只算自己」的單實體步進。
-- `keepOnWalkable` 未匯出（見 §16）；飛行不受可走區域限制，只有伺服器的拴繩。
+- 飛行不受可走區域限制，只有伺服器的拴繩。
 - 事件保留 30 tick；長時間塞車的客戶端會漏事件（狀態不會錯）。
 - 傳輸是 TCP（WebSocket）；WebTransport 資料報時代要改成以 ack 為基準的差量。
-- 擁擠地圖頻寬偏高（見 server.md §6）：二進位 codec、低頻 AOI、分線容量是下一步。
+- 頻寬（server.md §6）：二進位 + 依距離降頻後，青雲台 200 人約 10 KB/s/人（原 48）、散布地圖約 2 KB/s（原 7.3）。
+  再往下：位置對上一則的差量（需每位觀察者的基準，會失去片段快取）、同一 tick 的 `leave`/`enter`/`snap` 合併成一個訊框
+  （少一半以上的 `writev`，擁擠時的 tick 成本主要在這裡）。
+- 遠處實體的事件比它的內插動作最多早 4 tick（§12）。
 
 ## 18. 伺服器挂機（D-011 / D-023）
 

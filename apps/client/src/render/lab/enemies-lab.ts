@@ -6,13 +6,16 @@ import {
   DataTexture,
   DirectionalLight,
   EquirectangularReflectionMapping,
+  Euler,
   Fog,
   HemisphereLight,
   LinearFilter,
+  Matrix4,
   Mesh,
   MeshStandardNodeMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   RGBAFormat,
   Scene,
   SRGBColorSpace,
@@ -30,6 +33,7 @@ import { detectQuality } from '../../platform/quality';
 import { noiseAt } from '../character-material';
 import { createCultivator, type CharacterVisual } from '../characters';
 import { loadCultivatorTemplate } from '../character-skinned-assets';
+import { createSkinnedCultivator } from '../character-skinned';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
 import { createRenderer } from '../renderer';
@@ -177,7 +181,7 @@ function poseStations(): Omit<Station, 'visual' | 'tag'>[] {
   };
   const phase = (id: SkillId, which: 'a' | 'r') => ((which === 'a' ? getSkill(id)?.activeFromTick : getSkill(id)?.recoveryFromTick) ?? 0) / TICK;
   const castAt = (id: SkillId, time: number): Script => (_t, a) => setCast(a, id, time);
-  const drawnIdle: Script = (t, a) => (t < 0.3 ? setAction(a, 'hitstun', t) : setAction(a, 'idle', t));
+  const drawnIdle: Script = (t, a) => (t % 1.5 < 0.06 ? setAction(a, 'hitstun', t % 1.5) : setAction(a, 'idle', t));
   pose('idle', (t, a) => setAction(a, 'idle', t + 100));
   pose('idle (drawn)', drawnIdle);
   pose('walk', constant({ speed01: 0.22 }, (t, a) => setAction(a, 'move', t)));
@@ -219,7 +223,8 @@ function singleStation(): Omit<Station, 'visual' | 'tag'> {
     label: '',
     script: (t, a) => {
       const time = q.has('at') ? at : t;
-      if (action === 'cast' && skill) setCast(a, skill, time);
+      if (q.get('drawn') === '1' && t % 1.5 < 0.06) setAction(a, 'hitstun', t % 1.5);
+      else if (action === 'cast' && skill) setCast(a, skill, time);
       else setAction(a, action, time);
       Object.assign(a, patch);
     },
@@ -341,7 +346,7 @@ async function main(): Promise<void> {
   gfx.renderer.toneMappingExposure = num('exposure', 1);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
-  const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero' || mode === 'poses');
+  const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero' || mode === 'poses' || mode === 'grip');
   const defs =
     mode === 'single'
       ? [singleStation()]
@@ -371,6 +376,36 @@ async function main(): Promise<void> {
   };
   defs.forEach(add);
 
+  if (mode === 'grip') {
+    const turns: [string, Quaternion][] = [
+      ['+Z', new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0))],
+      ['-Z', new Quaternion().setFromEuler(new Euler(-Math.PI / 2, 0, 0))],
+      ['+X', new Quaternion().setFromEuler(new Euler(0, 0, -Math.PI / 2))],
+      ['-X', new Quaternion().setFromEuler(new Euler(0, 0, Math.PI / 2))],
+    ];
+    const poses: [string, Script][] = [
+      ['basic1 hit', (_t, a) => setCast(a, 'sword.basic1', (getSkill('sword.basic1')?.activeFromTick ?? 4) / TICK)],
+      [q.get('pose2') ?? 'drawn idle', q.has('skill2') ? (_t, a) => setCast(a, q.get('skill2') as SkillId, num('at2', 0.2)) : (t, a) => (t % 1.5 < 0.06 ? setAction(a, 'hitstun', t % 1.5) : setAction(a, 'idle', t))],
+    ];
+    void loadCultivatorTemplate().then((tpl) => {
+      turns.forEach(([name, rot], i) => {
+        poses.forEach(([label, script], j) => {
+          const grip = new Matrix4().compose(new Vector3(0, num('gy', 0.085), 0), rot, new Vector3(1, 1, 1));
+          const visual = createSkinnedCultivator(tpl, grip);
+          const pos = new Vector3((i - 1.5) * 2.2, 0, (j - 0.5) * 2.6);
+          visual.root.position.copy(pos);
+          visual.root.rotation.y = (num('face', 0) * Math.PI) / 180;
+          scene.add(visual.root);
+          const tag = document.createElement('div');
+          tag.className = 'tag';
+          tag.textContent = `${name} · ${label}`;
+          document.body.appendChild(tag);
+          stations.push({ kind: 'cultivator', pos, yaw: 0, label, script, visual, tag });
+        });
+      });
+    });
+  }
+
   if (mode === 'swarm') {
     const n = num('n', 40);
     for (let i = 0; i < n; i++) {
@@ -385,7 +420,7 @@ async function main(): Promise<void> {
   const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
   const pitch = (num('pitch', 40) * Math.PI) / 180;
   const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
-  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : 20);
+  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : mode === 'grip' ? 8 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
   buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);

@@ -172,7 +172,13 @@ const tri = (x: number, a: number, b: number, c: number) => (x <= a || x >= c ? 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 
-export function createSkinnedCultivator(tpl: CultivatorTemplate): CharacterVisual {
+export const SWORD_GRIP = new Matrix4().compose(
+  new Vector3(-0.005, 0.085, 0),
+  new Quaternion().setFromAxisAngle(X, Math.PI / 2).multiply(new Quaternion().setFromAxisAngle(Y, Math.PI / 2)),
+  new Vector3(1, 1, 1),
+);
+
+export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 = SWORD_GRIP): CharacterVisual {
   const seed = instanceSeed();
   const root = new Group();
   root.name = 'cultivator-skinned';
@@ -300,11 +306,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate): CharacterVisua
   const bladeBase = new Vector3();
   const bladeTip = new Vector3();
   const pivot = new Vector3();
-  const handSocket = new Matrix4().compose(
-    new Vector3(-0.005, 0.085, 0.0),
-    new Quaternion().setFromAxisAngle(X, Math.PI / 2).multiply(new Quaternion().setFromAxisAngle(Y, Math.PI / 2)),
-    one,
-  );
+  const handSocket = grip;
   const backRest = new Matrix4().compose(new Vector3(...BACK_HILT), new Quaternion().setFromUnitVectors(Y, new Vector3(...BACK_DIR).normalize()), one);
   rig.updateMatrixWorld(true);
   const backSocket = new Matrix4().copy(chest.matrixWorld).invert().multiply(backRest);
