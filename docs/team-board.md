@@ -31,4 +31,4 @@
 | 重做松、竹、桃（插片葉叢）、瀑布、石材貼圖 | 技術美術 #1 | M1 | `render/**`（世界） | 進行中 | `handoff/ta-world.md` |
 | 挂機按鈕、連線按下即出招、連線狀態提示、字體預載 | 客戶端 #1 | M2 | `game/`、`ui/*.ts`、`input/` | 進行中 | `handoff/client-net.md` |
 | 二進位編碼、依距離降低更新頻率、壓測 | 後端 #1 | M2 | `apps/server/`、`protocol/`、`net/` | 進行中 | `handoff/backend-realtime.md` |
-| UI 字體子集化、挂機按鈕美術 | UI 設計師 | M1 | `ui/*.css`、`ui/art/`、`scripts/` 字體腳本 | 進行中 | `handoff/ui-design.md` |
+| UI 字體子集化、挂機按鈕美術 | UI 設計師 | M1 | `ui/*.css`、`ui/art/`、`scripts/` 字體腳本 | 完成（字型 275→68 KiB） | `handoff/ui-design.md` |
