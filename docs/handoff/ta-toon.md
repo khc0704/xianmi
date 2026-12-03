@@ -42,7 +42,9 @@ D-057：所有角色改二次元卡通渲染（原神、鳴潮風），場景維
   - **頭頂光環**：是第一版的寬 fresnel 邊緣光在平滑頭頂上的結果（不是描邊、不是資產），改成像素寬、帶底色色相的邊緣光（§4）。
   - **怪物共用介面**（§12）：純新增匯出，主角畫面逐像素不變（`screenshots/toon2/refactor-*.png`）。
   - **low 畫質角色消失**（緊急）：材質自帶 MRT 在沒有後處理時取代整個輸出；改成 `toonMRT()` 只在 `renderState.postMRT` 時建立，加了測試。
-  - 截圖：`screenshots/toon2/fin-*.png`（前後對照、AO、全身、跑步側面、轉身、遊戲待機／跑步）、`halo-*.png`、`low-game-fixed*.png`。
+  - 截圖（`screenshots/toon2/`，不進 git）：`fin-portrait-±35-before/after` 與 `*-face-cmp`（before = 第二輪開始時 2945492 的程式、同一個 GLB）、
+    `fin-ao-neck-cmp`（左 `post.characterAo=1` 舊樣、右新）、`fin-body-*`、`fin-ponytail-back-cmp`（左拿掉骨鏈、右骨鏈）、`fin-turn-after`、
+    `fin-game-idle`、`fin-game-run`（對照 `fin-game-run-nochain`）、`tune-sdf-cmp-*`（`faceToCamera` 2.5／1.25／0.6）、`halo-*`、`low-game-fixed*`。
 
 ## 進行中
 
@@ -51,8 +53,8 @@ D-057：所有角色改二次元卡通渲染（原神、鳴潮風），場景維
 ## 下一步
 
 1. 監製回饋後再調：臉的亮度與暖度（`sunGain`、face `shade`）、光環位置（`ringHeight`）、描邊粗細（`outlinePixels`）、
-   SDF 臉部陰影的面積（`faceSdfToCamera`）、馬尾的飄動量（`PONYTAIL.drag`、`stiffness`）。
-2. SDF 陰影很淡：臉的 shade（#F4C8C0）很淺。要更明顯請 #6 調深臉的 `extras.shade`，或調低 `faceSdfToCamera`。
+   SDF 臉部陰影的面積（`faceToCamera`：1.25 柔和臉頰陰影、0.6 半臉）、馬尾的飄動量（`PONYTAIL.drag`、`stiffness`）。
+2. SDF 陰影偏淡：臉的 shade（#F4C8C0）很淺。要更明顯請 #6 調深臉的 `extras.shade`，或調低 `faceToCamera`。
 3. 馬尾碰撞（頭、肩）：目前只靠 `maxAngle` 擋。需要的話加一顆頭部球體碰撞。
 4. 下巴在脖子上的陰影：建議 #6 直接畫在膚色貼圖；之後可考慮螢幕空間瀏海陰影。
 5. 怪物、NPC 走 §12 的匯出介面（#7 的 `toon-creature.ts` 已經在用）；改介面要先跟 #7 對齊。

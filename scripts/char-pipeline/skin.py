@@ -16,6 +16,7 @@ BONES = list(UAL_DEFORM) + list(CLOTH_PARENT)
 PANEL = {1: 'robe_f', 2: 'robe_b', 3: 'skirt_l', 4: 'skirt_r'}
 HAIR, HEAD, RIGID, SKIRT_BLEND = 5, 6, 7, 8
 BLEND_WIDTH = 0.07
+SEAM_WIDTH = 0.04
 LEG_SPREAD = (0.0, 0.11)
 LEG_SHARE = 0.9
 OCCLUDER_MATERIAL = 'outfit'
@@ -106,14 +107,21 @@ def garment_weights(obj, body, arm=None, skirt_share=1.0, calf_share=0.0):
         W[rows, col[bone]] += ramp[rows] * (1 - share)
         W[rows, skirt[rows]] += ramp[rows] * share
     rows = np.nonzero(bind == SKIRT_BLEND)[0]
+    for side in ('l', 'r'):
+        W[rows, col[f'skirt_{side}']] += W[rows, col[f'thigh_{side}']]
+        W[rows, col[f'thigh_{side}']] = 0
+    mirror = [col.get(n[:-2] + {'_l': '_r', '_r': '_l'}[n[-2:]], i) if n[-2:] in ('_l', '_r') else i for i, n in enumerate(BONES)]
+    seam = smooth(1 - np.abs(x[rows]) / SEAM_WIDTH)[:, None] / 2
+    W[rows] = W[rows] * (1 - seam) + W[rows][:, mirror] * seam
     left = smooth((x[rows] + BLEND_WIDTH) / (2 * BLEND_WIDTH))
     facing, low = leg_frame(obj, arm, rows) if arm else (np.zeros(len(rows)), np.zeros(len(rows)))
+    back = smooth(facing + 0.5)
     calf = calf_share * smooth(facing / 0.8) * low
-    hang = ramp[rows] * (1 - calf) * (1 - skirt_share)
-    back = smooth((facing + 0.5) / 1.0)
+    follow = (1 - calf) * (skirt_share + (1 - skirt_share) * back * low)
+    hang = ramp[rows] * (1 - calf - follow)
     W[rows] *= (1 - ramp[rows])[:, None]
     for side, share in (('l', left), ('r', 1 - left)):
-        W[rows, col[f'skirt_{side}']] += ramp[rows] * share * (1 - calf) * skirt_share
+        W[rows, col[f'skirt_{side}']] += ramp[rows] * share * follow
         W[rows, col[f'calf_{side}']] += ramp[rows] * share * calf
     W[rows, col['robe_b']] += hang * back
     W[rows, col['robe_f']] += hang * (1 - back)

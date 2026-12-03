@@ -113,7 +113,7 @@ const S = {
 } satisfies Record<string, Surface>;
 
 const LOOK = {
-  hide: { edge: 0.0, soft: 0.05, rim: 0.3, unlit: 0, gloss: 0.2, bleed: 0.5, shade: '#9284c4' },
+  hide: { edge: 0.0, soft: 0.05, rim: 0.3, unlit: 0, gloss: 0.08, bleed: 0.5, shade: '#9284c4' },
   bone: { edge: 0.06, soft: 0.04, rim: 0.5, unlit: 0, gloss: 0.6, bleed: 0.2, shade: '#a497c6' },
   glow: { edge: 0, soft: 0.2, rim: 0, unlit: 1, gloss: 0, bleed: 0, shade: '#ffffff' },
 };

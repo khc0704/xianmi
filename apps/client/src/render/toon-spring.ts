@@ -3,20 +3,22 @@
 import { Quaternion, Vector3, type Bone } from 'three/webgpu';
 
 export interface SpringTuning {
-  /** Angular frequency (1/s) pulling each tail toward its animated rest position; the tip uses `tipStiffness` × this. */
   stiffness: number;
   tipStiffness: number;
-  /** Damping ratio against the rest motion (stops wobble). */
   damping: number;
-  /** Air drag on world velocity (1/s): the tail streams back by about drag × speed / stiffness² metres. */
   drag: number;
-  /** Extra gravity (m/s²) on top of the authored hanging shape. */
   gravity: number;
-  /** Largest swing away from the rest direction, radians. */
   maxAngle: number;
 }
 
-export const PONYTAIL: SpringTuning = { stiffness: 9, tipStiffness: 0.75, damping: 0.7, drag: 2.5, gravity: 1.5, maxAngle: 1 };
+export const PONYTAIL: SpringTuning = {
+  stiffness: 9,
+  tipStiffness: 0.75,
+  damping: 0.7,
+  drag: 2.5,
+  gravity: 1.5,
+  maxAngle: 1,
+};
 
 const TELEPORT = 1.5;
 const MAX_STEP = 1 / 120;
@@ -55,7 +57,9 @@ export class SpringChain {
   ) {
     this.links = bones.map((bone, i) => {
       const next = bones[i + 1];
-      const tail = next ? next.position.clone() : bone.position.clone().applyQuaternion(bone.quaternion.clone().invert());
+      const tail = next
+        ? next.position.clone()
+        : bone.position.clone().applyQuaternion(bone.quaternion.clone().invert());
       const k = bones.length > 1 ? i / (bones.length - 1) : 0;
       return {
         bone,
@@ -94,7 +98,9 @@ export class SpringChain {
           subHead.lerpVectors(link.lastHead, head, s);
           subTarget.lerpVectors(link.lastTarget, target, s);
           acc.subVectors(subTarget, link.p).multiplyScalar(k * k);
-          acc.addScaledVector(link.v, -2 * t.damping * k).addScaledVector(targetVel, 2 * t.damping * k);
+          acc
+            .addScaledVector(link.v, -2 * t.damping * k)
+            .addScaledVector(targetVel, 2 * t.damping * k);
           acc.addScaledVector(link.v, -t.drag);
           acc.y -= t.gravity;
           link.v.addScaledVector(acc, h);
@@ -108,7 +114,12 @@ export class SpringChain {
       this.constrain(link, head, target);
       delta.setFromUnitVectors(restDir, dir);
       bone.parent!.getWorldQuaternion(parentRot);
-      bone.quaternion.copy(parentRot).invert().multiply(delta).multiply(parentRot).multiply(link.rest);
+      bone.quaternion
+        .copy(parentRot)
+        .invert()
+        .multiply(delta)
+        .multiply(parentRot)
+        .multiply(link.rest);
       bone.updateMatrixWorld(true);
     }
     this.primed = true;

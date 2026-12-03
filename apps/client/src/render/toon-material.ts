@@ -128,7 +128,6 @@ export const TOON_KNOBS = {
   ringHeight: uniform(0.42),
   terminatorTint: uniform(0.6),
   faceSdfSoft: uniform(0.015),
-  faceSdfToCamera: uniform(2.5),
   toneKeep: uniform(1),
   toneLimit: uniform(0.78),
   outlinePixels: uniform(1.5),
@@ -321,7 +320,7 @@ export function groupLook(faceSdf?: FaceSdf): ToonLook {
     a,
     b: lookB.element(gi) as unknown as Vec4Node,
     shade: attribute<'vec3'>('shade', 'vec3'),
-    keyToCamera: mix(TOON_KNOBS.keyToCamera, faceSdf ? TOON_KNOBS.faceSdfToCamera : TOON_KNOBS.faceToCamera, isFace),
+    keyToCamera: mix(TOON_KNOBS.keyToCamera, TOON_KNOBS.faceToCamera, isFace),
     cel: faceSdf
       ? (key, ndl) => mix(smoothstep(a.x.sub(a.y), a.x.add(a.y), ndl), faceSdfCel(faceSdf, key), isFace)
       : undefined,
