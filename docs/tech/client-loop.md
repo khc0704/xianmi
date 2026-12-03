@@ -58,6 +58,16 @@
 - `focus`：地面上的跟隨點；`lookAt`：含高度的實際看向點。
 - `game.ts` 每幀給提示：速度、飛行比例、瞄準前瞻（`aimLookAhead`）、是否交戰（10 m 內有活著的敵人）；視窗改變時呼叫 `setViewport(w, h)`；滾輪 → `zoomBy`。
 
+## 線上模式（`?server=ws://host:7300/ws`，選用 `?name=`）
+
+- `game/online.ts` 依網址建立 `NetSession`（`constrain` = 可走區域 `keepOnWalkable`）；沒有 `?server=` 時 `Game` 拿不到 `net`，完全是單機。
+- `tick()`：`net.online` 時送輸入給 `net.tick()`，用回傳的 `NetFrame`（`views`、`events`、`self`）餵同一條表現管線
+  （presenter → 卡肉 → 特效 → 音效 → 傷害數字）；還沒連上時走本地 `stepCombat`。有 `net` 時本地刷怪器停用、線上不跑本地重生。
+- 玩家 id 換成伺服器的 `pl_<ULID>` 時換 `playerId`、音效 `self`、鏡頭 snap；`EntityPresenter` 丟掉舊的本地項目。
+- 呈現 tick 在線上是 `frame.tick` 加一個偏移，確保切換或重連時呈現時間單調遞增。
+- 同 id 重生：`spawn` 事件會把該 id 從 retired 移除並清空內插歷史（線上玩家死後以同 id 重生）。
+- HUD 讀 `frame.self`；其他玩家顯示名牌（`RemoteView.name`），敵對與否用 `RemoteView.hostile`。
+
 ## 畫質分級（`platform/quality.ts`）
 
 - 訊號：主要指標是否粗（觸控）、螢幕短邊、核心數、`deviceMemory`、DPR。未知訊號（Safari 隱藏記憶體）視為普通，不視為弱。
@@ -84,5 +94,5 @@
 
 ## 開發掛勾 `window.__xianmi`（僅 dev）
 
-- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`entities()`、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
+- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`online`、`entities()`（線上讀伺服器的 views）、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
 - 寫：`shake()`、`press(slot, n)`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。
