@@ -16,6 +16,16 @@
 - 載入：`GLTFLoader` + `MeshoptDecoder`（three.js 內附 addon）。three 的 addon 會匯入裸 `three`，所以 `apps/client/vite.config.ts` 把 `three` 別名到 `three/webgpu`，避免載入兩份 three.js。
 - 天空光照：Poly Haven 1K `.hdr`，用於環境光（IBL），不直接當背景。
 
+## 候選素材（尚未匯入）
+
+| 來源 | 內容 | 授權 | 取得方式 | 備註 |
+|---|---|---|---|---|
+| Quaternius Universal Animation Library 2（OpenGameArt） | 人形骨架 + 43 個動作：`Sword_Regular_A/B/C`、`Sword_Regular_Combo`、`Sword_Dash_RM`、`Sword_Block`、`Hit_Knockback`、`NinjaJump_*` 等；glb，10 MB | CC0 | 環境已可直接下載 | 對應普攻三段、驚雷步、受擊；骨架與 Mixamo 相容 |
+| Quaternius Universal Animation Library 1 | 120+ 動作（移動、待機、死亡等） | CC0 | 待確認下載點 | 補足基本移動 |
+| Quaternius Universal Base Characters | 6 個人形角色（可換髮型、膚色），與動作庫同骨架 | CC0 | 待確認下載點 | 主角底模，需另做漢服 |
+| Sketchfab | 大量中式建築、樹木、道具 | 多為 CC-BY（須署名；禁用 NC） | 需要帳號（監製） | 品質不一，須統一風格篩選 |
+| Mixamo | 大量動作（含劍術）、自動綁骨 | 可商用、免署名 | 需要 Adobe 帳號（監製） | 可替 AI 生成的角色綁骨 |
+
 ## 清冊
 
 | 類型 | 素材 | 檔案（`apps/client/public/assets/`） | 作者 | 授權 | 來源 |
