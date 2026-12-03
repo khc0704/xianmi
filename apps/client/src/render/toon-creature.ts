@@ -87,7 +87,7 @@ export interface CreatureToonOptions {
   emberColor: string;
   /** Emissive fresnel band (blooms): colour, gain, and the 1 − N·V where it starts. */
   aura?: { color: string; gain: number; edge: number };
-  /** Multiplier on the toon self-shadow offset; large creatures need more to keep their limbs from blotching the body. */
+  /** Multiplier on the toon self-shadow offset. */
   selfShadow?: number;
   surface: (i: SurfaceInput) => CreatureToonSurface;
 }

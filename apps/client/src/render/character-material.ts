@@ -1,6 +1,6 @@
-// Creature materials (PBR): shared body material with per-object hit flash / dissolve / glow, procedural
-// surface texture, and the transparent effect mesh (contact shadow + 雷印 rune billboards).
-// Owner: technical artist #2 (creatures). Concepts: docs/tech/creatures.md §4.
+// Creature materials: PBR body material (procedural cultivator), per-object fx/glow data, dissolve and surface
+// inputs shared with the toon creatures (toon-creature.ts), procedural surface texture, and the transparent effect
+// mesh (contact shadow + 雷印 rune billboards). Owners: technical artist #2, #7. Concepts: docs/tech/creatures.md §4.
 import {
   BufferAttribute,
   BufferGeometry,

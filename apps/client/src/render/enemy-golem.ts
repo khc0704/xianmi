@@ -222,7 +222,7 @@ function getAssets(): Assets {
       const reach = smoothstep(front, front.add(0.1), region);
       const hint = smoothstep(front.sub(0.3), front.sub(0.05), region);
       const aa = fwidth(cells.a).max(1e-4);
-      const width = float(0.06).add(damage.mul(0.06));
+      const width = float(0.06).add(damage.mul(0.035));
       const crack = smoothstep(width.add(aa), width.sub(aa), cells.a).mul(stoneMask);
       const glowing = crack.mul(reach);
       const seam = smoothstep(aa.add(0.035), float(0.035).sub(aa), cells.a).mul(stoneMask).mul(hint);
@@ -232,7 +232,7 @@ function getAssets(): Assets {
       const mossColor = mix(vcol('#2f5426'), vcol('#41682c'), facet);
       const stoneColor = i.color.mul(mix(float(0.93), float(1.07), facet));
       const flicker = sin(time.mul(2.3).add(i.p.y.mul(3.1)).add(i.seed.mul(9))).mul(0.25).add(0.75);
-      const crackGlow = vec3(1, 0.32, 0.08).mul(glowing.mul(float(0.7).add(damage.mul(0.5))).mul(flicker));
+      const crackGlow = vec3(1, 0.32, 0.08).mul(glowing.mul(float(0.8).sub(damage.mul(0.2))).mul(flicker));
       const corePulse = sin(time.mul(2.0).add(i.seed.mul(6))).mul(0.18).add(0.9);
 
       const glowPart = step(0.5, i.surf.z);

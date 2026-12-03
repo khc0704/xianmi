@@ -1,6 +1,8 @@
 # 生物渲染：主角修士、怪物、戰鬥姿勢、劍光
 
 > 負責：技術美術 #2。交接檔：`docs/handoff/ta-creatures.md`。美術方向：`docs/art-direction.md`（D-020，寫實光影的東方正面修仙）。
+> 怪物卡通外觀（D-057：角色二次元、場景寫實；怪物是「妖邪」）：技術美術 #7，交接檔 `docs/handoff/ta-creatures-toon.md`，見 §4「怪物卡通材質」、§6、§7、§9。
+> 光照模型、描邊、ACES 補償本身是技術美術 #5 的 `toon-material.ts`，概念在 `docs/tech/toon.md`。
 > 程式碼裡只留最少註解；概念、調參與成本都寫在這份文件。
 
 ## 1. 概覽與檔案
@@ -13,10 +15,11 @@
 | `render/character-trail.ts` | 劍光緞帶（物件池、依畫質分級） |
 | `render/character-rig.ts` | 所有生物共用：SkinnedMesh 骨架、姿勢分層、技能階段進度、雷印軌道 |
 | `render/character-geometry.ts` | 程序幾何零件、每頂點 PBR 資料、骨骼權重、合併 |
-| `render/character-material.ts` | 共用 PBR 材質工廠、程序雜訊貼圖、影子＋雷印特效網格 |
+| `render/character-material.ts` | PBR 材質工廠（程序化修士）、每物件資料 key、溶解 `creatureDissolve`、表面輸入 `surfaceInput`（PBR 與卡通共用）、程序雜訊貼圖、影子＋雷印特效網格 |
+| `render/toon-creature.ts` | 怪物卡通材質（本體、描邊）、外觀節點 `lookNodes` / `mixLook`、描邊外殼與描邊預算（技術美術 #7） |
 | `render/enemies.ts` | 契約：`createEnemyVisual(kind)`、`disposeEnemyAssets()` |
-| `render/enemy-inkling.ts` | 小墨妖 → 暗影小妖 |
-| `render/enemy-golem.ts` | 石魈 |
+| `render/enemy-inkling.ts` | 小墨妖 → 暗影小妖（卡通） |
+| `render/enemy-golem.ts` | 石魈（卡通） |
 | `lab/enemies.html` + `render/lab/enemies-lab.ts` | 調台（見 §10） |
 
 每個生物都是：`root`（game/ 設定位置與朝向，腳在原點、面向 +Z）底下一個 **SkinnedMesh**（共用幾何與材質、每隻自己的 Skeleton），加一個**透明特效網格**（接地影子＋三枚雷印）。修士多一把劍（一般 Mesh）與劍光緞帶。
@@ -27,6 +30,10 @@
 - 頂點屬性：`color`（線性反照率）、`surf` = (粗糙度, 金屬度, 發光遮罩, aux)。`aux` 是每種生物自訂的通道（石魈：可長青苔；修士：布料）。
 - `skinIndex` 一律 `Uint32Array`（見 §11）。
 - 岩塊 `rock` 是 icosahedron 加位置雜訊、非 indexed，所以是平面法線的切面石頭。
+- **`tube` 三角形繞向修正**（技術美術 #7，2026-12-03）：側面三角形原本是 `(a, c, a+1)(a+1, c, c+1)`，正面朝內，背面剔除後畫出來的是管子內壁：
+  法線反向（亮面在背光側）、受擊閃白與邊緣光幾乎看不到。改為 `(a, a+1, c)(a+1, c+1, c)`。
+  影響所有用 `tube` 的零件：小妖的角、爪、尾巴，程序化修士與 `character-skinned-dress.ts` 的管狀零件（緞帶、髮尾）；
+  `trees.ts` 用的是 `geometry.ts` 自己的 tube，不受影響。已驗證 `?hero=mannequin` 與調台在 medium、low。
 
 ## 3. 骨架與動畫時序（`character-rig.ts`、`character-pose.ts`）
 
@@ -77,6 +84,30 @@
 - 輪廓光：Fresnel 邊緣自發光（美術原則「角色有輪廓光」）。
 - 溶解死亡：`maskNode = keep > dissolve`（雜訊＋由上而下），溶解前緣有餘燼色細邊。
 
+### 怪物卡通材質（`toon-creature.ts`，技術美術 #7）
+
+小妖與石魈的本體改用卡通光照，跟主角同一套（#5 的 `ToonNodeMaterial`、`ToonLightingModel`、`surfaceShading`；兩階明暗、陰面色調、拉平天光、邊緣光、風格化高光、ACES 補償、場景日光與陰影都繼承）。
+`createCreatureMaterial`（PBR）只剩程序化修士在用。
+
+- **每種怪物一個 `surface(i)`**：輸入 `surfaceInput()`（bind pose 的位置／法線、頂點 `color` / `surf`、`creatureFx`、`creatureGlow`、個體種子），
+  回傳 `{ albedo, emissive, look, line?, outlineWidth? }`。`look` 是 #5 的 `ToonLook`：`a` = (交界位置 edge, 交界寬 soft, 邊緣光 rim, 不受光 unlit)、
+  `b` = (頭髮光環 0, metal, gloss, 交界色滲 bleed)、`shade` = 陰面乘色。`lookNodes()` 把 `CreatureLook`（shade 用 sRGB）轉成節點，`mixLook()` 依遮罩混合（皮／骨／苔／晶／發光）。
+- **卡通的亮面是「整面全亮」**（沒有 N·L 衰減）：同一個反照率會比 PBR 亮很多，怪物底色要比寫實版暗一截才有份量；陰面色偏冷紫，讓暗部保持邪氣而不是髒灰。
+- **自陰影**：`receivedShadowPositionNode` 沿太陽方向偏移 `selfShadowDepth × selfShadow`。石魈 `selfShadow = 5`：切面巨石大，偏移不夠時手臂、胸口在腿上投出碎斑、切面上 PCF 斑駁；小妖 0.6。
+- **自發光**（進 bloom MRT，由 `ToonNodeMaterial` 處理）＝ `surface.emissive × creatureGlow.x` ＋ 受擊閃白（暖白 × 1.4 × `creatureFx.x`）＋ 溶解餘燼 ＋ 可選的 `aura`。
+  卡通亮面已經很亮，所以閃白只加自發光、不再混反照率。
+- **`aura`**：fresnel 帶（`1 − N·V` 從 `edge` 起 0.2 寬），乘 `creatureGlow.y` 與 `gain`，是自發光、會 bloom。#5 的邊緣光是「底色往白」，在紫黑皮上只是一圈灰白；小妖的猩紅邪氣邊靠 aura。
+- **溶解**：`creatureDissolve(height, scale)` 與 PBR 共用（`maskNode` ＋ 前緣餘燼）；描邊用同一個遮罩，所以一起溶掉。
+- **描邊** `CreatureToonOutline`：反向外殼，#5 的 `outlineExtrusion`（像素寬度＋上下限＋遠處淡出）再乘 `creatureOutline.x`（預算淡入淡出）與每頂點寬度
+  （發光部位 0.4，避免黑邊吃掉發光點）；顏色 `outlineShading(line)`，`line` 預設 `outlineColor(頂點色)`。`mrtNode = toonMRT(vec3(0))`：描邊不進 bloom，沒有後處理時不設 MRT。
+- **外殼** `attachCreatureOutline(rig, geometry, material, elite)`：一個與本體共用骨架的 `SkinnedMesh`（`bind(body.skeleton, body.bindMatrix)`），
+  複製 `creatureFx`／`creatureGlow` 的 `Vector4` 參考（閃白、溶解、發光同步）；`userData.castShadow = false`。
+  石魈是切面法線，外殼法線要先用 `smoothHullGeometry()` 平均同位置頂點，否則外殼在切面邊緣裂開。low 畫質不建外殼。
+- **描邊預算** `OUTLINE_BUDGET`（`nearest: 10`、`elites: true`、`fadeFrames: 6`）：外殼掛在 `CreatureOutline`（`LOD` 子類）底下，renderer 投影時會對每個 LOD 呼叫
+  `update(camera)`（與 `HeroLod` 同一招，不需要遊戲迴圈呼叫）。用上一次主相機 pass 排序過的距離當門檻：沒描邊的要進最近 N 名才開，已描邊的要掉到第 N+2 名之外才關
+  （遲滯，避免名次邊界上兩隻輪流閃）。菁英（石魈）一律描；畫面外、超過 `outlineFadeFar` 的不描。開關以 6 幀漸變描邊寬度，不會跳。只認透視相機（陰影相機不影響）。
+  為什麼是「最近 10 隻＋石魈」：見 §9 的量測。
+
 ### 每物件資料：不複製材質
 
 共用材質用 TSL `userData(key, 'vec4')` 讀「正在畫的物件」的 `object.userData[key]`（ReferenceNode，每次 draw 更新一個 uniform）。所以每隻生物不需要材質副本，也只有一份編譯好的 pipeline。
@@ -84,7 +115,8 @@
 | key | 內容 |
 |---|---|
 | `creatureFx` | (受擊閃白, 溶解進度, 裂紋量, 個體種子) |
-| `creatureGlow` | (發光增益, 輪廓光增益, -, -) |
+| `creatureGlow` | (發光增益, 輪廓光增益（卡通：aura 增益）, -, -) |
+| `creatureOutline` | 描邊外殼：(描邊寬度淡入淡出 0..1, -, -, -)，由描邊預算每幀寫入 |
 | `creatureRuneScale` | 特效網格：(雷印 0..2 縮放, 影子透明度) |
 | `creatureRuneAngle` | 特效網格：(雷印 0..2 軌道角, 新增雷印時的閃光) |
 
@@ -118,7 +150,10 @@
 
 ## 6. 暗影小妖（`enemy-inkling.ts`）
 
-- ~0.9 m 駝背小妖：深紫黑皮（`#1c1621`）、骨角、爪；**發光要害**：猩紅眼、嘴、胸口核心（`#ff2a14` × 5），皮膚上有脈動的猩紅血脈（Worley 邊緣）。15 根骨頭。
+- ~0.9 m 駝背小妖，15 根骨頭。**卡通配色**（技術美術 #7）：紫黑皮 `#251b33`、腹 `#3d2c52`、角 `#4a3b58`、骨色爪 `#e6dccb` / `#b7a8c4`；
+  **發光要害**：猩紅眼、嘴、胸口核心（`#ff2a14` × 4），背刺與角尖猩紅光點。
+- 血脈：稀疏、銳利的 Worley 邊緣線（`fwidth` 反鋸齒，只在大尺度雜訊 > 0.56 的區塊出現），反照率 `#8a1026`、自發光 `#ff1e10` 脈動 × 0.9；不要畫滿全身，會變成一團洋紅。
+- 外觀：皮 gloss 0.08、rim 0.3、陰面 `#9284c4`（冷紫）；骨 gloss 0.6；發光部位 unlit。猩紅 `aura`（`#ff2440`、gain 0.35、從 `1 − N·V = 0.6` 起），讓小妖在亮地面上有一圈邪氣邊。
 - 動作：待機呼吸＋頭部四顧＋尾巴擺動；奔跑（步幅 0.55 m，對應 AI 速度 ≈ 3.7 m/s）；咬擊 windup 蹲伏張嘴、手臂後收、顫抖、發光升高 → active 撲出閉嘴 → recovery 晃動；受擊後仰；暈眩 26 Hz 抖動＋閃爍；倒地仰躺；死亡前撲倒地、0.15 s 起 0.85 s 溶解（客戶端死亡保留 1.4 s）。
 - 低面數（40 隻同屏）：`limb` 端蓋 2 環、小橢球 6×4、核心 8×6、爪 `tube` 4×3、角 6×6、尾 6×8，共 ~3.4 k 三角形。背刺與角尖用 `glowingTip` 漆上猩紅自發光（`#ff3a24`），從上方與背後也能看到發光點。
 - 只有 high 畫質投射真實陰影（40 隻時省下一個 shadow pass draw call），其他畫質靠接地影子。
@@ -126,8 +161,14 @@
 ## 7. 石魈（`enemy-golem.ts`）
 
 - ~3 m 菁英：長青苔的青灰巨石（切面石塊、苔蘚長在朝上的面），背上暗色晶刺，胸口核心與眼睛為熔岩橘光（`#ff5a1c`）。12 根骨頭，大猩猩比例（長臂、拳頭近地）。
-- **肢體是大塊巨石**：每段肢體（上臂、前臂＋拳、大腿、小腿＋腳）是一個 `boulderMass(a, b, r0, r1, seed)`：二十面體細分 2 次，沿 a→b 拉長、兩端錐收、中段鼓起（`h^0.45`），再以 `noise3` 推出凹凸，並與相鄰段重疊 0.08–0.16，避免「一串珠子」的外形。肩上加一塊暗色肩石、拳背一塊指節石。苔蘚只長在朝上的面（`smoothstep(0.7, 0.88, n.y + 雜訊)`），避免整隻變綠。
-- **裂紋隨血量增長**：`creatureFx.z` = 1 − hp01（阻尼平滑，蓄力時額外 +0.35）。裂紋是 Worley 細胞邊緣（~33 cm 一格），由「大尺度雜訊＋距胸口核心的距離」決定哪裡先裂：滿血幾乎無裂紋，0.45 時胸口周圍與部分肢體發光，0.1 時全身裂開。
+- **肢體是大塊巨石**：每段肢體（上臂、前臂＋拳、大腿、小腿＋腳）是一個 `boulderMass(a, b, r0, r1, seed)`：二十面體細分 2 次，沿 a→b 拉長、兩端錐收、中段鼓起（`h^0.45`），再以 `noise3` 推出凹凸，並與相鄰段重疊 0.08–0.16，避免「一串珠子」的外形。肩上加一塊暗色肩石、拳背一塊指節石。
+- **卡通配色**（技術美術 #7）：青灰石 `#4f5b69`、暗石 `#3a4350`、紫黑晶刺 `#2e2440`、眼 `#ffb36b`、核心 `#ffc27a`（自發光 `#ff5a1c` × 4，脈動）。
+  每個切面用法線雜湊（`fract(sin(dot(n, …)))`）取一個值：明度 ±7%，讓切面像一塊塊手繪的平塗色。石 gloss 0.4（切面上俐落的卡通高光）、rim 0.3、陰面 `#8f96c4`。
+- **苔蘚整片長在朝上的切面**：`step(0.66, n.y + (切面值 − 0.5) × 0.3)`，顏色 `#2f5426`–`#41682c` 依切面值；用 step 不用 smoothstep，切面要嘛有苔要嘛沒有，像平塗。
+- **裂紋隨血量增長**：`creatureFx.z` = 1 − hp01（阻尼平滑，蓄力時額外 +0.35）。裂紋是 Worley 細胞邊緣（~33 cm 一格，`fwidth` 反鋸齒的銳利線），
+  由「大尺度雜訊＋距胸口核心的距離」決定哪裡先裂：前緣 `0.95 − 0.75 × damage`，前緣之前 0.3 的範圍先出現暗色細縫（`#1e1416`），前緣之內才發熔岩橘光
+  （(1, 0.32, 0.08) × (0.8 − 0.2 × damage)，閃爍）。線寬 0.06 + 0.035 × damage。低血量時裂紋遍布全身，所以單條亮度反而隨 damage 降低：
+  否則 bloom 會把整隻染成粉橘，青灰石的辨識度消失。滿血幾乎無裂紋，0.45 時胸口周圍與部分肢體發光，0.1 時全身裂開；蓄力（+0.35）時最亮，是刻意的預警。
 - 動作：沉重步伐（落腳下沉、胸口震動、身體左右擺）；`golem.slam` windup 雙臂高舉、上身後仰、顫抖漸強 → active 雙拳砸地 → recovery 緩慢起身；`golem.sweep` windup 扭腰向後、右臂外展 → active 橫掃 → recovery 順勢收；不認得的技能 id 用通用蓄力／揮擊。暈眩：屈膝駝背、頭低垂、緩慢搖晃、核心閃爍；倒地（2.5 s）：0.42 s 仰倒＋撞擊回彈，最後 0.65 s 撐起；死亡：0–0.4 s 跪倒，之後頭、前臂、上臂各自掉落（骨骼位移讓石塊分離＝崩解），0.35 s 起溶解，1.3 s 內結束。
 
 ## 8. 劍光（`character-trail.ts`）
@@ -153,6 +194,25 @@
 - 每隻 SkinnedMesh 有自己的骨骼矩陣上傳（小妖 15、石魈 12、修士 19 根骨頭）。CPU 每隻每幀：姿勢 + 骨骼矩陣，約 0.01–0.02 ms。
 - 溶解的 `maskNode` 一直編進 shader（避免第一次死亡時才編譯造成卡頓），代價是這些像素不能提早深度剔除。
 
+### 卡通怪物與描邊（技術美術 #7，2026-12-03）
+
+每隻 draw call：小妖 = 本體 + 特效網格（+ high 陰影）+（在描邊預算內時）外殼；石魈 = 本體 + 陰影 + 特效網格 + 外殼。外殼與本體同三角形數（小妖 3404、石魈 3114）。
+
+調台遊戲鏡頭（`mode=swarm&n=40&golems=1&dist=16.3&fov=38&measure=1&frames=20&freeze=1`，40 隻小妖 + 1 隻石魈，1280×720、medium、有陰影、WebGL2／SwiftShader）：
+
+| 情況 | 總 draw | 平均幀時間（兩輪，ms） |
+|---|---|---|
+| 無怪物 | 16 | 326.7 / 345.0 |
+| 卡通、無描邊 | 92 | 432.5 / 431.6 |
+| 卡通、全部描邊 | 131（+39 外殼） | 480.8 / 459.1 |
+| 卡通、預算（最近 10 隻 + 石魈） | 105（+13，穩定時 +11） | 466.6 / 430.8 |
+
+- 改版前（PBR，同鏡頭、不凍結、`frames=10`）：無怪物 281.6 / 301.7，有怪物 405.0 / 443.3（怪物 76 draw）→ 怪物增量 ≈ +134 ms。
+  卡通同條件不凍結：無怪物 320.8 / 313.3、無描邊 435.0 / 379.2 → ≈ +90 ms；凍結 ≈ +96 ms。卡通本體比 PBR 便宜，與 #5 的主角量測一致。
+- 全部描邊：+39 draw、+~38 ms；預算：+~17 ms。SwiftShader 是 CPU 光柵化，只能看相對值，雜訊約 ±20 ms。
+- 結論：最近 10 隻＋石魈一律描。遊戲鏡頭下小妖只有幾十像素高，遠處那群加描邊只是多一圈暗邊、看不出差別；近處（正在打的那幾隻）有描邊才跟主角同一個畫風。
+  low 畫質完全不建外殼（與主角一致）。
+
 ## 10. 調台
 
 `/lab/enemies.html?backend=webgl2`（截圖一律加 `backend=webgl2`）。自帶暫時的日光、天光（漸層環境貼圖）、霧與地面；renderer 與 post（bloom、調色）用遊戲的 `createRenderer`。
@@ -169,6 +229,8 @@
 | `face=` | 所有生物額外轉向（度），例如 `face=180` 看背面 |
 | `bloom=0`、`shadows=0`、`exposure=`、`labels=0` | 渲染開關 |
 | `measure=1` | 第 8、9 幀量測生物的 draw call 與三角形，並列出每種生物的三角形數，寫到 console |
+| `measure=1&frames=<N>` | 依序量「無怪物／卡通無描邊／全部描邊／描邊預算」每段 N 幀的平均幀時間與 draw call（每段先丟 8 幀、跑兩輪），console 印 `[enemies-lab] frame ms …`；量 swarm 時建議加 `freeze=1` |
+| `outlines=<N>` | 覆蓋描邊預算 `OUTLINE_BUDGET.nearest`（`0` = 只有石魈有描邊） |
 
 ## 11. 坑
 
@@ -178,3 +240,8 @@
 - TSL 的 `pow(x, 2)` 在 GLSL 中 x < 0 時是未定義（NaN）；NaN 進到 bloom 會擴散成整個畫面發白。平方請用 `x.mul(x)`。
 - `MeshBasicNodeMaterial` 執行時支援 `emissiveNode`（`NodeMaterial.setupLighting`），但型別定義沒有，需要型別斷言。
 - 無頭瀏覽器在多個平行截圖時很慢，畫面可能還沒開始渲染（整片背景色、HUD 空白）。一次最多跑兩張，`--wait` 給 5 s 以上。
+- 卡通材質的 `mrtNode` 一律經 `toonMRT()`：沒有後處理（low、`bloom=0`）時材質自帶的 MRT 會取代整個片段輸出，WebGL2 報
+  `Active draw buffers with missing fragment shader outputs`，整隻怪物消失。
+- 描邊外殼要設 `userData.castShadow = false`，否則 `contact-shadows.ts` 會把它打開投影。
+- 描邊預算靠 renderer 在投影時呼叫 `LOD.update(camera)`：外殼必須在 `CreatureOutline` 底下；同一個相機一幀內第二次看到同一個 LOD 就當作新的 pass 開始。
+- 切面網格（石魈）的外殼不能直接用本體法線，否則外殼沿切面邊緣裂開，看起來像描邊斷掉：用 `smoothHullGeometry()`。

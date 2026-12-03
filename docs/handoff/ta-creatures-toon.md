@@ -2,7 +2,7 @@
 
 > 接手者先讀本檔，再讀 `docs/tech/creatures.md` §4、§6、§7、§9 與 `docs/tech/toon.md`（光照模型、描邊、ACES 補償）。
 > 方向：D-057（角色二次元、場景寫實）、美術方向 §基本原則 2（怪物是「妖邪」：較暗、帶邪氣的配色與發光要害）。
-> 最後更新：2026-12-03（檢查點 1：卡通材質、配色、描邊預算上線，調色中）。
+> 最後更新：2026-12-03（檢查點 2：完成，等總監審查。量測、驗證、截圖都已補齊）。
 
 ## 目標
 
@@ -32,17 +32,26 @@
 - 描邊：`attachCreatureOutline()` 每隻多一個共用骨架的外殼 `SkinnedMesh`，掛在 `CreatureOutline`（LOD 子類）底下；
   每次主相機渲染排序距離，菁英（石魈）一律描邊，其他只描最近 `OUTLINE_BUDGET.nearest`（10）隻，6 幀淡入淡出（`creatureOutline.x` 乘描邊寬）。low 畫質不建外殼。
   石魈是切面法線，外殼用 `smoothHullGeometry()` 平均同位置頂點的法線，避免描邊在切面邊緣裂開。
-- `tube()` 繞向修正（角、爪、尾巴原本是裡外相反地畫）。
+- `tube()` 繞向修正（角、爪、尾巴原本是裡外相反地畫），creatures.md §2。已驗證 `?hero=mannequin`（程序化修士的緞帶、髮尾）與調台 medium、low。
 - 調台：`outlines=<N>` 覆蓋描邊預算；`measure=1&frames=<N>` 依序量「無怪物／無描邊／全部描邊／預算」的平均幀時間與 draw call（兩輪）。
+- 量測（creatures.md §9）：40 小妖＋1 石魈、遊戲鏡頭、medium、凍結：無怪物 16 draw／~336 ms，卡通無描邊 92／~432，全部描邊 131／~470，預算 105／~449。
+  改版前 PBR 怪物增量 ≈ +134 ms，卡通 ≈ +90–96 ms。決定：最近 10 隻＋石魈描邊，low 不描。
+- 驗證：受擊閃白、死亡溶解（含角爪尾）、石魈裂紋隨血量增長、`quality=low`、`bloom=0`（無 GL 錯誤）、#5 新的像素寬邊緣光（已在樹上，截圖都是新版）。
+- 石魈低血量時 bloom 把整隻染成粉橘：裂紋單條亮度改成隨 damage 降低（`0.8 − 0.2 × damage`）、線寬增長減半。
+- 截圖（不進 git）：`screenshots/creatures-toon/`：`cmp-inkling`、`cmp-golem`、`cmp-crowd`（改版前後）、`crowd-40-golem-frozen`、
+  `game-inklings-vs-hero`、`game-golem-vs-hero`、`game-sheet`、`grid-medium`／`grid-low`／`grid-bloom0`、`inkling-flash-dissolve`、`golem-crack-tuning`、
+  `mannequin-medium`／`mannequin-low`、`procedural-cultivator`、`before-game`。
 
 ## 進行中
 
-- 調色與描邊預算的取捨、遊戲內截圖、成本數字寫進 creatures.md §9。
+- 無（等總監審查）。
 
 ## 下一步
 
-1. 監製看截圖後調色：小妖紫黑的深淺（`S.hide`）、猩紅光暈強度（`aura.gain`）、石魈苔蘚覆蓋（`step(0.66, …)`）。
-2. 怪物的距離 LOD（creatures.md §9）。
+1. 監製看截圖後調色：小妖紫黑的深淺（`S.hide`）、猩紅光暈強度（`aura.gain`）、石魈苔蘚覆蓋（`step(0.66, …)`）、受擊閃白強度（`toon-creature.ts` 的 `fx.x × 1.4`，峰值時整隻白剪影）。
+2. 石魈蓄力（slam windup，裂紋 +0.35）時在 bloom 下整隻偏暖，是刻意的預警；太亮就降 `crackGlow`。
+3. 怪物的距離 LOD（creatures.md §9），描邊預算可順便改成看 LOD 層級。
+4. 描邊預算是全域的「最近 N 隻」：之後如果有多種一般怪，可能要依種類分配名額。
 
 ## 注意事項
 
@@ -50,4 +59,7 @@
 - 卡通的亮面是「整面全亮」，同一個反照率會比 PBR 亮很多（PBR 有 N·L 衰減）：怪物底色要比寫實版暗一截才會有份量。
 - #5 的邊緣光是「底色往白偏」，在紫黑底色上會是灰白邊；小妖的邪氣靠另外加的猩紅 `aura`（自發光）。
 - 外殼與本體共用 `creatureFx`／`creatureGlow` 的 `Vector4`（`attachCreatureOutline` 會複製參考）；外殼 `userData.castShadow = false`，否則接觸陰影會把它打開。
-- 卡通材質的 `mrtNode` 一定要經 `toonMRT()`：沒有後處理時材質 MRT 會取代整個片段輸出，整隻怪物消失（#5 已修，low 畫質要複驗）。
+- 卡通材質的 `mrtNode` 一定要經 `toonMRT()`：沒有後處理時材質 MRT 會取代整個片段輸出，整隻怪物消失（#5 已修，low 與 `bloom=0` 已複驗）。
+- 調台 `freeze=1` 時蒙皮主角（UAL 模型）會停在 T-pose，是調台的限制，不是材質問題。
+- SwiftShader 的幀時間只能看相對值（雜訊約 ±20 ms）；量 swarm 加 `freeze=1`，否則怪物動作不同會影響陰影與剔除。
+- 遊戲內連拍有一張整個畫面發白（中央一道雷柱、偏藍白）：推測是雷系技能閃光峰值被 4 fps 剛好抓到，加上 bloom；下一張石魈正常，不是怪物材質。沒有深究，屬特效範圍。
