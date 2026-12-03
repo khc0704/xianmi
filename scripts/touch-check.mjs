@@ -157,7 +157,7 @@ const touch = (cdp, type, points) =>
     fire('pointermove', 140, 222); // drag left
     window.__fire = fire;
   });
-  await page.waitForTimeout(900);
+  await waitForTicks(page, 27);
   const mid = await state(page);
   await page.evaluate(() => window.__fire('pointerup', 140, 222));
   check(

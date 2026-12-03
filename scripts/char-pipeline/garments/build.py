@@ -134,7 +134,7 @@ def outfit_textures(pieces, body, lm, tex_dir, out_dir, size, ao_step):
 
 def hair_texture(out_dir, size):
     surfaces = PALETTE['surfaces']
-    img = hair.texture(size, {'hair': hex_rgb(surfaces['hair_card']['color']), 'tassel': hex_rgb(surfaces['tassel']['color'])})
+    img = hair.texture(size, {'hair': hex_rgb(surfaces['hair_card']['color'])})
     img[..., :3] = linear_to_srgb(img[..., :3])
     path = os.path.join(out_dir, 'lead_hair_basecolor.png')
     atlas.save_png(path, img, srgb=True)

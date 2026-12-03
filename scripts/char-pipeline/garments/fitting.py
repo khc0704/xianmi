@@ -284,4 +284,5 @@ class Body(Surface):
         info = json.load(open(joints_path))
         self.J = {k: from_gltf(v) for k, v in info['joints'].items()}
         self.cloth = {k: from_gltf(v) for k, v in info.get('cloth', {}).items()}
+        self.hairline = np.array([from_gltf(p) for p in info['hairline']]) if info.get('hairline') else None
         self.H = float(self.V[:, 2].max())

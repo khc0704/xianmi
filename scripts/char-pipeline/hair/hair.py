@@ -1,48 +1,70 @@
 import numpy as np
 
-from fitting import cast, normalize
-from piece import HAIR, HEAD, Piece, grid, resample
+from fitting import cast, normalize, smoothstep
+from piece import HAIR, HEAD, SURF, grid, resample
 
 UP = np.array([0.0, 0.0, 1.0])
+FORWARD = np.array([0.0, -1.0, 0.0])
 
 REGIONS = {
     'cap': (0.0, 0.0, 1.0, 0.22),
     'bun': (0.0, 0.225, 1.0, 0.33),
-    'tail_core': (0.86, 0.34, 0.995, 1.0),
     'card_a': (0.005, 0.34, 0.165, 1.0),
     'card_b': (0.175, 0.34, 0.335, 1.0),
     'card_c': (0.345, 0.34, 0.505, 1.0),
     'card_d': (0.515, 0.34, 0.675, 1.0),
-    'lock': (0.685, 0.34, 0.765, 1.0),
-    'tassel': (0.775, 0.34, 0.85, 1.0),
+    'lock_a': (0.685, 0.34, 0.765, 1.0),
+    'lock_b': (0.775, 0.34, 0.85, 1.0),
+    'tail_core': (0.86, 0.34, 0.995, 1.0),
 }
+CARD_REGIONS = ('card_a', 'card_b', 'card_c', 'card_d')
+CAP_OVERLAP = 0.011
+
+
+def fallback_hairline(az):
+    a = np.degrees(np.abs((az + np.pi) % (2 * np.pi) - np.pi))
+    keys = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -20), (150, -40), (180, -46)]
+    return np.radians(np.interp(a, [k for k, _ in keys], [v for _, v in keys]))
 
 
 class Head:
     def __init__(self, body):
-        V = body.V
-        top = V[:, 2].max()
+        top = body.V[:, 2].max()
         self.top = top
         z = top - 0.105
         sl = body.section(np.array([0.0, 0.0, z]), UP)
         sl = sl[np.abs(sl[:, 0]) < 0.12]
         self.center = np.array([0.0, (sl[:, 1].min() + sl[:, 1].max()) / 2 + 0.006, z])
         self.body = body
+        self.line = self.painted_hairline(getattr(body, 'hairline', None))
+
+    def painted_hairline(self, pts):
+        if pts is None or len(pts) < 8:
+            return None
+        rel = np.asarray(pts) - self.center
+        r = np.linalg.norm(rel, axis=1)
+        az = np.arctan2(rel[:, 0], -rel[:, 1])
+        el = np.arcsin(rel[:, 2] / r)
+        order = np.argsort(az)
+        return az[order], el[order], r[order]
+
+    def edge(self, az):
+        if self.line is None:
+            return fallback_hairline(az) - np.radians(2.5)
+        az_s, el_s, r_s = self.line
+        az = (az + np.pi) % (2 * np.pi) - np.pi
+        el = np.interp(az, az_s, el_s, period=2 * np.pi)
+        r = np.interp(az, az_s, r_s, period=2 * np.pi)
+        return el - CAP_OVERLAP / r
 
     def dir(self, az, el):
         return np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)])
 
     def surface(self, d, offset):
-        hit, n = cast(self.body, self.center + d * 0.4, -d)
+        hit, _ = cast(self.body, self.center + d * 0.4, -d)
         if hit is None:
-            hit, n = self.center + d * 0.1, d
+            hit = self.center + d * 0.1
         return hit + d * offset
-
-
-def hairline(az):
-    a = np.degrees(np.abs((az + np.pi) % (2 * np.pi) - np.pi))
-    keys = [(0, 39), (30, 32), (55, 17), (75, 7), (95, 2), (118, -18), (150, -38), (180, -44)]
-    return np.radians(np.interp(a, [k for k, _ in keys], [v for _, v in keys]))
 
 
 def slerp(a, b, t):
@@ -58,7 +80,7 @@ def region_uv(name, u, v):
     return (u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
 
 
-def grid_uv(piece, region, rows, cols, closed=False, flip=False):
+def grid_uv(piece, region, rows, cols, closed=False):
     uvs = []
     ncol = cols if closed else cols - 1
     for r in range(rows - 1):
@@ -70,30 +92,59 @@ def grid_uv(piece, region, rows, cols, closed=False, flip=False):
     piece.mat = 'hair'
 
 
+def transport_frames(path, ref):
+    T = normalize(np.gradient(path, axis=0))
+    A, B = [], []
+    a = normalize(ref - T[0] * (ref @ T[0]))
+    for t in T:
+        a = normalize(a - t * (a @ t))
+        A.append(a)
+        B.append(np.cross(t, a))
+    return T, np.array(A), np.array(B)
+
+
+def card(name, path, across, width, bend, region, bind, ramp=None):
+    T = normalize(np.gradient(path, axis=0))
+    rows = []
+    for p, t, d, w in zip(path, T, across, width):
+        n = normalize(np.cross(t, d))
+        rows.append([p - d * w, p + n * bend * w, p + d * w])
+    c = grid(name, np.array(rows), 'hair_card')
+    grid_uv(c, region, len(path), 3)
+    c.bind[:] = bind
+    if ramp is not None:
+        c.ramp = np.repeat(ramp, 3)
+    return c
+
+
 def bun_frame(head):
     d = head.dir(np.pi, np.radians(66))
     base = head.surface(d, 0.012)
     return base, normalize(d + np.array([0, 0.25, 0.35]))
 
 
+def bun_axes(axis):
+    front = normalize(FORWARD - axis * (FORWARD @ axis))
+    side = normalize(np.cross(axis, front))
+    return front, side
+
+
 def cap(head):
-    cols, rows = 20, 9
+    cols, rows = 24, 10
     base, axis = bun_frame(head)
-    a = normalize(np.cross(axis, np.array([1.0, 0, 0])))
-    b = np.cross(axis, a)
+    front, side = bun_axes(axis)
     P = []
     azs = np.linspace(-np.pi, np.pi, cols, endpoint=False) + np.pi / cols
-    for k, t in enumerate(np.linspace(0, 1, rows)):
+    for t in np.linspace(0, 1, rows):
         row = []
         for az in azs:
-            d0 = head.dir(az, hairline(az) - np.radians(2.5))
-            ring_pt = base + (np.cos(az) * -b + np.sin(az) * a) * 0.034 - head.center
+            d0 = head.dir(az, head.edge(az))
+            ring_pt = base + (np.cos(az) * front + np.sin(az) * side) * 0.034 - head.center
             d = slerp(d0, ring_pt, t ** 0.9)
-            off = 0.004 + 0.011 * np.sin(np.pi * min(t * 1.3, 1)) + 0.003 * t
+            off = 0.003 + 0.011 * np.sin(np.pi * min(t * 1.3, 1)) + 0.003 * t
             row.append(head.surface(normalize(d), off))
         P.append(row)
-    P = np.array(P)
-    p = grid('hair_cap', P, 'hair_solid', closed=True)
+    p = grid('hair_cap', np.array(P), 'hair_solid', closed=True)
     grid_uv(p, 'cap', rows, cols, closed=True)
     p.bind[:] = HEAD
     p.orient_from(head.center)
@@ -102,10 +153,9 @@ def cap(head):
 
 def lathe(name, c, axis, profile, n, surf, region):
     axis = normalize(axis)
-    a = normalize(np.cross(axis, np.array([1.0, 0, 0])))
-    b = np.cross(axis, a)
+    front, side = bun_axes(axis)
     ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    P = np.array([[c + axis * h + (np.cos(t) * a + np.sin(t) * b) * r for t in ang] for r, h in profile])
+    P = np.array([[c + axis * h + (np.cos(t) * front + np.sin(t) * side) * r for t in ang] for r, h in profile])
     p = grid(name, P, surf, closed=True)
     if region:
         grid_uv(p, region, len(profile), n, closed=True)
@@ -121,17 +171,33 @@ def bun(head):
     return p
 
 
+def tube(name, path, radius, n, surf):
+    from accessories import tube_piece
+    return tube_piece(name, path, radius, n, surf)
+
+
+def hairpin(base, axis, front, side):
+    center = base + axis * 0.03
+    shaft_dir = normalize(side + axis * 0.22 - front * 0.12)
+    tip = center + shaft_dir * 0.075
+    root = center - shaft_dir * 0.055
+    shaft = tube('hairpin', np.array([root + (tip - root) * t for t in np.linspace(0, 1, 4)]), np.array([0.0026, 0.0024, 0.002, 0.0011]), 6, 'silver')
+    prof = [(0.0, 0.0024, 'silver'), (0.004, 0.0042, 'silver'), (0.007, 0.0046, 'silver'), (0.009, 0.0034, 'jade'), (0.016, 0.0068, 'jade'),
+            (0.024, 0.0074, 'jade'), (0.031, 0.0054, 'jade'), (0.034, 0.0032, 'silver'), (0.038, 0.0038, 'silver'), (0.041, 0.0012, 'silver')]
+    path = np.array([root - shaft_dir * s for s, _, _ in prof])
+    head = tube('hairpin_head', path, np.array([r for _, r, _ in prof]), 8, 'silver')
+    ring_surf = ['silver'] + [s for _, _, s in prof] + ['silver']
+    for i in range(len(head.F)):
+        head.surf[i] = SURF[ring_surf[i // 8 + 1] if i // 8 + 1 < len(ring_surf) else 'silver']
+    return [shaft, head]
+
+
 def crown(head):
     base, axis = bun_frame(head)
-    a = normalize(np.cross(axis, np.array([1.0, 0, 0])))
+    front, side = bun_axes(axis)
     prof = [(0.042, -0.004), (0.05, 0.002), (0.051, 0.018), (0.047, 0.024), (0.044, 0.02), (0.044, 0.0)]
     ring = lathe('crown_band', base, axis, prof, 16, 'silver', None)
-    ring.mat = 'outfit'
     ring.orient_from(base + axis * 0.01)
-    front = normalize(np.cross(a, axis))
-    if front @ np.array([0, -1.0, 0]) < 0:
-        front = -front
-    side = normalize(np.cross(axis, front))
     rows = []
     for h in np.linspace(0, 1, 4):
         row = []
@@ -141,101 +207,100 @@ def crown(head):
             row.append(base + front * (0.05 + 0.004 * (1 - s * s)) + side * s * w + axis * (0.006 + arch * h) + front * 0.012 * h * h)
         rows.append(row)
     rows = np.array(rows)
-    back = rows - front[None, None] * 0.004
-    P = np.concatenate([rows, back[::-1]], 0)
+    P = np.concatenate([rows, (rows - front[None, None] * 0.004)[::-1]], 0)
     plate = grid('crown_plate', P, 'silver')
-    plate.mat = 'outfit'
     plate.center = base + front * 0.05 + axis * 0.03
     plate.orient_from(base)
-    pin_a = base + axis * 0.03 - side * 0.085 + front * -0.005
-    pin_b = base + axis * 0.03 + side * 0.075 + front * -0.005
-    path = np.array([pin_a + (pin_b - pin_a) * t for t in np.linspace(0, 1, 4)])
-    from accessories import tube_piece
-    pin = tube_piece('hairpin', path, np.array([0.0035, 0.003, 0.003, 0.0022]), 6, 'silver')
-    jewel = tube_piece('hairpin_jewel', np.array([pin_a - side * 0.006, pin_a - side * 0.016, pin_a - side * 0.026]), np.array([0.004, 0.009, 0.003]), 8, 'jade')
-    for q in (pin, jewel):
-        q.mat = 'outfit'
-    out = [ring, plate, pin, jewel]
+    out = [ring, plate] + hairpin(base, axis, front, side)
     for q in out:
+        q.mat = 'outfit'
         q.bind[:] = HEAD
         q.density = 2.4
     return out
 
 
-def tail_path(head, body):
+def tail_path(head, body, n=14):
     base, axis = bun_frame(head)
     start = base + axis * 0.012 + np.array([0, 0.035, -0.01])
     pts = [start]
     zs = np.linspace(start[2] - 0.05, start[2] - 0.6, 9)
     for k, z in enumerate(zs):
-        hit, n = cast(body, np.array([0.0, 0.6, z]), np.array([0, -1.0, 0]))
+        hit, _ = cast(body, np.array([0.0, 0.6, z]), np.array([0, -1.0, 0]))
         y_back = hit[1] if hit is not None else 0.1
-        sway = 0.012 * np.sin(k * 0.8)
         y = max(y_back + 0.075 - 0.02 * k / len(zs), start[1] + 0.03 * min(k, 2))
-        pts.append(np.array([sway, y, z]))
-    return resample(np.array(pts), 12)
+        pts.append(np.array([0.0, y, z]))
+    return resample(np.array(pts), n)
+
+
+CLUMPS = (
+    (0.0, 1.0, 1.0),
+    (np.pi / 2, 0.93, 0.9),
+    (np.pi, 0.97, 0.95),
+    (3 * np.pi / 2, 0.86, 0.85),
+)
 
 
 def ponytail(head, body):
-    path = tail_path(head, body)
-    n = len(path)
+    main = tail_path(head, body)
+    n = len(main)
     t = np.linspace(0, 1, n)
-    T = normalize(np.gradient(path, axis=0))
-    width = 0.045 + 0.03 * np.sin(np.pi * np.clip(t * 1.4, 0, 1)) - 0.045 * t ** 2
-    width = np.maximum(width, 0.012)
+    T, A, B = transport_frames(main, np.array([1.0, 0, 0]))
+    ramp = np.clip(t * 1.25, 0, 1) ** 0.8
+    spread = 0.004 + 0.011 * np.sin(np.pi * np.clip(t * 1.25, 0, 1)) * (1 - 0.35 * t)
     pieces = []
-    for k, (ang, region, scale) in enumerate(((0.0, 'card_a', 1.0), (np.pi / 4, 'card_b', 0.95), (np.pi / 2, 'card_c', 0.9), (3 * np.pi / 4, 'card_d', 0.95))):
-        rows = []
-        for p, tt, w in zip(path, T, width):
-            ref = np.array([1.0, 0, 0])
-            a = normalize(ref - tt * (ref @ tt))
-            b = np.cross(tt, a)
-            d = np.cos(ang) * a + np.sin(ang) * b
-            rows.append([p - d * w * scale, p + d * w * scale])
-        P = np.array(rows)
-        c = grid(f'hair_card_{k}', P, 'hair_card')
-        grid_uv(c, region, n, 2)
-        c.bind[:] = HAIR
-        c.ramp = np.repeat(np.clip(t * 1.25, 0, 1) ** 0.8, 2)
-        pieces.append(c)
-    from accessories import tube_piece
-    core = tube_piece('hair_tail_core', path, np.maximum(width * 0.32, 0.004), 6, 'hair_solid', cap=False)
-    grid_uv(core, 'tail_core', n, 6, closed=True)
+    for j, (phase, length, scale) in enumerate(CLUMPS):
+        ang = phase + 1.5 * np.pi * t
+        wave = 0.011 * np.sin(2 * np.pi * 1.2 * t + phase) * t
+        path = main + (np.cos(ang) * spread)[:, None] * A + (np.sin(ang) * spread)[:, None] * B + wave[:, None] * A
+        s = np.linspace(0, length, n)
+        path = np.stack([np.interp(s, t, path[:, k]) for k in range(3)], 1)
+        _, cA, cB = transport_frames(path, A[0])
+        width = (0.009 + 0.011 * np.sin(np.pi * np.clip(s * 1.3, 0, 1))) * (1 - 0.8 * (s / length) ** 2) * scale + 0.0015
+        for k, rot in enumerate((0.0, np.pi / 3, 2 * np.pi / 3)):
+            across = np.cos(rot + 0.6 * s)[:, None] * cA + np.sin(rot + 0.6 * s)[:, None] * cB
+            region = CARD_REGIONS[(j + k) % len(CARD_REGIONS)]
+            pieces.append(card(f'hair_tail_{j}{k}', path, across, width, 0.3, region, HAIR, np.interp(s, t, ramp)))
+    core = tube('hair_tail_core', main[:-2], np.maximum(spread[:-2] * 0.85, 0.004), 8, 'hair_solid')
+    grid_uv(core, 'tail_core', len(core.V) // 8, 8, closed=True)
     core.bind[:] = HAIR
-    core.ramp = np.repeat(np.clip(t * 1.25, 0, 1) ** 0.8, 6)
+    core.ramp = np.repeat(np.concatenate([[0.0], ramp[:-2], [ramp[-3]]]), 8)
     pieces.append(core)
     return pieces
 
 
+def horizontal_radius(head, az, z):
+    d = np.array([np.sin(az), -np.cos(az), 0.0])
+    origin = np.array([head.center[0], head.center[1], z])
+    hit, _ = cast(head.body, origin + d * 0.3, -d)
+    return 0.08 if hit is None else float(np.linalg.norm((hit - origin)[:2]))
+
+
 def side_locks(head):
     pieces = []
-    for sgn in (1, -1):
-        az = sgn * np.radians(58)
-        start = head.surface(head.dir(az, np.radians(16)), 0.008)
-        pts = [start]
-        for k, dz in enumerate(np.linspace(0.03, 0.17, 6)):
-            d = head.dir(az - sgn * np.radians(6) * k / 6, np.radians(16) - np.radians(5) * k)
-            p = head.surface(d, 0.016 + 0.004 * k)
-            p[2] = start[2] - dz
-            p = p + np.array([0, -0.006 * k, 0])
-            pts.append(p)
-        path = resample(np.array(pts), 8)
+    rows = 11
+    t = np.linspace(0, 1, rows)
+    for sgn, tag in ((1, 'l'), (-1, 'r')):
+        az0 = sgn * np.radians(66)
+        root = head.surface(head.dir(az0, head.edge(az0) + np.radians(6)), 0.0)
+        z = root[2] - 0.135 * t
+        az = az0 - sgn * np.radians(8) * np.sin(np.pi * 0.5 * t)
+        r = np.array([horizontal_radius(head, a, zz) for a, zz in zip(az, z)])
+        for i in range(1, rows):
+            r[i] = max(r[i], r[i - 1] - 0.003)
+        r += 0.002 + 0.006 * t + 0.008 * t ** 3
+        radial = np.stack([np.sin(az), -np.cos(az), np.zeros(rows)], 1)
+        path = np.array([head.center[0], head.center[1], 0.0]) + radial * r[:, None] + np.outer(z, UP)
+        path[:, 1] -= 0.005 * np.sin(np.pi * t)
         T = normalize(np.gradient(path, axis=0))
-        t = np.linspace(0, 1, len(path))
-        width = 0.015 * (1 - 0.55 * t) + 0.002
-        for k, (ang, lift, scale) in enumerate(((0.0, 0.0, 1.0), (0.3, 0.004, 0.8))):
-            rows = []
-            out = normalize(path[0] - head.center)
-            for p, tt, w in zip(path, T, width):
-                a = normalize(out - tt * (out @ tt))
-                b = np.cross(tt, a)
-                d = np.cos(ang) * b + np.sin(ang) * a
-                q = p + a * lift
-                rows.append([q - d * w * scale, q + d * w * scale])
-            c = grid(f'hair_lock_{"l" if sgn > 0 else "r"}{k}', np.array(rows), 'hair_card')
-            grid_uv(c, 'lock', len(path), 2)
-            c.bind[:] = HEAD
-            pieces.append(c)
+        side = normalize(np.cross(T, radial))
+        for k, (scale, lift, twist, length) in enumerate(((1.0, 0.0, 0.0, 1.0), (0.7, 0.003, 0.35, 0.92), (0.5, 0.005, -0.3, 0.8))):
+            s = np.linspace(0, length, rows)
+            lerp = lambda X: np.stack([np.interp(s, t, X[:, i]) for i in range(3)], 1)
+            out = normalize(lerp(radial))
+            p = lerp(path) + out * lift
+            across = normalize(np.cos(twist * s)[:, None] * normalize(lerp(side)) + np.sin(twist * s)[:, None] * out)
+            width = (0.012 * (1 - 0.7 * (s / length) ** 1.5) + 0.0025) * scale
+            pieces.append(card(f'hair_lock_{tag}{k}', p, across, width, -0.35, 'lock_a' if k == 0 else 'lock_b', HEAD))
     return pieces
 
 
@@ -248,33 +313,37 @@ def build(body):
     return pieces
 
 
-def strands(h, w, n, rng, color, alpha_profile=None, wave=2.0, clump=0, opaque=False):
-    img = np.zeros((h, w, 4), np.float32)
+def strands(h, w, n, rng, color, wave=2.0, clump=0, opaque=False, edge=0.0, tip=None):
     acc = np.zeros((h, w), np.float32)
     col = np.zeros((h, w, 3), np.float32)
     ys = np.arange(h)
-    centers = rng.uniform(0, w, max(clump, 1))
-    for i in range(n):
-        x0 = rng.uniform(0, w) if not clump else rng.choice(centers) + rng.normal(0, w * 0.12)
-        start = 0 if opaque else int(rng.uniform(0, 0.08) * h)
-        length = h if opaque else int(h * rng.uniform(0.55, 1.0))
+    centers = rng.uniform(0.2 * w, 0.8 * w, max(clump, 1))
+    for _ in range(n):
+        x0 = rng.uniform(0, w) if not clump else rng.choice(centers) + rng.normal(0, w * 0.16)
+        start = 0 if opaque else int(rng.uniform(0, 0.06) * h)
+        length = h if opaque else int(h * rng.uniform(0.45, 1.0))
         y = ys[start:start + length]
-        x = x0 + wave * np.sin(y * rng.uniform(0.01, 0.03) + rng.uniform(0, 6.28)) + rng.normal(0, 0.02) * (y - start) * 0.05
+        drift = rng.normal(0, 0.03) * (y - start) * 0.05
+        x = x0 + wave * np.sin(y * rng.uniform(0.01, 0.03) + rng.uniform(0, 6.28)) + drift
         x = x % w
         xi = np.floor(x).astype(int)
         fx = x - xi
-        tone = rng.uniform(0.6, 1.4)
-        cov = 0.9 if opaque else rng.uniform(0.6, 1.0)
-        taper = np.ones_like(y, np.float32) if opaque else np.clip((start + length - y) / (0.25 * length), 0, 1)
+        tone = rng.uniform(0.55, 1.6)
+        cov = 0.9 if opaque else rng.uniform(0.5, 0.9)
+        taper = np.ones_like(y, np.float32) if opaque else np.clip((start + length - y) / (0.3 * length), 0, 1)
         for dx, wgt in ((0, 1 - fx), (1, fx)):
             xx = (xi + dx) % w
             np.add.at(acc, (y, xx), wgt * cov * taper)
             np.add.at(col, (y, xx), (wgt * cov * taper * tone)[:, None] * color[None, :])
-    a = np.clip(acc, 0, 1)
+    img = np.zeros((h, w, 4), np.float32)
     img[..., :3] = np.where(acc[..., None] > 0, col / np.maximum(acc[..., None], 1e-6), color[None, None, :])
-    img[..., 3] = 1.0 if opaque else a
-    if alpha_profile is not None:
-        img[..., 3] *= alpha_profile[:, None]
+    alpha = np.ones((h, w), np.float32) if opaque else np.clip(acc, 0, 1)
+    if edge:
+        u = (np.arange(w) + 0.5) / w
+        alpha *= (smoothstep(0.0, edge, u) * smoothstep(1.0, 1.0 - edge, u))[None, :]
+    if tip is not None:
+        alpha *= tip[:, None]
+    img[..., 3] = alpha
     return img
 
 
@@ -282,21 +351,20 @@ def texture(size, palette_rgb):
     rng = np.random.default_rng(7)
     img = np.zeros((size, size, 4), np.float32)
     base = np.array(palette_rgb['hair'], np.float32)
-    red = np.array(palette_rgb['tassel'], np.float32)
     for name, (u0, v0, u1, v1) in REGIONS.items():
         x0, x1 = int(u0 * size), int(u1 * size)
         y0, y1 = int(v0 * size), int(v1 * size)
         h, w = y1 - y0, x1 - x0
+        v = (np.arange(h) + 0.5) / h
         if name in ('cap', 'bun', 'tail_core'):
             tile = strands(h, w, int(w * 2.5), rng, base, wave=1.5, opaque=True)
             if name == 'cap':
-                fringe = np.clip(np.arange(h) / (0.09 * h), 0, 1).astype(np.float32)
+                fringe = smoothstep(0.0, 0.1, v)
                 ragged = strands(h, w, int(w * 2.2), rng, base, wave=1.0)
-                tile[..., 3] = np.maximum(fringe[:, None] ** 2, ragged[..., 3] * (np.arange(h)[:, None] > 0.015 * h))
-                tile[..., 3] = np.where(np.arange(h)[:, None] > 0.1 * h, 1.0, tile[..., 3])
-        elif name == 'tassel':
-            tile = strands(h, w, int(w * 3), rng, red, wave=0.5)
+                tile[..., 3] = np.where(v[:, None] > 0.12, 1.0, np.maximum(fringe[:, None] ** 2, ragged[..., 3] * (v[:, None] > 0.015)))
+        elif name.startswith('lock'):
+            tile = strands(h, w, int(w * 2.4), rng, base, wave=1.2, clump=3, edge=0.3, tip=smoothstep(1.0, 0.8, v))
         else:
-            tile = strands(h, w, int(w * 3.2), rng, base, wave=2.5, clump=5)
+            tile = strands(h, w, int(w * 2.6), rng, base, wave=2.5, clump=5, edge=0.22, tip=smoothstep(1.0, 0.85, v))
         img[y0:y1, x0:x1] = tile
     return img

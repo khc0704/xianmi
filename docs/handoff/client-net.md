@@ -19,7 +19,7 @@
 - `apps/client/src/game/entities.ts`、`dev-hook.ts`。
 - `apps/client/src/input/{device,keyboard,gamepad,input,touch}.ts`：`autoplayPresses`、`InputFrame.toggleAutoplay`、`InputSource.setAutoplay`、觸控 `.xm-auto-btn`；
   `input.ts` 在非觸控裝置建立桌機技能列並轉送冷卻 / 戰鬥 / 御劍狀態（`ui/skill-bar.ts` 的樣式與 DOM 歸設計師）。
-- `scripts/touch-check.mjs`：只改了飛行放開那一項的等待（`waitForTicks`）。
+- `scripts/touch-check.mjs`：只改了兩個等待（`waitForTicks`）與開頁逾時。
 - `apps/client/src/ui/combat-hud.ts`：名牌、`.xm-auto-badge`、`.xm-net-status`；`ui/strings.ts`；`ui/fonts.ts`（新）。
 - `apps/client/src/main.ts`（總監檔，最小改動）：`const net = createNetSessionFromUrl(); net?.connect();`，`new Game({ …, net })`。
 
@@ -92,6 +92,7 @@
   確認或收回時把差距交給 80 ms 半衰期的修正偏移，不跳。`online.ts` 匯出 `walkableConstrain`，網路預測與本地軌跡用同一個限制。
 - **touch-check**：「放開搖桿後停下」改成等 36 個模擬 tick（`waitForTicks`），不再用 1.2 s 實際時間。
   飛行放開到速度歸零只要 11 tick；在約 1 fps 的負載下 1.2 s 只夠 5 tick 左右，才會偶爾失敗。
+  同樣原因的「合成觸控指標往左移」（按住 0.9 s → 按住 27 tick）一併改掉；開頁等第 5 幀的逾時 30 s → 90 s（負載下第 4 段直式頁面開不起來）。
 - **桌機技能列（D-054）**：`createInput` 在非觸控時 `createSkillBar(container)`，轉送 `setCooldowns` / `setCombatEnabled` /
   `setFlightActive` / `dispose`。血條靠 `combat-hud.css` 的 `:has(> .xm-skillbar)` 自動抬高。
 - 開發掛勾 `presentedSelf` 多了 `x`、`z`（畫面上自己的位置）。
