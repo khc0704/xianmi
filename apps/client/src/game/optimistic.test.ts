@@ -178,7 +178,7 @@ describe('OptimisticActions', () => {
       { pressed: { skill2: true }, self: selfView({ cooldowns: { skill2: 4 } }) },
       {
         pressed: { attack: true },
-        self: selfView({ movement: { ...createMovementState(0, 0), mode: 'flying' } }),
+        self: selfView({ movement: { ...createMovementState(0, 0), mode: 'flight' } }),
       },
       { pressed: { attack: true }, self: selfView({ action: 'stunned' }) },
     ];
