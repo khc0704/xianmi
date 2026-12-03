@@ -9,9 +9,8 @@
 
 ## 已完成（本輪交付）
 
-- 字體：`ui/fonts.css` 只引入 LXGW WenKai TC 700（unicode-range 分段）與 Noto Serif TC latin 700/900。
-  三套書法字體（志莽行書、馬善政、龍藏）以 cmap 實測**缺繁體字**（來襲痺閃劍氣勁斬驚覓調雲頂…），未採用並已移除。
-  實測下載量：中文 HUD ≈795 KiB（13 檔），英文 ≈192 KiB（4 檔）。
+- 字體：`ui/fonts.css` 引入 HUD 子集（見下一節）、LXGW WenKai TC 700（unicode-range 分段，作回退）與 Noto Serif TC latin 700/900。
+  三套書法字體（志莽行書、馬善政、龍藏）以 cmap 實測**缺繁體字**（來襲痺閃劍氣勁斬驚覓調雲頂…），未採用並已移除（D-041）。
 - `ui/theme.css`：全部設計代號與共用元件 `.xm-panel`、`.xm-title`、`.xm-icon`、`.xm-seal`。
 - `ui/art/`：如意頭端飾、八角技能框、九宮格回紋框、祥雲、雷印符文（亮/暗）、搖桿回紋環、筆刷橫幅底（橫向拉伸）、金菱玉珠飾件。
 - `ui/icons.ts`：四個技能圖示重畫（64 格，`.t` 元素色、`.d` 暗部）。
@@ -34,6 +33,26 @@
 - 截圖：`screenshots/ui-lab-desktop.png`、`ui-lab-mobile.png`、`ui-zoom-names-friendly.png`、`ui-zoom-names-hostile.png`。
 - 沒有改任何 TS 邏輯；class 由客戶端 #1 的 `combat-hud.ts` 提供。
 
+## 第三輪：HUD 子集字、挂機、連線狀態（已完成）
+
+- **HUD 子集字**：`scripts/build-hud-font.mjs` 從 `strings.ts`（兩種語言）＋數字標點取字，從 fontsource 700 分段取字形合併，
+  改名 `Xianmi HUD Kai`，輸出到 `apps/client/src/ui/fonts/`（`xianmi-hud-kai-700.woff2`、產生的 `hud-kai.css`、`OFL.txt`）。
+  工具在暫存 venv 裝固定版本 fonttools/brotli，不加專案相依；輸出可重現（同輸入同位元組）。`--check` 只檢查有沒有漏字。
+  目前 161 字、32 KB。`--xm-font-kai` 以它開頭，霞鶩文楷分段留作玩家名等回退。OFL 已登記 `docs/assets.md`。
+- **下載量**：遊戲開場（中文，桌機/手機）275 / 430 KiB → **68 KiB**（3 檔，含預熱）。詳表見 `docs/tech/ui.md` 第 2 節。
+  客戶端 #1 的 `ui/fonts.ts` 預熱清單已改為只含子集＋Noto（含 LXGW 時實測 1135 KiB，千萬別加回去）。
+- **挂機按鈕**（`input/touch.css`，`.xm-auto-btn`）：與御劍同款玉印，第二圈御劍左下；關時降飽和，開（`.is-on`）時提亮、呼吸光暈、
+  外圈雙色光弧旋轉、深色圓暈托底。
+- **挂機標示**（`combat-hud.css`，`.xm-auto-badge`）：頂部中央深青牌，旋轉玉環＋金箔「挂機中」＋小字接管提示；觸控版放在氣血面板右側。
+- **連線狀態**（`.xm-net-status`）：頂部中央小膠囊＋狀態燈；`is-reconnecting` 刻意醒目（朱紅、放大、外框呼吸、燈快閃）。
+- 圖層與讓位：標示與膠囊 z 15；提示牌在它們出現時往下讓（`:has()`）；矮螢幕挂機中時橫幅降到 30%。
+- `[hidden]` 坑：這兩個元素用 `hidden` 屬性，CSS 設了 `display:flex` 就必須補 `[hidden] { display: none }`。
+- 共用動畫 `@keyframes xm-spin` 移到 `theme.css`。
+- 實驗台新參數：`auto=1`、`net=connecting|reconnecting|online|offline`、`names=0`。
+- 截圖：`screenshots/ui-lab-auto-mobile.png`、`ui-lab-auto-desktop.png`、`ui-lab-auto-mobile-en.png`、`ui-lab-net-offline-mobile.png`、
+  `ui-zoom-auto.png`（關／開對照）。
+- 沒有改客戶端 #1 的 TS；class 都來自 `touch.ts`、`combat-hud.ts`。
+
 ## 進行中
 
 - 無。
@@ -43,14 +62,13 @@
 - **桌機技能列尚未接進遊戲**：`input/input.ts` 的接線（4 行）被權限擋下，我沒有改。需要客戶端 #1 或總監在 `createInput` 加上
   `const skillBar = touch ? null : createSkillBar(container);`，並把 `setCooldowns` / `setCombatEnabled` / `setFlightActive` / `dispose` 轉給它。
   接上之前，遊戲桌機版血條在底部中央，下方沒有技能列。
-- **HUD 子集字**：17 KB（44 字）取代中文 HUD ≈795 KiB 的字體分段；需記 OFL 授權到 `docs/asset-licenses.md`。
 - `ui/skill-bar.ts` 歸屬（呈現模組，目前由我維護）。
 
 ## 下一步（接手者）
 
 - 技能列接上後，用遊戲截一次桌機畫面確認血條抬高與技能列位置。
-- 若採子集字：`pyftsubset` 依 `strings.ts` 切字、改字族名、加 `@font-face` 到 `ui/fonts.css` 最前。
-- 給客戶端 #1 的建議（邏輯不歸我）：開場 `document.fonts.load` 預熱 HUD 字；`damage-numbers.ts` 對同幀同目標的數字錯位。
+- `strings.ts` 每次加字後跑 `node scripts/build-hud-font.mjs`（或在 CI 跑 `--check`）。忘了也不會壞，只是新字回退去抓分段。
+- 給客戶端 #1 的建議（邏輯不歸我）：`damage-numbers.ts` 對同幀同目標的數字錯位。
 
 ## 注意事項（坑）
 
@@ -63,8 +81,8 @@
 
 ## 負責檔案
 
-`apps/client/src/ui/*.css`、`ui/theme.css`、`ui/fonts.css`、`ui/art/**`、`ui/icons.ts`（圖示）、`ui/skill-bar.ts`（待確認歸屬）、
-`ui/lab/**`、`input/touch.css`、`docs/tech/ui.md`、本檔。
+`apps/client/src/ui/*.css`、`ui/theme.css`、`ui/fonts.css`、`ui/fonts/**`（產生檔）、`ui/art/**`、`ui/icons.ts`（圖示）、
+`ui/skill-bar.ts`（待確認歸屬）、`ui/lab/**`、`input/touch.css`、`scripts/build-hud-font.mjs`、`docs/tech/ui.md`、本檔。
 
 ## 對客戶端 #1 檔案的標記修改
 

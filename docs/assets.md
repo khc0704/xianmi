@@ -15,6 +15,7 @@
 - 模型：Poly Haven 1K glTF → `gltf-transform optimize <in>.gltf <out>.glb --texture-compress webp --texture-size 512 --compress meshopt --simplify true --simplify-ratio <約 1 萬面 / 原面數> --simplify-error 0.002`（`@gltf-transform/cli@4`，只在處理時用 npx 執行，不是專案相依）。
 - 載入：`GLTFLoader` + `MeshoptDecoder`（three.js 內附 addon）。three 的 addon 會匯入裸 `three`，所以 `apps/client/vite.config.ts` 把 `three` 別名到 `three/webgpu`，避免載入兩份 three.js。
 - 天空光照：Poly Haven 1K `.hdr`，用於環境光（IBL），不直接當背景。
+- 字體：SIL OFL 1.1 可用（可商用、可修改；改作須附授權全文與原著作權聲明，不得單獨販售字型）。HUD 子集字由 `node scripts/build-hud-font.mjs` 從 `@fontsource/lxgw-wenkai-tc` 的 700 分段產生，輸出到 `apps/client/src/ui/fonts/`（由 Vite 打包，不放 `public/`），授權全文 `OFL.txt` 放在同一目錄；細節見 `docs/tech/ui.md`。
 
 ## 候選素材（尚未匯入）
 
@@ -58,4 +59,5 @@
 | 模型 | Tree Stump 01 | `models/tree_stump_01.glb` | Rob Tuytel | CC0 | https://polyhaven.com/a/tree_stump_01 |
 | 角色動作 | Universal Animation Library（Quaternius） | `characters/ual1.glb`（人體模型 + 46 個動作：待機、走、跑、翻滾、受擊、死亡、施法、劍擊） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library |
 | 角色動作 | Universal Animation Library 2（Quaternius） | `characters/ual2.glb`（43 個動作：劍三段、連擊、突進斬、格擋、擊退、跳躍） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
+| 字體 | LXGW WenKai TC Bold 的 HUD 子集（改名 Xianmi HUD Kai） | `apps/client/src/ui/fonts/xianmi-hud-kai-700.woff2`（授權 `apps/client/src/ui/fonts/OFL.txt`） | The LXGW WenKai Project Authors | SIL OFL 1.1 | https://github.com/lxgw/LxgwWenkaiTC |
 | 角色模型 | UAL2 Female Mannequin（Quaternius） | `characters/mannequin_f.glb` | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
