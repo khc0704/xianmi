@@ -45,6 +45,8 @@ log.ts / metrics.ts / ids.ts
    玩家死亡 → 排定重生；閒置 / 移動中的玩家做 `isWithinMovementBounds` 檢查。
 6. 事件轉 `NetEvent` 存進 `EventLog`；怪物死亡通知刷怪器（重生計時從最後一隻死亡開始）。
 7. 輪到的玩家（相位 = handle mod 每快照 tick 數）：AOI → `leave` → `enter` → `snap`（`you`、變化的 view / 戰鬥 view、路由後的事件）。
+   移動 view 依距離降頻：每個 (觀察者, 實體) 記住頻率與最後送出的 tick，輪到（`isUpdateDue`）且有變才送；頻率改變時在
+   `snap.rt` 宣告（netcode.md §7）。`ents` 依 handle 排序（二進位 codec 以差值編碼 handle）。
    送出緩衝 > 256 KB 跳過本次（下次補上所有變化）；連續 5 秒塞住 → 4008。
 
 ## 2. 閘道與防作弊
@@ -54,7 +56,8 @@ log.ts / metrics.ts / ids.ts
 | HTTP 升級 | 路徑只收 `/` 與 `/ws`；`ALLOWED_ORIGINS` 有設時檢查 Origin（403）；全域連線上限與每 IP 上限（503） |
 | 訊框 | 單則 > 512 B 由 `ws` 以 1009 關閉；不支援 permessage-deflate |
 | 速率 | Token bucket（45 則/秒、突發 90）；超出的訊息直接丟（節流），丟棄分數以 45/秒衰減，> 90 → 4004 |
-| 驗證 | codec 解碼 → `validateC2S`；失敗記一次違規（每 10 秒衰減 1），> 10 → 4003 |
+| Codec | 第一則訊框的類型決定這條連線的 codec（二進位 / JSON，`conn.codec.*` 計數）；不在 `WIRE_CODECS` 內 → 4003；之後類型不符記違規 |
+| 驗證 | codec 解碼（二進位解碼器嚴格，見 netcode.md §4）→ `validateC2S`；失敗記一次違規（每 10 秒衰減 1），> 10 → 4003 |
 | 狀態機 | 第一則必須是 `hello`，否則 4003；重複 `hello` 記違規；`hello` 5 秒內沒到 → 4005 |
 | 版本 | `v ≠ PROTOCOL_VERSION` → `error` + 4001（不算惡意） |
 | 存活 | 30 秒沒收到任何訊息 → 4007；每 15 秒傳輸層 ping，沒回 pong → terminate |
@@ -88,6 +91,9 @@ log.ts / metrics.ts / ids.ts
 | `LINE_CAPACITY` / `MAX_LINES` | 400 / 8 | 分線 |
 | `SNAPSHOT_RATE` | 15 | 必須整除 30 |
 | `AOI_ENTER_RADIUS` / `AOI_LEAVE_RADIUS` / `AOI_MAX_ENTITIES` | 60 / 70 / 96 | |
+| `AOI_NEAR_RADIUS` / `AOI_MID_RADIUS` | 20 / 40 | 依距離的更新頻率分級（netcode.md §7） |
+| `AOI_MID_EVERY` / `AOI_FAR_EVERY` | 2 / 3 | 中 / 遠距離每幾則快照送一次移動 view；都設 1 = 關閉 |
+| `WIRE_CODECS` | `binary,json` | 接受的 codec（逗號分隔）；正式環境可只留 `binary` |
 | `INPUT_QUEUE_MAX` | 8 | |
 | `STARVE_DECAY` / `STARVE_MAX_REPEAT_TICKS` | 0.7 / 4 | |
 | `SPAWN_X` / `SPAWN_Z` / `SPAWN_RADIUS` | 0 / 0 / 8 | 玩家出生 / 重生區（安全點：陸地上、10 m 內沒有活著的怪物） |
@@ -112,7 +118,7 @@ log.ts / metrics.ts / ids.ts
   `?reset=1` 從現在開始新的量測視窗（壓測暖機後用）。
 - 主要計數器：`net.in.*` / `net.out.*`（含各訊息類型的位元組）、`snap.sent`、`snap.entities`、`snap.combat_views`、`snap.events`、
   `snap.skipped_congested`、`aoi.enter/leave`、`input.overflow/stale/rate_strike/viewtick_strike/viewtick_behind`、`lagcomp.clamped`、
-  `combat.<事件型別>`、`spawn.enemy`、`spawn.no_handle`、`player.join/resume/leave/death/respawn`、`conn.strike`、
+  `combat.<事件型別>`、`spawn.enemy`、`spawn.no_handle`、`player.join/resume/leave/death/respawn`、`conn.strike`、`conn.codec.binary/json`、
   `conn.kick.<code>`、`conn.refused.<reason>`、`tick.overrun_skipped`、`sim.bounds_violation`、`sim.leash`、`autoplay.on`、`autoplay.off_request/off_manual/off_death`、
   `autoplay.rate_limited`。
 - 日誌事件：`server.listening`、`line.open/close`（含 seed、PvP、刷怪區數）、`player.join/leave`、`conn.kick`、`conn.strike`
@@ -128,14 +134,41 @@ node scripts/load-test.mjs --bots=200 --zone=open --spread=300   # 無限平面�
 node scripts/load-test.mjs --url=ws://127.0.0.1:7300/ws --bots=200
 ```
 
-壓測參數：`--bots`、`--duration`、`--warmup`（秒）、`--zone`、`--spread`（`open` 才有效）、`--ramp`、`--json`。
+壓測參數：`--bots`、`--duration`、`--warmup`（秒）、`--zone`、`--spread`（`open` 才有效）、`--ramp`、
+`--codec=binary|json`（預設 binary）、`--rates=on|off`（off = `AOI_MID_EVERY=AOI_FAR_EVERY=1`）、`--json`。
+機器人用共用協議的 codec（腳本以 tsx 的 `tsImport` 載入 `packages/shared/src/protocol`），所以也順便在壓力下驗證解碼。
 
 機器人：追蹤 `enter` / `snap` 裡的怪物位置；60 m 內有活著的怪物就走過去，距離 ≤ 1.8 m 時停下普攻（約 5 次/秒）、
 天雷召喚（約 11 秒一次），偶爾閃避；2–6 m 內放雷霆斬（約 6 秒一次）；附近沒有怪物就隨機走動。每則輸入帶瞄準與
 `vt = 最新快照 tick − 3`。每 2 秒 ping。自動啟動時伺服器設成單一分線、`SPAWN_PLAYER_CLEARANCE=4`（200 人擠在台地上時
 16 m 的預設值會讓所有刷怪點都被擋住）、`MONSTER_CAP=150`。
 
-## 6. 壓測結果（2026-12-02，雲端開發容器 4 vCPU，Node 22，伺服器與機器人同機走 loopback）
+## 6. 壓測結果
+
+### 協議 v3：二進位 codec + 依距離降頻（2026-12-03，雲端開發容器 4 vCPU，Node 22，伺服器與機器人同機走 loopback）
+
+`node scripts/load-test.mjs --bots=200 --zone=qingyun|open --codec=json|binary --rates=on|off`，量 20 秒。
+「之前」= JSON、不降頻（與 v2 線上內容相同）；「之後」= 二進位、降頻（預設）。兩輪交錯執行（第一輪 load average 1.6–3.7、
+第二輪 6–7.6，其他成員的行程在跑）。這台 VM 的 `writev` 比 12-02 那台貴得多：同一個 JSON 情境 `netMs` p50 從 4.4 ms 變成 15–17 ms
+（不含 socket 的同程序基準測試，新舊程式碼每 tick 都約 6 ms），所以 tick 時間只能和同一輪比。
+
+| 情境 | 設定 | 下行 / 人 | 上行 / 人 | 每快照 view | tick p50 / p99（第一輪） | tick p50 / p99（第二輪） | 伺服器 CPU（第二輪） |
+|---|---|---|---|---|---|---|---|
+| 青雲台 200 人 | 之前：JSON、不降頻 | 47.6–48.1 KB/s | 2.0 KB/s | 82–83 | 18.0 / 35.3 ms | 16.0 / 36.6 ms | 42% |
+| 青雲台 200 人 | 二進位、不降頻 | 15.2 KB/s | 0.42 KB/s | 82 | 12.5 / 28.4 ms | 13.1 / 30.7 ms | 34% |
+| 青雲台 200 人 | **之後：二進位、降頻** | **9.8–10.1 KB/s** | **0.42 KB/s** | 49–50 | 15.9 / 33.0 ms\* | 12.3 / 33.7 ms | 35% |
+| 散布 300 m 200 人 | 之前：JSON、不降頻 | 7.3 KB/s | 2.0 KB/s | 7.1 | 4.7 / 12.6 ms | 3.3 / 12.5 ms | 18% |
+| 散布 300 m 200 人 | **之後：二進位、降頻** | **2.1 KB/s** | **0.42 KB/s** | 3.6–3.8 | 3.9 / 9.0 ms | 3.0 / 11.1 ms | 17% |
+
+\* 第一輪的降頻版本在 `updateEvery` 裡有個每次建立的閉包（tsx / esbuild 的 `__name` 包裝讓它很貴，剖析約佔 15% 單核），已移除；第二輪是修正後的數字。
+
+- 頻寬：青雲台下行 **÷4.8**（48 → 10 KB/s），散布地圖 **÷3.5**（7.3 → 2.1 KB/s）；上行 **÷4.8**（2.0 → 0.42 KB/s，輸入 90 B → 14 B）。
+  二進位單獨貢獻 ÷3.1；降頻再把每快照 view 從 82 降到 50（÷1.5）。
+- tick：p50 降 20–30%（少了 JSON 字串與送出的位元組），p99 只略降。擁擠時 tick 成本主要在每位玩家每則快照的 AOI 與
+  `writev` 系統呼叫次數，與位元組數關係不大；下一步是把同一 tick 的 `leave`/`enter`/`snap` 合成一個訊框、或換 uWebSockets.js（D-016）。
+- 所有執行：0 斷線、0 解碼失敗、0 違規；第二輪的降頻青雲台有一次 155 ms 停頓（輸入溢出 328、tick 跳過 4），同機負載造成。
+
+### 協議 v2（2026-12-02，JSON，作為對照）
 
 `node scripts/load-test.mjs --bots=200 --zone=qingyun|open`，量 20 秒。機器人追 60 m 內最近的怪、普攻、放技能、偶爾閃避；
 刷怪開著。容器同時有其他成員的 headless Chromium / vitest（load average 10–12），所以分「機器較空」與「同機高負載」兩列。
@@ -161,10 +194,10 @@ node scripts/load-test.mjs --url=ws://127.0.0.1:7300/ws --bots=200
 
 - 戰鬥模擬很便宜：200 人加最多 37 隻怪，`simMs` p50 約 0.6 ms（不到 2% 預算）。成本在網路與 AOI（`netMs`）。
 - 青雲台太擠：約 11,000 m² 內 200 人，AOI 飽和在 82 個實體，每人 47 KB/s，CPU 是散布時的近兩倍。
-  建議青雲台 `LINE_CAPACITY` 設 60–100（頻寬大致與可見實體數成正比，80 人約 20 KB/s），其他地圖維持 200–300。
+  （v2 時）建議青雲台 `LINE_CAPACITY` 設 60–100；v3 後 200 人約 10 KB/s，頻寬已不是限制，容量改由 tick 成本決定。
 - 高負載下 p99 超出預算、`simMs` p99 也一起跳，代表是 CPU 被搶 / GC，而非伺服器自身工作量；
   正式容量評估需要獨立機器、產生器放另一台。
-- 之後：二進位 codec（每實體約 12 B，對比 JSON 約 35 B）、AOI 低頻重算、必要時 uWebSockets.js（D-016）。
+- 二進位 codec 與降頻已在 v3 完成（見上）。
 
 M1（只有移動，參考）：200 人散布 300 m tick p50 1.9–2.0 / p99 3.4–6.5 ms、6.1–6.3 KB/s；500 人散布 p50 6.0–6.3 / p99 10–12.6 ms、
 CPU 27–30%、12 KB/s；500 人擠在 30 m 內 p50 15.2 / p99 23.7 ms、CPU 59%、47 KB/s。CPU 約一半在 `writev`、兩成在 JSON 編碼。

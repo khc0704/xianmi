@@ -1,6 +1,6 @@
 # 交接：權威伺服器、協議、客戶端網路層、壓力測試（後端 #1）
 
-> 接手者先讀本檔，再讀 `docs/tech/netcode.md`（協議 v2、tick 對應、事件、延遲補償、預測、接線步驟）與
+> 接手者先讀本檔，再讀 `docs/tech/netcode.md`（協議 v3、二進位格式、tick 對應、事件、延遲補償、預測、更新頻率、接線步驟）與
 > `docs/tech/server.md`（伺服器結構、刷怪、設定、指標、壓測）。
 
 ## 目標
@@ -11,8 +11,8 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 ## 負責檔案
 
 - `apps/server/**`
-- `packages/shared/src/protocol/**`（以 `@xianmi/shared/protocol` 匯出）
-- `apps/client/src/net/**`（客戶端網路層，尚未接進遊戲）
+- `packages/shared/src/protocol/**`（以 `@xianmi/shared/protocol` 匯出；含 `binary.ts` 二進位 codec）
+- `apps/client/src/net/**`（客戶端網路層；`game/online.ts` 由客戶端工程師接線）
 - `scripts/load-test.mjs`
 - `docs/tech/netcode.md`、`docs/tech/server.md`、`docs/handoff/backend-realtime.md`
 
@@ -27,26 +27,41 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
   （`RemoteView extends CombatEntityView`、戰鬥欄位、重生切斷、`hostile`）、`events.ts`（`EventQueue`、`primaryActor`）、
   `net-session.ts`（`tick(ClientInput): NetFrame`）、`net-client.ts`（`sendInput(seq, ClientInput)`）、
   `test-harness.ts`（FakeServer 跑真的戰鬥模擬）。
-- 測試：shared protocol 71、server 66（zone-room 32、spawner 4、input-queue 9、aoi 4、server 整合 17 含「兩個 ws 客戶端、一個打怪、
-  兩個都收到 hit」）、client net 40。全專案 `pnpm test` 389 通過；`pnpm -r --no-bail typecheck` 全綠。
 - 壓測：`scripts/load-test.mjs` 機器人會追怪、普攻、放技能、閃避；`--zone=qingyun|open`。結果見 server.md §6
-  （模擬 p50 約 0.6 ms；青雲台 200 人 47 KB/s/人，建議分線容量 60–100）。
+  （模擬 p50 約 0.6 ms；v2 JSON 時青雲台 200 人 47 KB/s/人，建議分線容量 60–100；v3 數字見下）。
 - viewTick：宣稱未來 tick 記違規；落後只計數 `input.viewtick_behind`（伺服器停頓曾讓所有機器人各吃一次違規）。
 - 伺服器挂機（D-011 / D-023，最小版，netcode.md §18）：C2S `{ t: 'auto', on }`；`ZoneRoom.setAutoplay`（錨點 = 目前位置、
   拴繩 = `ZoneDefinition.autoplayLeash`，每 3 秒最多 6 次切換）；挂機中用 `createAutoplay(...).decide(world, id)` 取代客戶端輸入；
   手動移動 / 按鍵 / 御劍切換、死亡、`on: false` 會關掉；斷線保留期間繼續跑；`you.auto`。客戶端 `NetSession.setAutoplay(on)`、
   `frame.autoplay`，挂機中自己的角色改為內插權威狀態。FakeServer 也支援 `auto`。
-- 文件：netcode.md（全面改寫成 v2，含 game.ts / main.ts 接線步驟）、server.md。
+- 頻寬（協議 v3，netcode.md §4 / §7 / §12，server.md §6）：
+  - `binary.ts`：little-endian 二進位 codec（varint / zigzag、依 `VIEW_PRECISION` 定點量化、列舉與技能以索引編碼、
+    view 依 handle 排序並送差值、hello / welcome / error 為 JSON 本體）。解碼嚴格（尾端多餘位元組、長度上限、未知旗標、
+    列舉越界、非正規 varint、非法 UTF-8）且絕不丟例外，失敗回 `undefined` → gateway 記「undecodable frame」違規。
+    `WIRE_SKILL_IDS` 在測試裡釘住。
+  - codec 依連線第一個 frame 的型別選（binary / text），`WIRE_CODECS` 限制可用的種類，計數 `conn.codec.<name>`；
+    JSON 保留供除錯。客戶端 `NetClient` 預設 `binaryCodec`，`codec` 選項照舊（API 向下相容）。
+  - AOI 依距離分頻：20 m 內每次快照、20–40 m 每 2 次、40 m 外每 3 次（2 m 遲滯；`AOI_NEAR_RADIUS` / `AOI_MID_RADIUS` /
+    `AOI_MID_EVERY` / `AOI_FAR_EVERY`）。快照帶 `rt`（頻率變更），`isUpdateDue` 是兩端共用的排程函式；
+    戰鬥 view 與事件不降頻。客戶端只在「該更新」的快照補 hold 樣本，並對低頻實體加 `(every−1)·tps` 的渲染延遲
+    （每樣本緩動 0.1 tick，新進入的實體直接套用）。
+  - 壓測 `--codec=binary|json`、`--rates=on|off`。青雲台 200 人下行 48.1 → 9.8 KB/s/人，開放地圖 7.31 → 2.09 KB/s/人，
+    上行 2.0 → 0.42 KB/s；tick p50 降 20–30%，p99 只小幅下降（36.6 → 33.7 ms，同一輪量測）。
+- 測試（全專案 440 通過、typecheck 全綠）：shared protocol 85（含 binary 12、模糊測試 2 萬隨機 frame + 3 萬突變）、server 76（zone-room 39、server 整合 20 含 binary / JSON 客戶端並存、input-queue 9、spawner 4、aoi 4）、
+  client net 44（interpolation 11、net-session 21）。
+- 文件：netcode.md（v3）、server.md（設定、計數器、壓測旗標、§6 v3 前後對照，v2 結果保留作對照）。
 
 ## 進行中
 
 - 無。挂機按鈕由客戶端工程師在 `game/` 接（呼叫 `net.setAutoplay(on)`、HUD 讀 `frame.autoplay`）。
+- 客戶端工程師待辦：`game/online.ts` 加 `?codec=json` → `codec: jsonCodec`（除錯用）；開發伺服器要重啟才會是 v3。
 
 ## 下一步
 
 1. 客戶端工程師依 netcode.md §16 接線；`EntityPresenter` 要處理遠端玩家同 id 重生（目前會被 `retired` 永久忽略）。
 2. 戰鬥組匯出 `keepOnWalkable` 後，`NetSession` 傳 `constrain`（貼邊時不再校正）。
-3. 擁擠地圖頻寬：二進位 codec、低頻 AOI、青雲台分線容量調低（建議 60–100）。
+3. 擁擠地圖 tick 成本：每個快照的 leave / enter / snap 合併成一個 frame（減少 writev 次數），或改 uWebSockets.js（D-016）；
+   位置改送相對上次的差值（再省約 30%）；遠處實體的事件目前比它延遲的動作早最多 4 tick（133 ms）送到，可改為隨實體延遲。
 4. 技能開始的預測（需要模擬提供單實體步進）。
 5. 挂機後續：離線挂機收益（寬限期後）、撤退時的處置（目前模擬沒有回血，撤退會一直風箏）、挂機玩家的壓測
    （`decide` 約 27 µs/次，200 人全挂機估計每 tick +5 ms，尚未實測）、`keepOnWalkable` 已匯出，可以接 `constrain`。
@@ -59,5 +74,10 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 - 斷線玩家不給輸入（模擬讓他站著），仍可被打、會死、會重生；寬限期到才 `leave`。
 - FakeServer 的 `perturbations` 直接改 `world.actors` 的 movement（只限測試用）。
 - 壓測時容器常有其他成員的 headless Chromium / vitest 在跑，tick p99 會大幅浮動；看 `simMs` / `netMs` 分開判斷。
+- 二進位格式的列舉與技能表（`WIRE_SKILL_IDS` = `Object.keys(SKILLS).sort()`）是線上格式的一部分：新增技能、
+  移動模式、隊伍等列舉值都要升 `PROTOCOL_VERSION`，並更新 `binary.test.ts` 釘住的清單。
+- codec 是每條連線各自選的，同一台伺服器可同時服務 binary 與 JSON 客戶端；gateway 的握手前 frame 型別決定一切。
+- 用 tsx 跑伺服器時，esbuild 會替具名的 closure 包 `__name`（`Object.defineProperty`），熱路徑裡每 tick 建 closure
+  很貴（`updateEvery` 曾因此多吃約 7% CPU）；熱路徑別建具名 closure。
 - 不要動 `packages/shared/src/combat/**`、`apps/client/src/{render,game,input,ui,audio}`、`main.ts`；
   不要跑會改 git 狀態的指令。
