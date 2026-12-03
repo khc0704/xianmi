@@ -22,3 +22,13 @@
 | 伺服器端挂機開關 | 後端 #1 | M2 | 同上 | 完成（402 測試通過）；客戶端按鈕待接 | `handoff/backend-realtime.md` |
 | 連線模式接入遊戲（`?server=`） | 客戶端 #1 | M2 | `game/`、`main.ts` | 完成（雙頁面連線 11 項檢查通過，單機不變） | `handoff/client-net.md` |
 | 伺服器權威戰鬥、伺服器端刷怪、戰鬥協議 | 後端 #1（接手者） | M2 | 同上 + `scripts/load-test.mjs` | 進行中 | `handoff/backend-realtime.md` |
+
+## 第二輪（2026-12-03 起）
+
+| 任務 | 負責 | 里程碑 | 檔案 | 狀態 | 交接 |
+|---|---|---|---|---|---|
+| 主角改用 CC0 真人骨架與劍術動作（Quaternius UAL）+ 漢服配件 | 技術美術 #2 | M1 | `render/characters.ts`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
+| 重做松、竹、桃（插片葉叢）、瀑布、石材貼圖 | 技術美術 #1 | M1 | `render/**`（世界） | 進行中 | `handoff/ta-world.md` |
+| 挂機按鈕、連線按下即出招、連線狀態提示、字體預載 | 客戶端 #1 | M2 | `game/`、`ui/*.ts`、`input/` | 進行中 | `handoff/client-net.md` |
+| 二進位編碼、依距離降低更新頻率、壓測 | 後端 #1 | M2 | `apps/server/`、`protocol/`、`net/` | 進行中 | `handoff/backend-realtime.md` |
+| UI 字體子集化、挂機按鈕美術 | UI 設計師 | M1 | `ui/*.css`、`ui/art/`、`scripts/` 字體腳本 | 進行中 | `handoff/ui-design.md` |
