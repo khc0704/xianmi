@@ -100,7 +100,7 @@ function sheetMaterial(): MeshStandardNodeMaterial {
   m.roughnessNode = float(0.3);
   m.metalnessNode = float(0);
   const edges = smoothstep(0, 0.2, across).mul(float(1).sub(smoothstep(0.8, 1, across)));
-  const bottom = float(1).sub(smoothstep(0.55, 1, fall));
+  const bottom = float(1).sub(smoothstep(0.42, 0.6, fall));
   m.opacityNode = edges.mul(mix(float(0.55), float(1), foam)).mul(bottom);
   applyTransparentMRT(m);
   return m;
@@ -114,8 +114,8 @@ function mistGeometry(at: Vector3, flow: Vector3): BufferGeometry {
   const seeds: number[] = [];
   const idx: number[] = [];
   const puffs: [number, number][] = [];
-  for (let i = 0; i < 4; i++) puffs.push([0.12 + r() * 0.2, 1.6 + r() * 1.4]);
-  for (let i = 0; i < 8; i++) puffs.push([0.55 + r() * 0.45, 7 + r() * 7]);
+  for (let i = 0; i < 3; i++) puffs.push([0.1 + r() * 0.15, 3 + r() * 1.5]);
+  for (let i = 0; i < 9; i++) puffs.push([0.5 + r() * 0.15, 9 + r() * 8]);
   for (let i = 0; i < 3; i++) puffs.push([-(0.2 + r() * 0.3), 4 + r() * 2.5]);
   let max = 0;
   puffs.forEach(([t, size], i) => {
@@ -165,7 +165,7 @@ function mistMaterial(): MeshBasicNodeMaterial {
   const falloff = float(1).sub(smoothstep(0.2, 1, d));
   const billow = surfaceNoiseAt(corner.mul(0.35).add(vec2(seed.mul(3.1), time.mul(0.03))), 'r');
   m.colorNode = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), smoothstep(-1, 0.6, corner.y));
-  m.opacityNode = falloff.mul(falloff).mul(smoothstep(0.25, 0.75, billow)).mul(0.75);
+  m.opacityNode = falloff.mul(falloff).mul(mix(float(0.35), float(1), billow)).mul(0.5);
   applyTransparentMRT(m);
   return m;
 }

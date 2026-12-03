@@ -487,7 +487,7 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
     },
     useRockMaps: (face, moss, normals) => {
       const cliffMat = cliffs.material as MeshStandardNodeMaterial;
-      const wall = pbrTriplanar(face, 5, { tint: new Color(0.92, 0.95, 1), normals });
+      const wall = pbrTriplanar(face, 5, { tint: new Color(1.15, 1.18, 1.22), normals });
       const ledge = pbrTriplanar(moss, 3.5, { normals });
       const mossy = smoothstep(0.45, 0.8, normalWorld.y.add(surfaceNoiseAt(positionWorld.xz.mul(0.08), 'r').sub(0.5).mul(0.5)));
       cliffMat.colorNode = mix(wall.color, ledge.color, mossy).mul(mix(wall.ao, ledge.ao, mossy));
@@ -495,7 +495,7 @@ export function buildTerrain(footprints: Footprint[]): Terrain {
       if (wall.normal && ledge.normal) cliffMat.normalNode = normalize(mix(wall.normal, ledge.normal, mossy));
       cliffMat.needsUpdate = true;
 
-      const pillar = pbrTriplanar(face, 14, { tint: new Color(0.92, 0.95, 1), normals });
+      const pillar = pbrTriplanar(face, 14, { tint: new Color(1.15, 1.18, 1.22), normals });
       const pillarMoss = pbrTriplanar(moss, 9, { normals: false });
       const peakMoss = smoothstep(0.35, 0.75, normalWorld.y);
       peakMat.colorNode = mix(mix(pillar.color, pillarMoss.color, peakMoss).mul(pillar.ao), canopy, crown);

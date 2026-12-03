@@ -81,9 +81,8 @@ describe('OptimisticActions against the real sim (zero latency)', () => {
   }
 
   it('predicts the same starts as the sim for a combo, skills, a buffered press and cooldowns', () => {
-    const presses: Press[] = [];
+    const presses: Press[] = Array.from({ length: 160 }, () => undefined);
     const at = (tick: number, press: CombatButton) => (presses[tick] = press);
-    presses.length = 160;
     at(2, 'attack');
     at(12, 'attack');
     at(15, 'attack');
