@@ -44,5 +44,5 @@
 
 | 任務 | 負責 | 里程碑 | 檔案 | 狀態 | 交接 |
 |---|---|---|---|---|---|
-| 角色卡通渲染：色階陰影、輪廓線、邊緣光、臉部陰影、頭髮高光，融入寫實場景 | 技術美術 #5（卡通渲染） | M1 | `render/toon-*.ts`（新）、`render/character-model.ts`、`render/character-skinned-assets.ts`、`render/character-lod.ts`、`render/debug/lookdev.*` | 進行中 | `handoff/ta-toon.md` |
-| 二次元男主角模型：臉、髮型、身形、漢服改畫風（先交頭像與半身小樣） | 角色美術 #6 | M1 | `scripts/char-pipeline/**`、`public/assets/characters/lead-anime.glb`（新）、`docs/tech/char-pipeline.md`、`docs/assets.md` | 進行中 | `handoff/char-anime.md` |
+| 角色卡通渲染：色階陰影、輪廓線、邊緣光、臉部陰影、頭髮高光，融入寫實場景 | 技術美術 #5（卡通渲染） | M1 | `render/toon-*.ts`（新）、`render/character-model.ts`、`render/character-skinned-assets.ts`、`render/character-lod.ts`、`render/debug/lookdev.*` | 完成（每位英雄 LOD0 3 draws、角色專用 ACES 補償；光環與皮膚交界色由總監微調） | `handoff/ta-toon.md` |
+| 二次元男主角模型：臉、髮型、身形、漢服改畫風（先交頭像與半身小樣） | 角色美術 #6 | M1 | `scripts/char-pipeline/**`、`public/assets/characters/lead-anime.glb`（新）、`docs/tech/char-pipeline.md`、`docs/assets.md` | 第一階段完成（19.8k 面、0.66 MB），已設為預設角色（D-058）；待監製看正式小樣 | `handoff/char-anime.md` |

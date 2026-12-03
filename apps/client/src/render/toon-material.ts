@@ -94,7 +94,7 @@ export interface GroupLook {
 
 export const TOON_LOOK: Record<ToonGroup, GroupLook> = {
   weapon: { edge: 0.05, soft: 0.06, rim: 0.7, unlit: 0, ring: 0, metal: 0, gloss: 0.2, bleed: 0.2, outline: 0.8, shade: '#a6aac8' },
-  skin: { edge: -0.02, soft: 0.07, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0, bleed: 1, outline: 1, shade: '#efc6c0' },
+  skin: { edge: -0.02, soft: 0.07, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0, bleed: 0.6, outline: 1, shade: '#efc6c0' },
   face: { edge: -0.12, soft: 0.11, rim: 0.35, unlit: 0.1, ring: 0, metal: 0, gloss: 0, bleed: 0.8, outline: 0.8, shade: '#f3d0ca' },
   eye: { edge: 0, soft: 0.2, rim: 0, unlit: 0.88, ring: 0, metal: 0, gloss: 0, bleed: 0, outline: 0, shade: '#e6e0ee' },
   brow: { edge: 0, soft: 0.2, rim: 0, unlit: 0.85, ring: 0, metal: 0, gloss: 0, bleed: 0, outline: 0, shade: '#d8d0e0' },
@@ -356,10 +356,10 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   const hot = smoothstep(0.93, 0.955, ndh).mul(b.y.mul(1.4).add(b.z.mul(0.5)));
   const soft = smoothstep(0.7, 0.95, ndh).mul(b.z.mul(0.12));
   const p = positionGeometry;
-  const strands = noiseAt(vec2(atan(p.x, p.z).mul(1.6), p.y.mul(0.05))).g.sub(0.5).mul(0.07);
-  const ringY = nv.y.add(strands).sub(TOON_KNOBS.ringHeight);
-  const ring = smoothstep(-0.06, -0.04, ringY)
-    .sub(smoothstep(0.025, 0.045, ringY))
+  const teeth = noiseAt(vec2(atan(p.x, p.z).mul(2.4), p.y.mul(0.05))).g.sub(0.5).mul(0.1);
+  const ringY = nv.y.sub(TOON_KNOBS.ringHeight);
+  const ring = smoothstep(-0.075, -0.055, ringY.add(teeth))
+    .mul(float(1).sub(smoothstep(0.03, 0.05, ringY)))
     .mul(smoothstep(0.1, 0.45, nv.z))
     .mul(b.x)
     .mul(TOON_KNOBS.hairRing);

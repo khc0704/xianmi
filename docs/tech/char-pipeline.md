@@ -422,7 +422,13 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 - 頭部圖集（1024²）：上方是縮成 1024×約 730 的臉，下方是左右眼（0.5 倍）、眉毛、睫毛、眼線（0.75 倍，染成
   `colors.brow` / `colors.lash`），以天際線演算法打包。眉毛類只取「有畫到東西」的三角形的範圍；完全透明的三角形
   UV 收到一個保留的透明像素。`toon_face`、`toon_eye`、`toon_brow` 共用這一張。
-- 比例（`proportions`）：腿 1.1、肩 1.4（鎖骨方向拉長）、胸 1.05、頭 0.98；結果約 7.5 頭身、身高 1.84 m。
+- 比例（`proportions`）：腿 1.1、肩 1.4（鎖骨方向拉長）、胸 1.05、頭 0.98、手 0.9（以手腕為中心縮放）；結果約 7.5 頭身、身高 1.84 m。
+- 手指放鬆（`hands`）：VRoid 的 T 姿勢手指是張開伸直的，UAL 沒有手指骨，所以在烘焙前先擺好：食指、無名指、小指的
+  第一節往中指收攏一半（`spread` 0.5），三節各彎 14°／20°／14°，乘上各指係數（拇指 0.4、食指 0.8、中指 1、無名指 1.15、
+  小指 1.3）。彎曲軸是「指向 × 掌心朝下」，所以左右手共用同一套參數。握劍點（`SWORD_GRIP`，手腕往前 8.5 cm）仍落在掌心到指根之間。
+- 皮膚平塗（`skin_flat`）：VRoid 的皮膚貼圖帶有烘焙的肌肉明暗與細紋。和中位膚色差異在 `lum`／`sat`（0.16）以內的像素
+  換成遮罩內大半徑模糊（貼圖寬的 1.6%），只保留 30% 的低頻漸層（`keep`）；嘴線、鼻線、眼周等差異大的像素不動。
+  身體貼圖沒有線條要保留，容差放寬 2.5 倍（`body_tolerance`）。
 - 權重 J_Bip_* → UAL 22 根（手指、腳趾併到手、腳），用 `ual.repose` 擺到 UAL 靜止姿勢。
 
 ### dress（`anime/dress.py`、`anime/toon.py`、`anime/tresses.py`）
@@ -453,14 +459,17 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 - 頭髮法線：髮帽與頭頂髮束的法線換成「臉部橢球＋`hair_shell`」的橢球法線（`hair_normal_blend` 1.0，從橢球中心下方 7 cm
   漸入、髮冠高度以上漸出），讓 toon 的光環在頭頂連成一條帶，而不是每束各一段。
 - 接觸陰影直接畫進底色（toon 材質沒有投影）：把貼圖像素還原成 3D 位置，朝固定光向射 9 條錐狀光線（BVH），
-  命中就往 `extras.shade` 色混。瀏海 → 額頭（光向 (0,−1,1.1)、射程 4.5 cm、強度 0.75），臉與頭髮 → 脖子
-  （光向 (0,−0.6,1)、射程 14 cm、強度 0.9）。修改過的圖要換成新的打包影像（`paint.to_image`）才會被匯出。
-- 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade` #F0C0BA、`colors.face_shade` #F4C8C0 與 `shade.*`。
+  遮蔽量模糊（`contact_shadow.feather`，貼圖寬的 0.6%）後，在線性色彩空間乘上「去飽和一半的 `extras.shade` 色」
+  （`contact_shadow.desaturate` 0.5）。直接在 sRGB 值上乘 #F0C0BA 會變成飽和的橘紅色（runtime 的陰影色還會再乘一次），
+  所以不要那樣做。選取範圍用平滑權重而不是硬遮罩，邊緣自然淡出。瀏海 → 額頭（光向 (0,−1,1.1)、射程 4.5 cm、強度 0.75），
+  臉與頭髮 → 脖子（光向 (0,−0.6,1)、射程 8 cm、強度 0.5，從下巴往下 3–8.5 cm 淡出、左右 4.5–7.5 cm 淡出）。
+  修改過的圖要換成新的打包影像（`paint.to_image`）才會被匯出。
+- 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade` #E8C4C0（#F0C0BA 稍微去飽和，脖子陰影不那麼橘）、`colors.face_shade` #F4C8C0 與 `shade.*`。
 - `finish.mjs` 讓 `toon_brow`、`toon_hair` 維持 `MASK`（0.5），其他材質一律 `OPAQUE`。
 
 ### 預算與現況
 
-- LOD0 19,840 面（身體 5,136、衣服 8,052、頭飾 492、頭髮 6,160），LOD1 8,918；檔案約 0.67 MB；4 張貼圖
+- LOD0 19,843 面（身體 5,139、衣服 8,052、頭飾 492、頭髮 6,160），LOD1 8,920；檔案約 0.66 MB；4 張貼圖
   （skin 512²、head 1024²、outfit 1024²、hair 512×1024），符合技術美術 #5 的上限（最多 6 張 baseColor）。
 
 ### 坑
@@ -470,6 +479,10 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 - VRoid 臉的網格只有頭的前半；量頭的大小要用頭部的身體截面，不能用臉的外框。
 - glTF 匯出不會轉換自訂屬性的座標軸：`_XM_OUTLINE` 要自己先轉成 glTF 軸。
 - 用 `pixels` 改過的 Blender 影像匯出時仍是原本打包的位元組；要建新影像重新接到材質。
+- 肖像上皮膚的細小顆粒主要不是貼圖：後處理的 GTAO（`post.ts`，半解析度、沒有降噪）在下巴、脖子這類深度變化處
+  會留下抖動狀雜點；`?quality=low`（關掉 AO）就沒有。
+- 3/4 角度脖子在下巴下方的暖橘帶主要是 runtime：頭部投影在脖子上的陰影，加上 skin 群組的明暗交界暖色
+  （`TOON_LOOK.skin.bleed` 1，用陰影色的色相）。畫進底色的接觸陰影現在只有約 10% 的暗化。
 - toon 的頭髮光環（`toon-material.ts`）帶有沿方位角的髮絲雜訊（±0.11，光環帶寬約 ±0.04），所以光環一定是鋸齒狀；
   深色頭髮上光環色是 `mix(base, 淡藍, 0.5)`，看起來偏灰。這兩點是 shader 端，資產端只能讓法線連續。
 

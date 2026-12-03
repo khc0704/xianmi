@@ -101,13 +101,15 @@ export interface HeroChoice {
   toon: boolean;
 }
 
-const HERO_ALIASES: Record<string, HeroChoice> = { anime: { file: 'lead-anime', toon: true } };
+export const DEFAULT_HERO: HeroChoice = { file: 'lead-anime', toon: true };
+const MANNEQUIN: HeroChoice = { file: null, toon: false };
+const HERO_ALIASES: Record<string, HeroChoice> = { anime: DEFAULT_HERO, mannequin: MANNEQUIN };
 
 export function heroFromUrl(): HeroChoice {
-  if (typeof location === 'undefined') return { file: null, toon: false };
+  if (typeof location === 'undefined') return DEFAULT_HERO;
   const q = new URLSearchParams(location.search);
   const name = q.get('hero');
-  if (!name || !HERO_NAME.test(name)) return { file: null, toon: false };
+  if (!name || !HERO_NAME.test(name)) return DEFAULT_HERO;
   return HERO_ALIASES[name] ?? { file: name, toon: q.get('toon') === '1' };
 }
 

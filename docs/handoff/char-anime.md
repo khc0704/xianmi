@@ -1,6 +1,6 @@
 # 交接：二次元男主角 `lead-anime`（角色美術 #6）
 
-> 最後更新：2026-12-03（第一階段外觀樣本完成，已處理總監 v1 審查 5 點，等總監看）
+> 最後更新：2026-12-03（第一階段外觀樣本完成；已處理總監 v1 審查 5 點與第一階段審查 3 點）
 
 ## 目標
 
@@ -11,8 +11,8 @@
 ## 已完成
 
 - 素體：OpenGameArt「VRoid Studio CC0 models」的 `Base_Male.vrm`（VRM meta `licenseName: CC0`，每次建置都檢查）。
-  `anime/body.py` 轉成 UAL 靜止姿勢：烘焙表情、比例（腿 1.1、肩 1.4、胸 1.05、頭 0.98，約 7.5 頭身）、眼睛合成、
-  臉部貼圖清理、1024² 頭部圖集（臉＋眼＋眉＋睫毛＋眼線），權重 J_Bip → UAL。
+  `anime/body.py` 轉成 UAL 靜止姿勢：烘焙表情、比例（腿 1.1、肩 1.4、胸 1.05、頭 0.98、手 0.9，約 7.5 頭身）、手指放鬆、
+  眼睛合成、臉部貼圖清理與皮膚平塗、1024² 頭部圖集（臉＋眼＋眉＋睫毛＋眼線），權重 J_Bip → UAL。
 - 頭髮：`anime/tresses.py` 程序化透鏡截面髮束（髮帽、8 束後梳髮束、瀏海、每側 3 縷鬢髮、髮髻、8 束馬尾）＋銀冠＋玉頭簪。
 - 外裝：`anime/dress.py` 重用 `garments/` 版型，`anime/toon.py` 的 `ToonShader` 換成平塗色＋金色雲紋＋描線＋淡 AO 色偏。
 - 組裝：`anime/assemble.py` 權重、剔除、`_XM_OUTLINE`、`COLOR_0.r`、臉部與頭髮的橢球法線、畫進底色的接觸陰影、`extras.shade`。
@@ -24,7 +24,13 @@
   3. 下半身：`robe.flare` 縮成 [0.04, 0.07, 0.08]，前後片綁 `robe_f`／`robe_b`，站姿是長直下襬，不再像喇叭褲。
   4. 接觸陰影：瀏海 → 額頭、下巴與頭髮 → 脖子，用光線錐畫進 `toon_head`／`toon_skin` 底色。
   5. 皮膚陰影色 #F0C0BA。
-- 目前輸出：LOD0 19,840 面、LOD1 8,918 面、約 0.67 MB、4 張貼圖（skin 512²、head 1024²、outfit 1024²、hair 512×1024）。
+- 總監第一階段審查：
+  1. 脖子接觸陰影太橘紅：改在線性色彩空間乘「去飽和一半的陰影色」，射程 14 → 8 cm、強度 0.9 → 0.5，邊緣平滑淡出；
+     `skin_shade` #F0C0BA → #E8C4C0（稍微去飽和）。3/4 角度剩下的暖帶是 runtime 的頭部投影＋皮膚明暗交界暖色（見 char-pipeline §12 坑）。
+  2. 皮膚雜點：`skin_flat` 把臉與身體貼圖的皮膚換成大半徑模糊、只留 30% 低頻漸層。肖像上剩下的細顆粒是後處理 GTAO
+     （`quality=low` 對照圖沒有），屬 render 端。
+  3. 手：縮成 0.9，手指收攏並微彎（`hands`）。指尖離手腕 16.9 → 13.1 cm；握劍點（手腕前 8.5 cm）約在指根，仍可握。
+- 目前輸出：LOD0 19,843 面、LOD1 8,920 面、約 0.66 MB、4 張貼圖（skin 512²、head 1024²、outfit 1024²、hair 512×1024）。
 - 第一階段截圖（DPR 2）在 `screenshots/`：`anime-portrait`、`anime-body-front`、`anime-body-34`、`anime-body-back`、
   `anime-run-pose`、`anime-game-idle(-crop)`、`anime-game-run(-crop)`、`compare-body-lead-vs-anime`、`compare-portrait-lead-vs-anime`。
 
