@@ -316,6 +316,45 @@ export function pbrLayer(maps: PbrMaps, uvNode: Node<'vec2'>, opts: PbrLayerOpti
   };
 }
 
+export interface TriplanarPbr {
+  color: Vec3Node;
+  roughness: FloatNode;
+  ao: FloatNode;
+  normal: Vec3Node | null;
+}
+
+export function pbrTriplanar(
+  maps: PbrMaps,
+  metresPerTile: number,
+  opts: { tint?: Color; normals?: boolean; normalScale?: number } = {},
+): TriplanarPbr {
+  const p = positionWorld.div(metresPerTile);
+  const n = normalWorld;
+  const w0 = abs(n).pow(vec3(4));
+  const w = w0.div(w0.x.add(w0.y).add(w0.z));
+  const uvX = p.zy;
+  const uvY = p.xz;
+  const uvZ = p.xy;
+  const blend = (t: PbrMaps['diff']) =>
+    texture(t, uvX).mul(w.x).add(texture(t, uvY).mul(w.y)).add(texture(t, uvZ).mul(w.z));
+  const diff = blend(maps.diff).rgb;
+  const arm = blend(maps.arm);
+  let normal: Vec3Node | null = null;
+  if (opts.normals !== false) {
+    const k = opts.normalScale ?? 1;
+    const tangent = (uv: Node<'vec2'>) => texture(maps.nor, uv).xyz.mul(2).sub(1).mul(vec3(k, k, 1));
+    const tx = tangent(uvX);
+    const ty = tangent(uvY);
+    const tz = tangent(uvZ);
+    const nx = vec3(tx.xy.add(n.zy), abs(tx.z).mul(n.x));
+    const ny = vec3(ty.xy.add(n.xz), abs(ty.z).mul(n.y));
+    const nz = vec3(tz.xy.add(n.xy), abs(tz.z).mul(n.z));
+    const world = normalize(nx.zyx.mul(w.x).add(ny.xzy.mul(w.y)).add(nz.mul(w.z)));
+    normal = normalize(cameraViewMatrix.mul(vec4(world, 0)).xyz);
+  }
+  return { color: opts.tint ? diff.mul(colorUniform(opts.tint)) : diff, roughness: arm.g, ao: arm.r, normal };
+}
+
 export function layerFromSurface(s: SurfaceNodes): PbrLayer {
   return { color: s.color, roughness: s.roughness, metalness: s.metalness, ao: float(1), normal: vec3(0, 0, 1) };
 }
