@@ -387,7 +387,7 @@ def arm_rings(body, lm, xs, offsets, n, keep_r=0.13, phase=0.0, shape=None):
     return np.array(rings), th
 
 
-def sleeves(body, lm):
+def sleeves(body, lm, volume=1.0):
     a = lm.J['upperarm_l'][0]
     e = lm.J['lowerarm_l'][0]
     x0, x1 = a - 0.035, e + 0.1
@@ -402,11 +402,12 @@ def sleeves(body, lm):
         amp = 0.012 * np.sin(np.pi * np.clip(t * 1.05, 0, 1)) ** 1.5 * (t < 0.97)
         sag = 0.032 * np.clip(-np.cos(th), 0, None) ** 2 * np.sin(np.pi * np.clip((t - 0.12) / 0.83, 0, 1)) ** 0.8
         gather = 0.006 * smoothstep(0.72, 0.9, t) * (t < 0.97) * np.sin(9 * th + 2.5 * t)
-        return back * 0.02 * np.sin(np.pi * t) + folds * amp + sag + gather
+        return (back * 0.02 * np.sin(np.pi * t) + folds * amp + sag) * volume + gather
 
     s = np.concatenate([s[:7], [0.8, 0.85, 0.89, 0.93, 1.0]])
     xs = x0 + (x1 - x0) * s
     offs = np.concatenate([offs[:7], [0.038, 0.036, 0.034, 0.03, 0.009]])
+    offs = offs[0] + (offs - offs[0]) * volume
     P, th = arm_rings(body, lm, xs, offs, 18, shape=shape)
     p = grid('sleeve', P, 'robe_celadon', closed=True)
     p.axis = arm_frame(lm)
@@ -444,7 +445,7 @@ def bracers(body, lm):
     return [p]
 
 
-def build(body):
+def build(body, sleeve_volume=1.0):
     lm = Landmarks(body)
     sk = Skirt(body, lm)
     pieces = []
@@ -456,6 +457,6 @@ def build(body):
     pieces += leg_wraps(body, lm)
     pieces += coat_torso(body, lm)
     pieces += robe_bib(body, lm)
-    pieces += sleeves(body, lm)
+    pieces += sleeves(body, lm, sleeve_volume)
     pieces += bracers(body, lm)
     return lm, sk, pieces

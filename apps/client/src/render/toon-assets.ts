@@ -1,5 +1,5 @@
 // Builds toon character geometry from glTF primitives (lead-anime.glb contract) plus the procedural weapon.
-// Owner: technical artist #5 (toon). Contract and attribute layout: docs/tech/toon.md §Asset.
+// Owner: technical artist #5 (toon). Contract and attribute layout: docs/tech/toon.md §3.
 import {
   BufferAttribute,
   BufferGeometry,

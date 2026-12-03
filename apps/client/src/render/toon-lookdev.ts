@@ -1,5 +1,5 @@
 // Lookdev-only: shows a static glTF / VRM sample (e.g. a VRoid CC0 model) with the toon materials.
-// Owner: technical artist #5 (toon). Not imported by the game. See docs/tech/toon.md §Lookdev.
+// Owner: technical artist #5 (toon). Not imported by the game. See docs/tech/toon.md §8.
 import { Group, Mesh, Vector4, type Material, type MeshStandardMaterial, type Texture } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FX_KEY, GLOW_KEY } from './character-material';

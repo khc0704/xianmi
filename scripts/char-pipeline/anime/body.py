@@ -48,9 +48,6 @@ def require_cc0(path):
     return {k: meta.get(k) for k in ('title', 'author', 'licenseName', 'commercialUssageName', 'otherLicenseUrl')}
 
 
-def material_key(name):
-    return name[name.find('_', name.find('_00_') + 1) + 1:] if '_00_' in name else name
-
 
 def image_of(mat):
     for n in mat.node_tree.nodes:
@@ -162,33 +159,61 @@ def tinted(rgba, colour):
     return out
 
 
-def features_atlas(face, design, eye_rgba, eye_mask):
+def has_content(img, uv, threshold=0.05):
+    h, w = img.shape[:2]
+    out = np.zeros(len(uv), bool)
+    for i, t in enumerate(uv * [w, h]):
+        lo = np.clip(np.floor(t.min(0)).astype(int), 0, [w - 1, h - 1])
+        hi = np.clip(np.ceil(t.max(0)).astype(int) + 1, 1, [w, h])
+        out[i] = img[lo[1]:hi[1], lo[0]:hi[0], 3].max(initial=0) > threshold
+    return out
+
+
+def feature_crops(face, design, eye_rgba, eye_scale=0.5, line_scale=0.75):
     sources = []
     eye_key = design['face_materials']['toon_eye'][0]
     _, uv = triangles(face, [eye_key])
-    sources.append((eye_key, eye_rgba, uv))
+    sources.append((eye_key, eye_rgba, uv, eye_scale))
     colours = {'FaceBrow': design['colors']['brow'], 'FaceEyelash': design['colors']['lash'], 'FaceEyeline': design['colors']['lash']}
     for key in design['face_materials']['toon_brow']:
         img = paint.pixels(image_of(material_named(face, key)))
         colour = next(c for k, c in colours.items() if k in key)
         _, uv = triangles(face, [key])
-        sources.append((key, tinted(img, colour), uv))
+        sources.append((key, tinted(img, colour), uv, line_scale))
     crops = []
-    for key, img, uv in sources:
-        lo, hi = crop_rect(uv, (img.shape[1], img.shape[0]))
-        crops.append((key, img[lo[1]:hi[1], lo[0]:hi[0]], lo, img.shape[1::-1]))
-    width = 1024
-    places, height = paint.shelf_pack([(c[1].shape[1], c[1].shape[0]) for c in crops], width)
-    H = 1 << int(math.ceil(math.log2(max(height, 64))))
-    atlas = np.zeros((H, width, 4), np.float32)
+    for key, img, uv, scale in sources:
+        right = uv[:, :, 0].mean(1) >= 0.5
+        keep = has_content(img, uv)
+        for side in (0, 1):
+            lo, hi = crop_rect(uv[(right == side) & keep], (img.shape[1], img.shape[0]))
+            crops.append(((key, side), img[lo[1]:hi[1], lo[0]:hi[0]], lo, img.shape[1::-1], scale))
+    return crops
+
+
+def head_atlas(face_key, face_rgba, crops, size=1024, gap=4):
+    scaled = []
+    for key, img, lo, src, scale in crops:
+        dims = (max(1, round(img.shape[1] * scale)), max(1, round(img.shape[0] * scale)))
+        scaled.append((key, paint.resize(img, dims), lo, src, img.shape[1::-1]))
+    scaled.append((None, np.zeros((4, 4, 4), np.float32), None, None, None))
+    places, strip = paint.skyline_pack([(c[1].shape[1], c[1].shape[0]) for c in scaled], size, gap)
+    top = strip + gap
+    atlas = np.zeros((size, size, 4), np.float32)
+    blank = np.array(places[-1], np.float32) + 2
     transforms = {}
-    for (key, img, lo, src), (x, y) in zip(crops, places):
+    for (key, img, lo, src, dims), (x, y) in zip(scaled, places):
         atlas[y:y + img.shape[0], x:x + img.shape[1]] = img
-        transforms[key] = (np.array(src, np.float32), lo.astype(np.float32), np.array([x, y], np.float32), np.array([width, H], np.float32))
-    filled = atlas[..., 3] > 0.004
-    rgb, _ = paint.dilate(atlas[..., :3], filled, 4)
-    atlas[..., :3] = rgb
-    return atlas, transforms
+        if key is not None:
+            k = np.array([img.shape[1] / dims[0], img.shape[0] / dims[1]], np.float32)
+            transforms[key] = (np.array(src, np.float32), lo.astype(np.float32), (lo + dims).astype(np.float32), k, np.array([x, y], np.float32))
+    feat = atlas[:top].copy()
+    rgb, _ = paint.dilate(feat[..., :3], feat[..., 3] > 0.004, 4)
+    atlas[:top, :, :3] = rgb
+    atlas[top:] = paint.resize(face_rgba, (size, size - top))
+    atlas[top:, :, 3] = 1.0
+    src = np.array(face_rgba.shape[1::-1], np.float32)
+    transforms[(face_key, None)] = (src, np.zeros(2, np.float32), src, np.array([size, size - top], np.float32) / src, np.array([0, top], np.float32))
+    return atlas, {k: v + (np.array([size, size], np.float32), blank) for k, v in transforms.items()}
 
 
 def remap_uvs(obj, transforms):
@@ -196,13 +221,15 @@ def remap_uvs(obj, transforms):
     uv = me.uv_layers.active.data
     names = [m.name for m in me.materials]
     for p in me.polygons:
-        key = next((k for k in transforms if k in names[p.material_index]), None)
+        key = next((k for k, _ in transforms if k in names[p.material_index]), None)
         if key is None:
             continue
-        src, lo, at, size = transforms[key]
-        for li in p.loop_indices:
-            px = np.array(uv[li].uv[:], np.float32) * src - lo + at
-            uv[li].uv = tuple(px / size)
+        side = int(np.mean([uv[li].uv[0] for li in p.loop_indices]) >= 0.5)
+        src, lo, hi, k, at, size, blank = transforms.get((key, None)) or transforms[(key, side)]
+        px = np.array([uv[li].uv[:] for li in p.loop_indices], np.float32) * src
+        inside = (px >= lo - 0.5).all() and (px <= hi + 0.5).all()
+        for li, q in zip(p.loop_indices, px):
+            uv[li].uv = tuple(((q - lo) * k + at if inside else blank) / size)
 
 
 def landmarks(face, design):
@@ -257,22 +284,6 @@ def face_texture(face, design, marks):
 def downscale(img, size):
     f = img.shape[0] // size
     return img.reshape(size, f, img.shape[1] // f, f, -1).mean((1, 3)) if f > 1 else img
-
-
-def toon_material(name, image, alpha=False, shade=None):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    nodes = mat.node_tree.nodes
-    bsdf = nodes['Principled BSDF']
-    tex = nodes.new('ShaderNodeTexImage')
-    tex.image = image
-    mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
-    bsdf.inputs['Roughness'].default_value = 1.0
-    if alpha:
-        mat.node_tree.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
-    if shade:
-        mat['shade'] = shade
-    return mat
 
 
 def pose_proportions(arm, p):
@@ -377,8 +388,9 @@ def main():
 
     marks = landmarks(face, design)
     eye_rgba, eye_mask = composite_eyes(face, design)
-    features, transforms = features_atlas(face, design, eye_rgba, eye_mask)
     face_rgba = face_texture(face, design, marks)
+    face_key = design['face_materials']['toon_face'][0]
+    head_rgba, transforms = head_atlas(face_key, face_rgba, feature_crops(face, design, eye_rgba))
     skin_rgba = downscale(paint.pixels(image_of(material_named(body, design['body_materials']['toon_skin'][0]))), design['skin_texture'])
     skin_rgba[..., 3] = 1.0
     remap_uvs(face, transforms)
@@ -411,14 +423,12 @@ def main():
     tips_b['Head'] = Vector((0, joints_b['Head'].y, skull_top))
 
     mats = {
-        'toon_skin': toon_material('toon_skin', paint.to_image('toon_skin', skin_rgba), shade=design['colors']['skin_shade']),
-        'toon_face': toon_material('toon_face', paint.to_image('toon_face', face_rgba), shade=design['colors']['face_shade']),
-        'toon_eye': None,
-        'toon_brow': None,
+        'toon_skin': paint.toon_material('toon_skin', paint.to_image('toon_skin', skin_rgba), shade=design['colors']['skin_shade']),
     }
-    feat_img = paint.to_image('toon_features', features)
-    mats['toon_eye'] = toon_material('toon_eye', feat_img)
-    mats['toon_brow'] = toon_material('toon_brow', feat_img, alpha=True)
+    head_img = paint.to_image('toon_head', head_rgba)
+    mats['toon_face'] = paint.toon_material('toon_face', head_img, shade=design['colors']['face_shade'])
+    mats['toon_eye'] = paint.toon_material('toon_eye', head_img)
+    mats['toon_brow'] = paint.toon_material('toon_brow', head_img, alpha=True)
     order = list(mats)
     for o, groups in ((body, design['body_materials']), (face, design['face_materials'])):
         names = [m.name for m in o.data.materials]
@@ -450,7 +460,7 @@ def main():
     export_glb([body, rest], a.out)
     if a.textures:
         os.makedirs(a.textures, exist_ok=True)
-        for name, img in (('toon_skin', skin_rgba), ('toon_face', face_rgba), ('toon_features', features)):
+        for name, img in (('toon_skin', skin_rgba), ('toon_head', head_rgba)):
             paint.save_png(os.path.join(a.textures, f'{name}.png'), img)
     report = {
         'design': design['name'],

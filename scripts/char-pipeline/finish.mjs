@@ -195,7 +195,11 @@ if (lodRatio > 0) {
   armature.addChild(lod);
   levels.push(lod);
 }
-for (const m of root.listMaterials()) m.setAlphaMode('OPAQUE');
+const CUTOUT = /^toon_(brow|hair)/;
+for (const m of root.listMaterials()) {
+  if (CUTOUT.test(m.getName())) m.setAlphaMode('MASK').setAlphaCutoff(0.5);
+  else m.setAlphaMode('OPAQUE');
+}
 
 await doc.transform(
   prune(),

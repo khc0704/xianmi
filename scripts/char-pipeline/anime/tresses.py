@@ -1,9 +1,8 @@
-import json
-
 import numpy as np
 
 from fitting import cast, from_gltf, normalize, smoothstep
-from piece import HAIR, HEAD, SURF, Piece, grid
+from accessories import tube_piece
+from piece import HAIR, HEAD, grid
 
 UP = np.array([0.0, 0.0, 1.0])
 FRONT = np.array([0.0, -1.0, 0.0])
@@ -226,6 +225,8 @@ def side_locks(sk):
         out.append(strand(sk, f'hair_side_{tag}0', front, 0.024, 7, n=17, tail=(sgn * 0.012, -0.012, -0.1), root=0.35, peak=0.3, tip_power=1.7, bend=0.38, hint=flat))
         back = [(s(64), 0.004, None, 28), (s(78), 0.016, 0.045), (s(86), 0.02, -0.005), (s(88), 0.022, -0.05)]
         out.append(strand(sk, f'hair_side_{tag}1', back, 0.02, 5, n=14, tail=(sgn * 0.01, 0.0, -0.05), root=0.35, peak=0.3, tip_power=1.5, bend=0.38, hint=flat))
+        ear = [(s(80), 0.004, None, 24), (s(92), 0.022, 0.03), (s(98), 0.03, -0.005), (s(101), 0.03, -0.045)]
+        out.append(strand(sk, f'hair_side_{tag}2', ear, 0.026, 6, n=14, tail=(sgn * 0.008, 0.006, -0.05), root=0.4, peak=0.3, tip_power=1.5, bend=0.4, hint=flat))
     return out
 
 
@@ -257,19 +258,20 @@ def tail_spine(sk, body, n=16):
 
 
 TAIL = (
-    (0.0, 0.0, 1.0, 0.034, 0),
-    (0.9, 0.026, 0.93, 0.03, 1),
-    (2.0, 0.03, 0.86, 0.028, 2),
-    (3.1, 0.028, 0.97, 0.032, 3),
-    (4.2, 0.03, 0.8, 0.026, 5),
-    (5.3, 0.027, 0.9, 0.03, 6),
-    (1.5, 0.014, 0.74, 0.024, 7),
-    (4.8, 0.016, 0.68, 0.022, 4),
+    (0.0, 0.0, 1.0, 0.05, 0),
+    (0.9, 0.022, 0.93, 0.042, 1),
+    (2.0, 0.026, 0.86, 0.04, 2),
+    (3.1, 0.024, 0.97, 0.044, 3),
+    (4.2, 0.026, 0.8, 0.038, 5),
+    (5.3, 0.024, 0.9, 0.042, 6),
+    (1.5, 0.012, 0.74, 0.034, 7),
+    (4.8, 0.014, 0.68, 0.032, 4),
 )
 
 
 def ponytail(sk, body):
     spine, tie = tail_spine(sk, body)
+    sk.tie = tie
     n = len(spine)
     t = np.linspace(0, 1, n)
     T, S, N = frames(spine, -FRONT)
@@ -283,8 +285,60 @@ def ponytail(sk, body):
         s = np.linspace(0, length, n)
         path = np.stack([np.interp(s, t, path[:, i]) for i in range(3)], 1)
         w = width * (0.55 + 0.45 * smoothstep(0.0, 0.25, t)) * (1 - smoothstep(0.45, 1.0, t) ** 1.6) + 0.0006
-        th = 0.007 * (1 - 0.7 * t)
+        th = 0.012 * (1 - 0.65 * t)
         out.append(lens(f'hair_tail_{k}', path, w, th, N, column, bind=HAIR, ramp=np.interp(s, t, ramp), cross=8, bend=0.3))
+    return out
+
+
+def knot_axes(axis):
+    front = normalize(FRONT - axis * (FRONT @ axis))
+    return front, normalize(np.cross(axis, front))
+
+
+def lathe(name, c, axis, profile, n, surf):
+    front, side = knot_axes(axis)
+    ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    P = np.array([[c + axis * h + (np.cos(t) * front + np.sin(t) * side) * r for t in ang] for r, h in profile])
+    p = grid(name, P, surf, closed=True)
+    p.orient_from(c + axis * 0.01)
+    return p
+
+
+def crown_plate(base, axis, front, side, radius):
+    rows = []
+    for h in np.linspace(0, 1, 8):
+        row = []
+        for s in np.linspace(-1, 1, 7):
+            w = 0.018 + 0.006 * np.sin(np.pi * h * 0.8) - 0.0135 * h ** 3
+            curve = radius + 0.003 - 0.007 * s * s * (1 - h)
+            row.append(base + front * (curve + 0.002 * h * h) + side * s * w + axis * (0.004 + 0.062 * h * (1 - 0.15 * s * s)))
+        rows.append(row)
+    rows = np.array(rows)
+    P = np.concatenate([rows, (rows - front[None, None] * 0.003)[::-1]], 0)
+    plate = grid('crown_plate', P, 'silver')
+    plate.center = base + front * radius + axis * 0.024
+    plate.orient_from(base)
+    return plate
+
+
+def crown(sk):
+    base, axis = sk.knot()
+    front, side = knot_axes(axis)
+    radius = 0.03
+    band = lathe('crown_band', base, axis, [(radius - 0.003, -0.002), (radius + 0.002, 0.002), (radius + 0.003, 0.02), (radius + 0.001, 0.026), (radius - 0.002, 0.022)], 18, 'silver')
+    plate = crown_plate(base, axis, front, side, radius)
+    pin_dir = normalize(side + axis * 0.08)
+    centre = base + axis * 0.014
+    shaft = tube_piece('hairpin', np.array([centre - pin_dir * 0.05 + pin_dir * 0.1 * t for t in np.linspace(0, 1, 5)]),
+                       np.array([0.0022, 0.0021, 0.002, 0.0016, 0.0008]), 6, 'silver')
+    root = centre - pin_dir * 0.05
+    knob = tube_piece('hairpin_head', np.array([root - pin_dir * d for d in (0.0, 0.004, 0.012, 0.02, 0.024)]),
+                      np.array([0.0032, 0.0052, 0.0058, 0.0042, 0.0015]), 8, 'jade')
+    out = [band, plate, shaft, knob]
+    for q in out:
+        q.mat = 'outfit'
+        q.bind[:] = HEAD
+        q.density = 2.4
     return out
 
 

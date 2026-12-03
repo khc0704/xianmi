@@ -1,4 +1,4 @@
-// Look-dev harness (not in the game build). URL params: docs/tech/rendering.md §9 (scene) and docs/tech/toon.md §Lookdev (characters).
+// Look-dev harness (not in the game build). URL params: docs/tech/rendering.md §9 (scene) and docs/tech/toon.md §8 (characters).
 import { Group, PerspectiveCamera, Scene, Vector3, type Object3D } from 'three/webgpu';
 import { detectQuality } from '../../platform/quality';
 import { createRenderer } from '../renderer';
@@ -51,6 +51,11 @@ async function spawnHero(choice: HeroChoice): Promise<CharacterVisual> {
   return createSkinnedCultivator(tpl);
 }
 
+async function spawnRealistic(file: string | null): Promise<CharacterVisual> {
+  const tpl = await loadCultivatorTemplate({ file, toon: false }).catch(() => null);
+  return createSkinnedCultivator(tpl && !tpl.outline ? tpl : await loadCultivatorTemplate({ file: 'lead', toon: false }));
+}
+
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const quality = detectQuality();
@@ -84,11 +89,12 @@ async function main(): Promise<void> {
     place({ root: toon, update: () => {} }, 0);
   } else if (compare) {
     const gap = num('gap', 0.85);
-    const [pbr, toon] = await Promise.all([spawnHero({ ...choice, toon: false }), spawnHero({ ...choice, toon: true })]);
+    const [pbr, toon] = await Promise.all([spawnRealistic(q.get('before') ?? choice.file), spawnHero({ ...choice, toon: true })]);
     place(pbr, -gap / 2);
     place(toon, gap / 2);
   } else if (choice.file) {
-    const [main, other] = await Promise.all([spawnHero(choice), spawnHero({ ...choice, toon: !choice.toon }).catch(() => null)]);
+    const alternate = choice.toon ? spawnRealistic(choice.file) : spawnHero({ ...choice, toon: true });
+    const [main, other] = await Promise.all([spawnHero(choice), alternate.catch(() => null)]);
     place(main, 0);
     if (other) {
       place(other, 0).root.visible = false;
@@ -140,6 +146,7 @@ async function main(): Promise<void> {
     }
   });
 
+  const meter = q.get('measure') === '1' ? createMeter(gfx, actors.map((a) => a.root), variants) : null;
   let last = performance.now();
   let count = 0;
   gfx.renderer.setAnimationLoop((now: number) => {
@@ -147,12 +154,52 @@ async function main(): Promise<void> {
     last = now;
     if (q.get('freeze') !== '1') step(dt);
     scenery?.update(dt, new Vector3(target.x, 0, target.z));
-    gfx.render();
+    if (meter) meter(count);
+    else gfx.render();
     if (++count === 10 || count === 45) {
       const { drawCalls, triangles } = gfx.renderer.info.render;
       console.info(`[lookdev] frame=${count} tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
     }
   });
+}
+
+interface Gfx {
+  renderer: { info: { render: { drawCalls: number; triangles: number } }; backend: unknown };
+  render(): void;
+}
+
+function createMeter(gfx: Gfx, roots: Object3D[], variants: Object3D[]): (frame: number) => void {
+  const gl = (gfx.renderer.backend as { gl?: WebGL2RenderingContext }).gl;
+  const configs: (Object3D | null)[] = [null, ...(variants.length ? variants : roots)];
+  const warmup = num('warmup', 30);
+  const span = num('frames', 20);
+  const totals = configs.map(() => ({ ms: 0, n: 0, drawCalls: 0, triangles: 0 }));
+  return (frame) => {
+    const k = Math.floor((frame - warmup) / span);
+    const config = frame < warmup ? 0 : k % configs.length;
+    for (const r of roots) r.visible = configs[config] === r;
+    const t0 = performance.now();
+    gfx.render();
+    gl?.finish();
+    const t = totals[config]!;
+    if (frame >= warmup && (frame - warmup) % span > 2) {
+      t.ms += performance.now() - t0;
+      t.n++;
+      t.drawCalls = gfx.renderer.info.render.drawCalls;
+      t.triangles = gfx.renderer.info.render.triangles;
+    }
+    if (frame === warmup + span * configs.length * 2) {
+      const base = totals[0]!;
+      const avg = (x: { ms: number; n: number }) => x.ms / Math.max(1, x.n);
+      const rows = totals.slice(1).map((x, i) => ({
+        variant: i,
+        drawCalls: x.drawCalls - base.drawCalls,
+        triangles: x.triangles - base.triangles,
+        ms: +(avg(x) - avg(base)).toFixed(2),
+      }));
+      console.info(`[lookdev] measure empty=${JSON.stringify({ ...base, ms: +avg(base).toFixed(2) })} heroes=${JSON.stringify(rows)}`);
+    }
+  };
 }
 
 void main();

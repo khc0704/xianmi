@@ -1,5 +1,5 @@
 // ACES (three.js ACESFilmic) forward and inverse, plus the hue-preserving target used by toon characters.
-// Owner: technical artist #5 (toon). Rationale: docs/tech/toon.md §ACES.
+// Owner: technical artist #5 (toon). Rationale: docs/tech/toon.md §6.
 
 export type Rgb = readonly [number, number, number];
 export type Mat3 = readonly [number, number, number, number, number, number, number, number, number];

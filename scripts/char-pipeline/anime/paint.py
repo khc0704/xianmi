@@ -7,10 +7,6 @@ def hex_srgb(h):
     return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
 
 
-def srgb_to_linear(c):
-    c = np.asarray(c, np.float32)
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-
 
 def linear_to_srgb(c):
     c = np.clip(np.asarray(c, np.float32), 0, 1)
@@ -58,12 +54,6 @@ def save_png(path, rgba):
     img.save()
     bpy.data.images.remove(img)
 
-
-def load_png(path):
-    img = bpy.data.images.load(path)
-    out = pixels(img)
-    bpy.data.images.remove(img)
-    return out
 
 
 def luminance(rgb):
@@ -141,15 +131,46 @@ def rasterize(size, tri_uv, tri_p, pad=0.02):
     return P, owner
 
 
-def shelf_pack(sizes, width, gap=4):
-    order = sorted(range(len(sizes)), key=lambda i: -sizes[i][1])
+
+def resize(img, size):
+    w, h = size
+    fy, fx = img.shape[0] / h, img.shape[1] / w
+    k = int(min(fx, fy))
+    if k > 1:
+        H, W = img.shape[0] // k * k, img.shape[1] // k * k
+        img = img[:H, :W].reshape(H // k, k, W // k, k, -1).mean((1, 3))
+    v, u = np.meshgrid((np.arange(h) + 0.5) / h, (np.arange(w) + 0.5) / w, indexing='ij')
+    return sample(img, np.stack([u, v], -1)).astype(np.float32)
+
+
+def skyline_pack(sizes, width, gap=4, step=2):
+    order = sorted(range(len(sizes)), key=lambda i: -sizes[i][1] * sizes[i][0])
+    sky = np.zeros(width, int)
     out = [None] * len(sizes)
-    x = y = row = 0
     for i in order:
-        w, h = sizes[i]
-        if x + w > width:
-            x, y, row = 0, y + row + gap, 0
+        w, h = sizes[i][0] + gap, sizes[i][1] + gap
+        best = None
+        for x in range(0, width - w + gap + 1, step):
+            y = sky[x:x + w].max()
+            if best is None or y < best[1]:
+                best = (x, y)
+        x, y = best
+        sky[x:x + w] = y + h
         out[i] = (x, y)
-        x += w + gap
-        row = max(row, h)
-    return out, y + row
+    return out, int(sky.max()) - gap
+
+
+def toon_material(name, image, alpha=False, shade=None):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    bsdf = nodes['Principled BSDF']
+    tex = nodes.new('ShaderNodeTexImage')
+    tex.image = image
+    mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    bsdf.inputs['Roughness'].default_value = 1.0
+    if alpha:
+        mat.node_tree.links.new(tex.outputs['Alpha'], bsdf.inputs['Alpha'])
+    if shade:
+        mat['shade'] = shade
+    return mat

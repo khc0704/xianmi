@@ -1,5 +1,6 @@
 // Usage (see docs/tech/char-pipeline.md):
 //   node scripts/char-pipeline/run.mjs lead [--outfit=<outfit.glb>] [--cap-edge=<hair_cap_edge.json>] [--tris=16000] [--texture=1024]
+//   node scripts/char-pipeline/run.mjs lead-anime [--tris=25000] [--texture=1024]
 //   node scripts/char-pipeline/run.mjs body <design.json> <out-dir> [--texture=2048] [--cap-edge=<hair_cap_edge.json>]
 //   node scripts/char-pipeline/run.mjs skin <name-rest.glb> <name-rest.json> <out.glb> [--outfit=<outfit.glb>] [--tris=16000] [--texture=1024]
 //   node scripts/char-pipeline/run.mjs fetch | pin <design.json>...
@@ -18,6 +19,7 @@ const ROOT = join(HERE, '../..');
 const CHARACTERS = join(ROOT, 'apps/client/public/assets/characters');
 const UAL_SKELETON = join(CHARACTERS, 'cultivator.glb');
 const MANIFEST = join(HERE, 'makehuman.json');
+const VROID = join(HERE, 'vroid.json');
 const BASE_FILES = [
   '3dobjs/base.obj',
   'rigs/default.mhskel',
@@ -121,6 +123,38 @@ function skin(restGlb, restJson, output, { outfit, tris, texture }) {
   console.log(`work files kept in ${work}`);
 }
 
+function fetchVroid(key) {
+  const entry = JSON.parse(readFileSync(VROID, 'utf8')).files[key];
+  const dir = join(TOOLS, `xianmi-vroid-${entry.zip_sha256.slice(0, 12)}`);
+  const vrm = join(dir, 'x', entry.vrm);
+  if (!existsSync(vrm)) {
+    mkdirSync(dir, { recursive: true });
+    const zip = join(dir, `${key}.zip`);
+    execFileSync('curl', ['--fail', '--silent', '--show-error', '--location', '--output', `${zip}.part`, entry.url]);
+    renameSync(`${zip}.part`, zip);
+    if (sha256(zip) !== entry.zip_sha256) throw new Error(`checksum mismatch for ${entry.url}`);
+    execFileSync('python3', ['-I', '-m', 'zipfile', '-e', zip, join(dir, 'x')], { stdio: 'inherit' });
+  }
+  if (sha256(vrm) !== entry.vrm_sha256) throw new Error(`checksum mismatch for ${vrm}`);
+  return vrm;
+}
+
+function leadAnime({ tris, texture }) {
+  const design = join(HERE, 'lead-anime.json');
+  const vrm = fetchVroid(JSON.parse(readFileSync(design, 'utf8')).source);
+  const work = mkdtempSync(join(TOOLS, 'xianmi-anime-'));
+  const file = (name) => join(work, name);
+  nodeRun('skeleton.mjs', [UAL_SKELETON, file('ual-skeleton.json')]);
+  bpyRun('anime/body.py', [vrm, design, file('ual-skeleton.json'), file('rest.glb'), '--joints', file('rest.json')]);
+  bpyRun('anime/dress.py', [file('rest.glb'), file('rest.json'), design, file('outfit.glb'), '--anchors', file('anchors.json')]);
+  bpyRun('anime/assemble.py', [
+    file('rest.glb'), file('rest.json'), file('outfit.glb'), file('anchors.json'), design, file('rigged.glb'),
+    '--joints', file('joints.json'), ...(tris ? ['--tris', tris] : []),
+  ]);
+  nodeRun('finish.mjs', [file('rigged.glb'), file('joints.json'), UAL_SKELETON, join(CHARACTERS, 'lead-anime.glb'), `--texture=${texture ?? 1024}`]);
+  console.log(`work files kept in ${work}`);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 const flags = rest.filter((a) => a.startsWith('--'));
 const args = rest.filter((a) => !a.startsWith('--')).map((a) => resolve(a));
@@ -143,6 +177,8 @@ if (command === 'tools') {
   const out = join(TOOLS, 'char-out');
   const rest = body(join(HERE, 'lead.json'), out, undefined, flag('cap-edge') && resolve(flag('cap-edge')));
   skin(rest.glb, rest.json, join(CHARACTERS, 'lead.glb'), opts());
+} else if (command === 'lead-anime' && args.length === 0) {
+  leadAnime(opts());
 } else if (command === 'standin' && args.length === 2) {
   bpyRun('standin.py', [args[0], args[1], '--work', mkdtempSync(join(TOOLS, 'xianmi-standin-'))]);
 } else if (command === 'rig' && args.length === 2) {

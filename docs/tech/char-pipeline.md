@@ -20,6 +20,7 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead [--outfit=<lea
 | `pin <design.json>…` | 把設計檔用到、但清單還沒有的形變目標下載下來，算 sha256 後寫回 `makehuman.json`。改設計前先跑這個，再把清單一起提交 |
 | `body <design.json> <out-dir> [--cap-edge=…]` | 產生 UAL 靜止姿勢的身體（§4），也就是給服裝美術的介面（§5） |
 | `skin <rest.glb> <rest.json> <out.glb> [--outfit=…]` | 合併服裝、轉移權重、剔除被遮住的身體面、減面，再交給 finish 產生 LOD1 並壓縮（§6、§7） |
+| `lead-anime [--tris=25000] [--texture=1024]` | 二次元主角：VRoid CC0 素體 → 動漫頭髮＋toon 外裝 → `lead-anime.glb`（§12） |
 | `rig <in.glb> <out.glb>`、`standin …` | 舊的 D-047 路徑：任意人形網格自動擬合 UAL 骨架。保留給外部模型用（§8） |
 
 ## 2. 工具與安全
@@ -392,3 +393,70 @@ node scripts/char-pipeline/run.mjs lead --outfit=<lead_outfit.glb> --cap-edge=<l
 ```
 
 `--cap-edge` 會讓 `body.py` 依髮帽邊緣，把耳後到後頸的頭皮畫成髮色。
+
+## 12. 二次元主角 `lead-anime`（角色美術 #6，D-057）
+
+```bash
+XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=25000] [--texture=1024]
+```
+
+依序 fetch（VRoid）→ `anime/body.py` → `anime/dress.py` → `anime/assemble.py` → `finish.mjs`，寫出
+`apps/client/public/assets/characters/lead-anime.glb`，約 1.5 分鐘；中間檔留在 `<XIANMI_TOOLS>/xianmi-anime-*/`。
+設計參數全部在 `lead-anime.json`。寫實版 `lead` 的流程不受影響。
+
+### 素體來源（`vroid.json`）
+
+- OpenGameArt「VRoid Studio CC0 models」的 `base_male.zip` → `Base_Male.vrm`。壓縮包與 VRM 都釘 sha256，下載到
+  `<XIANMI_TOOLS>/xianmi-vroid-<zip sha256 前 12 碼>/`（自己的空目錄），用 `python3 -I -m zipfile` 解開。
+- `body.py` 每次都讀 VRM meta，`licenseName` 不是 `CC0` 就中止（pixiv 自訂授權不能用）。授權證據見 `docs/assets.md`。
+
+### body（`anime/body.py`）
+
+- 匯入 VRM（`bone_heuristic='TEMPERANCE'`），只留 `Body` 與 `Face`；丟掉 VRoid 的頭髮、衣服、嘴內、`EyeExtra`。
+- 表情烘進基底：`expression` 是 glTF morph target 索引 → 權重（目前 8 號眉 0.55、18 號眼 0.75，偏堅定的眼神）。
+- 眼睛：在眼白的 UV 上逐像素還原 3D 位置，沿臉的前方射線找虹膜、高光層並取樣，合成一張不透明的眼睛貼圖
+  （`toon_eye` 不用 alpha）；虹膜用亮度做漸層對應（`colors.iris`，琥珀色）。
+- 臉部貼圖：去掉下唇的白色高光點、把嘴線改成 `colors.mouth`、壓低眼周的紅暈。
+- 頭部圖集（1024²）：上方是縮成 1024×約 730 的臉，下方是左右眼（0.5 倍）、眉毛、睫毛、眼線（0.75 倍，染成
+  `colors.brow` / `colors.lash`），以天際線演算法打包。眉毛類只取「有畫到東西」的三角形的範圍；完全透明的三角形
+  UV 收到一個保留的透明像素。`toon_face`、`toon_eye`、`toon_brow` 共用這一張。
+- 比例（`proportions`）：腿 1.1、肩 1.4（鎖骨方向拉長）、胸 1.05、頭 0.98；結果約 7.5 頭身、身高 1.84 m。
+- 權重 J_Bip_* → UAL 22 根（手指、腳趾併到手、腳），用 `ual.repose` 擺到 UAL 靜止姿勢。
+
+### dress（`anime/dress.py`、`anime/toon.py`、`anime/tresses.py`）
+
+- 版型沿用 `garments/`（§10）。動漫身材較窄，所以：袖子 `sleeve_volume` 0.4（`outfit.build` 的參數，寫實版是 1）、
+  肩甲改用相對上臂的 `PAULDRON` 參數並全部用深色皮革＋銅邊（`accessories.build` 的 `lames` 參數）。
+- `ToonShader` 繼承寫實版 `Shader`，只換底層：布料、皮革是 `palette` 的平塗色；金屬用法線分出亮、暗兩階；
+  玉有一點高光；腰封是深藍底配金色小菱紋。跑各部件上色函式時，`flat_noise()` 把 `shading` 的雜訊函式暫時換成常數，
+  所以寫實版的雲紋、滾邊、鉚釘等圖案都直接變成平塗。
+- 描線：圖集上每個布片的邊（UV 島邊緣，排除鏡射片的中線）畫 `outfit_line_px` 寬的深色線；雲紋帶內緣也畫線。
+  線色是底色乘冷色調再壓暗，不是純黑。
+- AO 只做淡淡的色偏（`outfit_ao`，最多 22%），不把光影畫進底色。
+- 頭髮：透鏡截面的封閉髮束（上面凸、下面平一點、兩側收尖）。髮帽 → 後梳髮束 → 瀏海（含一縷垂到眼前的）→
+  鬢髮 → 髮髻 → 8 束馬尾（綁 `hair` 布料骨，`_XM_RAMP` 從髮根漸增）。髮色貼圖是深藍黑的程序化髮絲。
+- 銀冠（髮冠＋前板）與玉頭簪做成外裝部件（`toon_metal` / `toon_jade`，走外裝圖集），綁 HEAD。
+- 輸出 `anchors.json`：`hair` 布料骨移到馬尾綁點。
+
+### assemble（`anime/assemble.py`）
+
+- 權重、剔除被衣服遮住的身體面（頭、臉不剔）、超過 `--tris` 才減面（保護頭部）。
+- `_XM_OUTLINE`：同位置頂點的法線平均後，轉成 glTF 軸寫入（VEC3）。
+- `COLOR_0.r`：描線寬度。皮膚 1、臉 0.8、頭髮 0.9、布 1、金屬 0.7、玉 0.6、眼睛與眉毛 0；眼睛 2–4 cm、嘴 1.2–2.7 cm
+  內漸弱到 0，避免反向外殼在眼窩、嘴角穿出。
+- 臉部法線：從頭部截面量出的橢球（中心在眼睛上方 1 cm）算法線，下巴以下 2–5.5 cm 漸變回原法線，接脖子不留縫。
+- 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade`、`colors.face_shade` 與 `shade.*`。
+- `finish.mjs` 讓 `toon_brow`、`toon_hair` 維持 `MASK`（0.5），其他材質一律 `OPAQUE`。
+
+### 預算與現況
+
+- LOD0 約 19.6k 面（身體約 5.1k、衣服約 8.5k、頭髮約 6k），LOD1 約 8.8k；檔案約 0.66 MB；4 張貼圖
+  （skin 512²、head 1024²、outfit 1024²、hair 512×1024），符合技術美術 #5 的上限（最多 6 張 baseColor）。
+
+### 坑
+
+- `python -I` 不會把腳本目錄放進 `sys.path`，每支腳本自己加。模組名不能和 `garments/`、`hair/` 撞名
+  （所以叫 `tresses.py`、`dress.py`）。
+- VRoid 臉的網格只有頭的前半；量頭的大小要用頭部的身體截面，不能用臉的外框。
+- glTF 匯出不會轉換自訂屬性的座標軸：`_XM_OUTLINE` 要自己先轉成 glTF 軸。
+

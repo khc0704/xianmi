@@ -18,6 +18,7 @@ import {
 } from 'three/webgpu';
 import {
   abs,
+  atan,
   attribute,
   cameraPosition,
   cameraProjectionMatrix,
@@ -83,30 +84,32 @@ export interface GroupLook {
   ring: number;
   metal: number;
   gloss: number;
+  /** Saturated shade hue painted into the soft terminator (warm blush on skin). */
+  bleed: number;
   /** Outline width scale when the asset has no COLOR_0. */
   outline: number;
-  /** Shadow-side multiplier (linear) when the material has no `extras.shade`. */
+  /** Shadow-side multiplier (sRGB hex) when the material has no `extras.shade`. */
   shade: string;
 }
 
 export const TOON_LOOK: Record<ToonGroup, GroupLook> = {
-  weapon: { edge: 0.05, soft: 0.06, rim: 0.7, unlit: 0, ring: 0, metal: 0, gloss: 0.2, outline: 0.8, shade: '#a6aac8' },
-  skin: { edge: -0.02, soft: 0.07, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0, outline: 1, shade: '#f2c2bb' },
-  face: { edge: -0.12, soft: 0.11, rim: 0.35, unlit: 0.1, ring: 0, metal: 0, gloss: 0, outline: 0.8, shade: '#f5cdc6' },
-  eye: { edge: 0, soft: 0.2, rim: 0, unlit: 0.88, ring: 0, metal: 0, gloss: 0, outline: 0, shade: '#e6e0ee' },
-  brow: { edge: 0, soft: 0.2, rim: 0, unlit: 0.85, ring: 0, metal: 0, gloss: 0, outline: 0, shade: '#d8d0e0' },
-  hair: { edge: 0.02, soft: 0.06, rim: 1, unlit: 0, ring: 1, metal: 0, gloss: 0, outline: 0.9, shade: '#9a9cc4' },
-  cloth: { edge: 0.02, soft: 0.06, rim: 0.85, unlit: 0, ring: 0, metal: 0, gloss: 0, outline: 1, shade: '#b4b6de' },
-  leather: { edge: 0.02, soft: 0.06, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0.35, outline: 1, shade: '#a7a2be' },
-  metal: { edge: 0.08, soft: 0.05, rim: 1, unlit: 0, ring: 0, metal: 1, gloss: 0, outline: 0.8, shade: '#9494b4' },
-  jade: { edge: -0.15, soft: 0.16, rim: 0.6, unlit: 0.1, ring: 0, metal: 0, gloss: 1, outline: 0.7, shade: '#bcd6dc' },
+  weapon: { edge: 0.05, soft: 0.06, rim: 0.7, unlit: 0, ring: 0, metal: 0, gloss: 0.2, bleed: 0.2, outline: 0.8, shade: '#a6aac8' },
+  skin: { edge: -0.02, soft: 0.07, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0, bleed: 1, outline: 1, shade: '#efc6c0' },
+  face: { edge: -0.12, soft: 0.11, rim: 0.35, unlit: 0.1, ring: 0, metal: 0, gloss: 0, bleed: 0.8, outline: 0.8, shade: '#f3d0ca' },
+  eye: { edge: 0, soft: 0.2, rim: 0, unlit: 0.88, ring: 0, metal: 0, gloss: 0, bleed: 0, outline: 0, shade: '#e6e0ee' },
+  brow: { edge: 0, soft: 0.2, rim: 0, unlit: 0.85, ring: 0, metal: 0, gloss: 0, bleed: 0, outline: 0, shade: '#d8d0e0' },
+  hair: { edge: 0.02, soft: 0.06, rim: 1, unlit: 0, ring: 1, metal: 0, gloss: 0, bleed: 0.5, outline: 0.9, shade: '#9a9cc4' },
+  cloth: { edge: 0.02, soft: 0.06, rim: 0.85, unlit: 0, ring: 0, metal: 0, gloss: 0, bleed: 0.3, outline: 1, shade: '#bebee0' },
+  leather: { edge: 0.02, soft: 0.06, rim: 0.75, unlit: 0, ring: 0, metal: 0, gloss: 0.35, bleed: 0.3, outline: 1, shade: '#a7a2be' },
+  metal: { edge: 0.08, soft: 0.05, rim: 1, unlit: 0, ring: 0, metal: 1, gloss: 0, bleed: 0, outline: 0.8, shade: '#9494b4' },
+  jade: { edge: -0.15, soft: 0.16, rim: 0.6, unlit: 0.1, ring: 0, metal: 0, gloss: 1, bleed: 0.4, outline: 0.7, shade: '#bcd6dc' },
 };
 
 const groups = Object.keys(TOON_GROUP) as ToonGroup[];
 const lookA = uniformArray(groups.map((g) => new Vector4(TOON_LOOK[g].edge, TOON_LOOK[g].soft, TOON_LOOK[g].rim, TOON_LOOK[g].unlit)), 'vec4');
-const lookB = uniformArray(groups.map((g) => new Vector4(TOON_LOOK[g].ring, TOON_LOOK[g].metal, TOON_LOOK[g].gloss, 0)), 'vec4');
+const lookB = uniformArray(groups.map((g) => new Vector4(TOON_LOOK[g].ring, TOON_LOOK[g].metal, TOON_LOOK[g].gloss, TOON_LOOK[g].bleed)), 'vec4');
 
-/** Live-tunable from the lookdev page; defaults and meaning in docs/tech/toon.md §Knobs. */
+/** Live-tunable from the lookdev page; defaults and meaning in docs/tech/toon.md §7. */
 export const TOON_KNOBS = {
   sunGain: uniform(0.9),
   ambientGain: uniform(1.15),
@@ -117,9 +120,11 @@ export const TOON_KNOBS = {
   selfShadowDepth: uniform(0.6),
   rim: uniform(0.55),
   rimEdge: uniform(0.62),
-  hairRing: uniform(0.45),
+  hairRing: uniform(0.35),
+  ringHeight: uniform(0.42),
+  terminatorTint: uniform(0.6),
   toneKeep: uniform(1),
-  toneLimit: uniform(0.8),
+  toneLimit: uniform(0.78),
   outlinePixels: uniform(1.5),
   outlineMin: uniform(0.0011),
   outlineMax: uniform(0.012),
@@ -132,7 +137,7 @@ export function setGroupLook(group: ToonGroup, look: Partial<GroupLook>): void {
   const l = TOON_LOOK[group];
   const i = TOON_GROUP[group];
   (lookA.array[i] as Vector4).set(l.edge, l.soft, l.rim, l.unlit);
-  (lookB.array[i] as Vector4).set(l.ring, l.metal, l.gloss, 0);
+  (lookB.array[i] as Vector4).set(l.ring, l.metal, l.gloss, l.bleed);
 }
 
 export const shadeTint = (group: ToonGroup, hint?: unknown): Color =>
@@ -338,7 +343,9 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   const ndl = dot(n, key);
   const lit = smoothstep(a.x.sub(a.y), a.x.add(a.y), ndl).mul(smoothstep(0.2, 0.8, sun.vis));
   const level = sunE.mul(mix(TOON_KNOBS.shadowFloor, float(1), sun.vis)).add(ambientE);
-  const tone = mix(mix(shade, vec3(1), lit), vec3(1), a.w);
+  const shadeHue = shade.div(max(shade.x, max(shade.y, shade.z)).max(1e-3));
+  const terminator = lit.mul(float(1).sub(lit)).mul(4).mul(b.w).mul(TOON_KNOBS.terminatorTint);
+  const tone = mix(mix(shade, vec3(1), lit).mul(mix(vec3(1), shadeHue, terminator)), vec3(1), a.w);
 
   const nv = cameraViewMatrix.mul(vec4(n, 0)).xyz;
   const sheen = smoothstep(-0.45, 0.55, nv.y).mul(0.75).add(0.35).add(smoothstep(0.3, 0.42, nv.y).sub(smoothstep(0.5, 0.62, nv.y)).mul(0.55));
@@ -348,12 +355,19 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   const ndh = dot(n, half);
   const hot = smoothstep(0.93, 0.955, ndh).mul(b.y.mul(1.4).add(b.z.mul(0.5)));
   const soft = smoothstep(0.7, 0.95, ndh).mul(b.z.mul(0.12));
-  const ring = smoothstep(0.66, 0.72, ndh)
-    .sub(smoothstep(0.8, 0.86, ndh))
-    .mul(smoothstep(0.1, 0.4, n.y))
+  const p = positionGeometry;
+  const strands = noiseAt(vec2(atan(p.x, p.z).mul(0.45), p.y.mul(0.05))).g.sub(0.5).mul(0.22);
+  const ringY = nv.y.add(strands).sub(TOON_KNOBS.ringHeight);
+  const ring = smoothstep(-0.06, -0.03, ringY)
+    .sub(smoothstep(0.02, 0.05, ringY))
+    .mul(smoothstep(0.1, 0.45, nv.z))
     .mul(b.x)
     .mul(TOON_KNOBS.hairRing);
-  const shine = mix(base, vec3(1), 0.55).mul(sunE).mul(hot.add(soft).add(ring).mul(lit.mul(0.7).add(0.3)));
+  const shine = mix(base, vec3(1), 0.45)
+    .mul(hot.add(soft))
+    .add(mix(base, vec3(0.78, 0.86, 1), 0.5).mul(ring))
+    .mul(sunE)
+    .mul(lit.mul(0.7).add(0.3));
 
   const fresnel = float(1).sub(dot(n, v).clamp(0, 1));
   const rimSide = dot(n, key).mul(0.5).add(0.5).mul(0.7).add(n.y.clamp(0, 1).mul(0.3));

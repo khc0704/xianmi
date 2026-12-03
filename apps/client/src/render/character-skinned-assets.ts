@@ -114,7 +114,7 @@ export function heroFromUrl(): HeroChoice {
 const pending = new Map<string, Promise<CultivatorTemplate>>();
 const ready = new Map<string, CultivatorTemplate>();
 
-/** Without an argument: the hero chosen by `?hero=` (see docs/tech/toon.md §Integration). */
+/** Without an argument: the hero chosen by `?hero=` (see docs/tech/toon.md §2). */
 export function loadCultivatorTemplate(choice: HeroChoice = heroFromUrl()): Promise<CultivatorTemplate> {
   const key = `${choice.file ?? ''}:${choice.toon}`;
   let p = pending.get(key);
@@ -614,9 +614,10 @@ function toonBody(hero: Rig, dress: BufferGeometry[]): HeroBody {
   };
 }
 
-function buildHeroTemplate(base: GLTF, heroGltf: GLTF, toon: boolean): CultivatorTemplate {
+function buildHeroTemplate(base: GLTF, heroGltf: GLTF, toonRequested: boolean): CultivatorTemplate {
   const mannequin = rigFrom(base, 'cultivator-rig');
   const hero = rigFrom(heroGltf, 'hero-rig');
+  const toon = toonRequested || isToonAsset(hero.meshes.map((m) => materialOf(m).name));
   const shift = heroShift(mannequin, hero);
   const outfit = toon || meshesNamed(hero.levels[0]!, /^outfit/).length > 0;
   const dress = outfit ? weaponParts(mannequin.dress) : dressParts(mannequin.dress, { hands: false, face: false });
