@@ -2,7 +2,7 @@
 //        [--out=screenshots/mp-smoke.png] [--headed]
 // M2 multiplayer smoke test: game server + N bots + one real headless client. See docs/tech/server.md.
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { Bot, driveBots, freePort, parseArgs, protocol, root, sleep, startGameServer, waitForHttp } from './lib/bots.mjs';
@@ -15,6 +15,9 @@ const WARMUP_S = Number(args.warmup ?? 15);
 const TIMEOUT_S = Number(args.timeout ?? 120);
 const OUT = resolve(root, args.out ?? 'screenshots/mp-smoke.png');
 const MIN_BOT_TRAVEL_M = 2;
+const MIN_SCENE_LUMA_STD = 12;
+const SHOT_ATTEMPTS = 5;
+const FRAMES_BEFORE_SHOT = 3;
 
 const SLOW_CLIENT_ENV = { HELLO_TIMEOUT_MS: '60000', IDLE_TIMEOUT_MS: '120000', HEARTBEAT_MS: '60000', SLOW_CONSUMER_MS: '60000' };
 
@@ -71,6 +74,74 @@ function verdict(s, bots) {
     { name: 'a monster dies while connected', ok: (s?.enemyDeaths.length ?? 0) > 0, detail: `${s?.enemyDeaths.length ?? 0} death events` },
   ];
   return checks;
+}
+
+async function renderState(page) {
+  return page
+    .evaluate(() => ({
+      ready: document.readyState === 'complete' && document.querySelector('#app canvas') !== null,
+      frames: globalThis.__xianmi?.frames ?? globalThis.__xianmiSmoke?.frames ?? 0,
+    }))
+    .catch(() => ({ ready: false, frames: 0 }));
+}
+
+async function waitForRendering(page, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let base;
+  while (Date.now() < deadline) {
+    const r = await renderState(page);
+    if (r.ready) {
+      if (base === undefined || r.frames < base) base = r.frames;
+      else if (r.frames - base >= FRAMES_BEFORE_SHOT) return true;
+    } else {
+      base = undefined;
+    }
+    await sleep(250);
+  }
+  return false;
+}
+
+async function sceneLuma(analyzer, png) {
+  return analyzer.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const img = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const x0 = Math.floor(img.width * 0.2);
+    const y0 = Math.floor(img.height * 0.2);
+    const { data } = ctx.getImageData(x0, y0, img.width - 2 * x0, img.height - 2 * y0);
+    let n = 0;
+    let sum = 0;
+    let sum2 = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      n++;
+      sum += l;
+      sum2 += l * l;
+    }
+    const mean = sum / n;
+    return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)) };
+  }, png.toString('base64'));
+}
+
+async function captureScene(browser, page) {
+  const analyzer = await browser.newPage();
+  let last;
+  try {
+    for (let attempt = 1; attempt <= SHOT_ATTEMPTS; attempt++) {
+      const rendering = await waitForRendering(page, 20_000);
+      const png = await page.screenshot().catch(() => undefined);
+      if (png) {
+        last = { png, attempt, rendering, ...(await sceneLuma(analyzer, png)) };
+        log(`screenshot attempt ${attempt}: rendering ${rendering}, scene luminance mean ${last.mean.toFixed(1)} σ ${last.std.toFixed(1)}`);
+        if (rendering && last.std >= MIN_SCENE_LUMA_STD) return last;
+      }
+      await sleep(2000);
+    }
+    return last;
+  } finally {
+    await analyzer.close().catch(() => {});
+  }
 }
 
 async function startVite() {
@@ -165,10 +236,20 @@ async function main() {
       if ((warm && checks.every((c) => c.ok)) || Date.now() > deadline || pageErrors.length > 0) break;
       await sleep(1000);
     }
+    const shot = await captureScene(browser, page);
     botsOnline = bots.map((b) => b.online);
-    mkdirSync(dirname(OUT), { recursive: true });
-    await page.screenshot({ path: OUT });
-    log(`screenshot ${OUT}`);
+    if (shot) {
+      mkdirSync(dirname(OUT), { recursive: true });
+      writeFileSync(OUT, shot.png);
+      log(`screenshot ${OUT}`);
+    }
+    checks.push({
+      name: 'screenshot shows the rendered scene',
+      ok: Boolean(shot?.rendering && shot.std >= MIN_SCENE_LUMA_STD),
+      detail: shot
+        ? `central luminance σ ${shot.std.toFixed(1)} (need >= ${MIN_SCENE_LUMA_STD}), mean ${shot.mean.toFixed(1)}, attempt ${shot.attempt}`
+        : 'no screenshot',
+    });
   } catch (err) {
     checks.push({ name: 'harness', ok: false, detail: err instanceof Error ? err.message : String(err) });
   } finally {

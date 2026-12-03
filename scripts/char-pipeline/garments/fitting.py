@@ -1,0 +1,174 @@
+import json
+
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+
+def from_gltf(p):
+    return np.array([p[0], -p[2], p[1]], float)
+
+
+def to_gltf(p):
+    return [float(p[0]), float(p[2]), float(-p[1])]
+
+
+def normalize(v, axis=-1):
+    return v / (np.linalg.norm(v, axis=axis, keepdims=True) + 1e-12)
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((np.asarray(x, float) - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def mesh_arrays(objects):
+    dg = bpy.context.evaluated_depsgraph_get()
+    verts, faces, offset = [], [], 0
+    for o in objects:
+        e = o.evaluated_get(dg)
+        me = e.to_mesh()
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3)
+        m = np.array(o.matrix_world)
+        co = co @ m[:3, :3].T + m[:3, 3]
+        me.calc_loop_triangles()
+        tri = np.empty(len(me.loop_triangles) * 3, int)
+        me.loop_triangles.foreach_get('vertices', tri)
+        verts.append(co)
+        faces.append(tri.reshape(-1, 3) + offset)
+        offset += len(co)
+        e.to_mesh_clear()
+    return np.concatenate(verts), np.concatenate(faces)
+
+
+class Body:
+    def __init__(self, glb_path, joints_path):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=glb_path)
+        for o in bpy.data.objects:
+            if o.type == 'ARMATURE':
+                o.data.pose_position = 'REST'
+        meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 200]
+        self.V, self.T = mesh_arrays(meshes)
+        for o in list(bpy.data.objects):
+            bpy.data.objects.remove(o)
+        info = json.load(open(joints_path))
+        self.J = {k: from_gltf(v) for k, v in info['joints'].items()}
+        self.cloth = {k: from_gltf(v) for k, v in info.get('cloth', {}).items()}
+        self.H = float(self.V[:, 2].max())
+        self.bvh = BVHTree.FromPolygons(self.V.tolist(), self.T.tolist())
+        fn = np.cross(self.V[self.T[:, 1]] - self.V[self.T[:, 0]], self.V[self.T[:, 2]] - self.V[self.T[:, 0]])
+        vn = np.zeros_like(self.V)
+        for k in range(3):
+            np.add.at(vn, self.T[:, k], fn)
+        self.N = normalize(vn)
+
+    def nearest(self, P):
+        P = np.asarray(P, float)
+        loc = np.empty_like(P)
+        nrm = np.empty_like(P)
+        for i, p in enumerate(P):
+            hit = self.bvh.find_nearest(Vector(p))
+            loc[i] = hit[0]
+            nrm[i] = self.smooth_normal(hit[0], hit[2])
+        return loc, nrm
+
+    def smooth_normal(self, loc, tri):
+        a, b, c = self.V[self.T[tri]]
+        p = np.array(loc)
+        v0, v1, v2 = b - a, c - a, p - a
+        d00, d01, d11 = v0 @ v0, v0 @ v1, v1 @ v1
+        d20, d21 = v2 @ v0, v2 @ v1
+        den = d00 * d11 - d01 * d01 + 1e-20
+        w1 = (d11 * d20 - d01 * d21) / den
+        w2 = (d00 * d21 - d01 * d20) / den
+        n = self.N[self.T[tri]].T @ np.array([1 - w1 - w2, w1, w2])
+        return n / (np.linalg.norm(n) + 1e-12)
+
+    def push_out(self, P, offset):
+        P = np.array(P, float)
+        off = np.broadcast_to(np.asarray(offset, float), (len(P),))
+        loc, nrm = self.nearest(P)
+        inside = np.einsum('ij,ij->i', P - loc, nrm) < off
+        P[inside] = loc[inside] + nrm[inside] * off[inside, None]
+        return P
+
+    def snap(self, P, offset):
+        off = np.broadcast_to(np.asarray(offset, float), (len(P),))
+        loc, nrm = self.nearest(P)
+        return loc + nrm * off[:, None]
+
+    def ray_out(self, origins, dirs, far=1.0):
+        out = np.full(len(origins), np.nan)
+        for i, (o, d) in enumerate(zip(origins, dirs)):
+            hit = self.bvh.ray_cast(Vector(o), Vector(d), far)
+            if hit[0] is not None:
+                out[i] = hit[3]
+        return out
+
+    def radial(self, center, axis, ref, angles, far=0.6, hull=True):
+        axis = normalize(np.asarray(axis, float))
+        ref = normalize(ref - axis * (ref @ axis))
+        side = np.cross(axis, ref)
+        dirs = np.cos(angles)[:, None] * ref + np.sin(angles)[:, None] * side
+        r = self.ray_out(np.repeat(center[None], len(angles), 0), dirs, far)
+        r = np.where(np.isnan(r), np.nanmin(r) if np.isfinite(np.nanmin(r)) else 0.05, r)
+        if hull:
+            r = hull_radii(r, angles)
+        return r, ref, side
+
+    def slab_hull(self, z, half, angles, center, xlim=None):
+        sel = np.abs(self.V[:, 2] - z) < half
+        if xlim is not None:
+            sel &= np.abs(self.V[:, 0]) < xlim
+        pts = self.V[sel][:, :2] - center[:2]
+        return polar_hull(pts, angles)
+
+
+def hull_radii(r, angles):
+    pts = np.stack([np.cos(angles) * r, np.sin(angles) * r], 1)
+    return polar_hull(pts, angles)
+
+
+def convex_hull_2d(pts):
+    pts = np.unique(np.round(pts, 6), axis=0)
+    if len(pts) < 3:
+        return pts
+    pts = pts[np.lexsort((pts[:, 1], pts[:, 0]))]
+
+    def half(points):
+        out = []
+        for p in points:
+            while len(out) >= 2 and np.cross(out[-1] - out[-2], p - out[-2]) <= 0:
+                out.pop()
+            out.append(p)
+        return out
+
+    lower = half(pts)
+    upper = half(pts[::-1])
+    return np.array(lower[:-1] + upper[:-1])
+
+
+def polar_hull(pts, angles):
+    hull = convex_hull_2d(pts)
+    out = np.zeros(len(angles))
+    a, b = hull, np.roll(hull, -1, 0)
+    for i, t in enumerate(angles):
+        d = np.array([np.cos(t), np.sin(t)])
+        e = b - a
+        den = d[0] * e[:, 1] - d[1] * e[:, 0]
+        ok = np.abs(den) > 1e-12
+        s = np.where(ok, (a[:, 0] * e[:, 1] - a[:, 1] * e[:, 0]) / np.where(ok, den, 1), -1)
+        u = np.where(ok, (a[:, 0] * d[1] - a[:, 1] * d[0]) / np.where(ok, den, 1), -1)
+        valid = ok & (s > 0) & (u >= -1e-9) & (u <= 1 + 1e-9)
+        out[i] = s[valid].max() if valid.any() else 0.0
+    return out
+
+
+def circular_smooth(r, passes=2):
+    for _ in range(passes):
+        r = 0.25 * np.roll(r, 1) + 0.5 * r + 0.25 * np.roll(r, -1)
+    return r

@@ -100,8 +100,10 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 - codec 是每條連線各自選的，同一台伺服器可同時服務 binary 與 JSON 客戶端；gateway 的握手前 frame 型別決定一切。
 - 用 tsx 跑伺服器時，esbuild 會替具名的 closure 包 `__name`（`Object.defineProperty`），熱路徑裡每 tick 建 closure
   很貴（`updateEvery` 曾因此多吃約 7% CPU）；熱路徑別建具名 closure。
-- 冒煙測試：容器裡 headless 客戶端用軟體算繪，主執行緒常被餓死；`hello` 晚於 5 秒到會被 4005 踢掉（客戶端顯示離線單機），
-  所以 `mp-smoke.mjs` 啟動伺服器時放寬 `HELLO_TIMEOUT_MS` / `IDLE_TIMEOUT_MS` / `HEARTBEAT_MS` / `SLOW_CONSUMER_MS`。
+- 冒煙測試：容器裡 headless 客戶端用軟體算繪，主執行緒常被餓死；`hello` 晚於（當時的）5 秒預設到會被 4005 踢掉（客戶端顯示
+  離線單機）。正式預設已改成 15 秒（慢手機不會卡在 4005 重連循環）；`mp-smoke.mjs` 再放寬 `HELLO_TIMEOUT_MS` / `IDLE_TIMEOUT_MS` /
+  `HEARTBEAT_MS` / `SLOW_CONSUMER_MS`。截圖可能在頁面重新載入中或第一幀之前拍到（全白），所以冒煙測試會等到遊戲真的在出幀、
+  解碼 PNG 檢查亮度標準差，空白就重拍，最後仍空白則失敗。**交報告前自己看一眼截圖。**
   Vite 要 `--bypass-lock`（其他人的 dev server 持有鎖）；Vite 的依賴預先打包會讓頁面重新載入一次，`page.evaluate` 要容忍
   「Execution context was destroyed」。容器裡其他成員的 Vite / 遊戲伺服器（例如 `tsx watch src/main.ts`）不是你的，別殺。
 - 前後對照：其他成員會改 `packages/shared/src/zones/plateau.ts` 等地圖檔，模擬因此改變；比較新舊程式要用「同一份地圖、

@@ -170,7 +170,8 @@ function sheetMaterial(): MeshStandardNodeMaterial {
     .add(surfaceNoiseAt(wp.sub(drift.mul(1.6)).mul(2.7).add(vec2(0.3, 0.8)), 'g').mul(0.4));
   const radius = length(uv());
   const core = float(1).sub(smoothstep(0, 0.45, radius));
-  const poolOpacity = smoothstep(0.38, 0.68, churn.add(core.mul(0.35))).mul(float(1).sub(smoothstep(0.35, 1, radius))).mul(0.85);
+  const rim = float(1).sub(smoothstep(0.2, 1, radius));
+  const poolOpacity = smoothstep(0.38, 0.68, churn.add(core.mul(0.35))).mul(rim.mul(rim)).mul(0.85);
 
   m.colorNode = mix(mix(body, surfaceColor('riverFoam'), whiten), surfaceColor('riverFoam'), pool);
   m.roughnessNode = mix(float(0.3), float(0.6), pool);
@@ -243,7 +244,8 @@ function mistMaterial(): MeshBasicNodeMaterial {
   const d = length(corner);
   const falloff = float(1).sub(smoothstep(0.2, 1, d));
   const billow = surfaceNoiseAt(corner.mul(0.35).add(vec2(seed.mul(3.1), time.mul(0.03))), 'r');
-  m.colorNode = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), smoothstep(-1, 0.6, corner.y));
+  const cloud = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), smoothstep(-1, 0.6, corner.y));
+  m.colorNode = mix(cloud, surfaceColor('riverFoam'), 0.35);
   m.opacityNode = falloff.mul(falloff).mul(mix(float(0.35), float(1), billow)).mul(0.5);
   applyTransparentMRT(m);
   return m;

@@ -70,7 +70,7 @@ scripts/bench-dense.ts  不開 socket 的青雲台 200 人基準測試（§5）
 | 速率 | Token bucket（45 則/秒、突發 90）；超出的訊息直接丟（節流），丟棄分數以 45/秒衰減，> 90 → 4004 |
 | Codec | 第一則訊框的類型決定這條連線的 codec（二進位 / JSON，`conn.codec.*` 計數）；不在 `WIRE_CODECS` 內 → 4003；之後類型不符記違規 |
 | 驗證 | codec 解碼（二進位解碼器嚴格，見 netcode.md §4）→ `validateC2S`；失敗記一次違規（每 10 秒衰減 1），> 10 → 4003 |
-| 狀態機 | 第一則必須是 `hello`，否則 4003；重複 `hello` 記違規；`hello` 5 秒內沒到 → 4005（`HELLO_TIMEOUT_MS`） |
+| 狀態機 | 第一則必須是 `hello`，否則 4003；重複 `hello` 記違規；`hello` 15 秒內沒到 → 4005（`HELLO_TIMEOUT_MS`；低階手機載入時主執行緒可能被佔滿好幾秒，太短會讓它每次重連都被踢） |
 | 版本 | `v ≠ PROTOCOL_VERSION` → `error` + 4001（不算惡意） |
 | 存活 | 30 秒沒收到任何訊息 → 4007；每 15 秒傳輸層 ping，沒回 pong → terminate |
 | 續連 | 斷線後角色**留在世界裡** 30 秒（`detach`）；token 每次進入都換新；同 token 的舊連線仍在 → 4002 踢掉舊的；寬限期到 → `leave` |
@@ -96,7 +96,7 @@ scripts/bench-dense.ts  不開 socket 的青雲台 200 人基準測試（§5）
 | `MAX_MESSAGE_BYTES` | 512 | |
 | `MSG_RATE` / `MSG_BURST` / `RATE_KICK_THRESHOLD` | 45 / 90 / 90 | `MSG_RATE` 不可低於 tick 率 |
 | `STRIKE_LIMIT` / `STRIKE_DECAY_MS` | 10 / 10000 | |
-| `HELLO_TIMEOUT_MS` / `IDLE_TIMEOUT_MS` / `HEARTBEAT_MS` | 5000 / 30000 / 15000 | |
+| `HELLO_TIMEOUT_MS` / `IDLE_TIMEOUT_MS` / `HEARTBEAT_MS` | 15000 / 30000 / 15000 | |
 | `SEND_HIGH_WATER_BYTES` / `SLOW_CONSUMER_MS` | 262144 / 5000 | |
 | `RESUME_GRACE_MS` | 30000 | |
 | `ZONE_ID` | qingyun | |
@@ -197,8 +197,8 @@ node scripts/mp-smoke.mjs --bots=5 --client-url=http://127.0.0.1:5173/   # 用�
 `--headed` 開有視窗的瀏覽器（本機除錯用）。
 
 伺服器以放寬的逾時啟動：`HELLO_TIMEOUT_MS=60000`、`IDLE_TIMEOUT_MS=120000`、`HEARTBEAT_MS=60000`、`SLOW_CONSUMER_MS=60000`。
-原因：容器裡 headless 客戶端用軟體算繪，主執行緒常被餓死（load average 8–14 時，`hello` 晚於 5 秒才送到，伺服器以 4005
-踢掉，客戶端顯示「離線單機」）。這只是測試環境的放寬，正式設定不變。冒煙測試也印出客戶端 socket 的收送訊框數與伺服器送來的
+原因：容器裡 headless 客戶端用軟體算繪，主執行緒常被餓死（load average 8–14 時，`hello` 晚於當時的 5 秒預設才送到，伺服器以
+4005 踢掉，客戶端顯示「離線單機」；正式預設因此改成 15 秒，冒煙測試再放寬到 60 秒）。這只是測試環境的放寬。冒煙測試也印出客戶端 socket 的收送訊框數與伺服器送來的
 `error`，方便看出這類問題。
 
 典型輸出（2026-12-03，容器裡同時有其他成員的 headless Chromium）：

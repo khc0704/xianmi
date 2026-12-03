@@ -16,7 +16,7 @@ import {
 } from '@xianmi/shared/protocol';
 import { startServer, type RunningServer } from './server';
 import { seededRandom, testConfig } from './test-util';
-import type { ServerConfig } from './config';
+import { loadConfig, type ServerConfig } from './config';
 
 const servers: RunningServer[] = [];
 const clients: TestClient[] = [];
@@ -349,6 +349,18 @@ describe('gateway abuse handling', () => {
     const server = await boot({ helloTimeoutMs: 150 });
     const c = await TestClient.connect(server.url);
     expect((await c.waitClose()).code).toBe(CloseCode.HandshakeTimeout);
+  });
+
+  it('waits 15 s by default for a slow client to say hello', async () => {
+    expect(loadConfig({}).helloTimeoutMs).toBe(15_000);
+    const server = await boot({ helloTimeoutMs: 400 });
+    const c = await TestClient.connect(server.url);
+    await new Promise((r) => setTimeout(r, 250));
+    c.send({ t: 'hello', v: PROTOCOL_VERSION, name: 'slow' });
+    const welcome = await c.waitFor((m) => (m.t === 'welcome' ? m : undefined));
+    expect(welcome.id).toMatch(/^pl_/);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(c.closed).toBeUndefined();
   });
 
   it('drops malformed messages with strikes, then disconnects', async () => {

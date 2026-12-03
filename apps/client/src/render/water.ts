@@ -93,7 +93,7 @@ export function rippleField(flow: Vec2Node, strength: FloatNode | number = 1): R
   const q = vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8)));
   const b = slope(q.sub(drift.mul(1.35)).mul(0.41).add(vec2(0.31, 0.77)));
   const calm = surfaceNoiseAt(p.sub(drift.mul(0.5)).mul(0.045), 'r');
-  const k = float(strength).mul(mix(float(0.55), float(1.1), calm));
+  const k = (typeof strength === 'number' ? float(strength) : strength).mul(mix(float(0.55), float(1.1), calm));
   return { slope: a.mul(0.6).add(b.mul(0.4)).mul(k), calm };
 }
 

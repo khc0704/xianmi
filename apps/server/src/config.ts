@@ -82,7 +82,7 @@ export const DEFAULT_CONFIG: ServerConfig = {
   rateKickThreshold: 90,
   strikeLimit: 10,
   strikeDecayMs: 10_000,
-  helloTimeoutMs: 5_000,
+  helloTimeoutMs: 15_000,
   idleTimeoutMs: 30_000,
   heartbeatMs: 15_000,
   sendHighWaterBytes: 256 * 1024,

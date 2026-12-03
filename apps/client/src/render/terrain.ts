@@ -317,8 +317,8 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const refract = ripple.slope.mul(0.06);
   const bed = normals
     ? mix(
-        texture(maps.dirt.diff, groundUV(2.3).add(refract)).bias(1.5).rgb,
-        texture(maps.rock.diff, groundUV(1.5).add(refract)).bias(1.5).rgb,
+        texture(maps.dirt.diff, groundUV(2.3).add(refract)).bias(float(1.5)).rgb,
+        texture(maps.rock.diff, groundUV(1.5).add(refract)).bias(float(1.5)).rgb,
         smoothstep(0.35, 0.65, n3),
       ).mul(0.7)
     : dirt.color.mul(0.7);
