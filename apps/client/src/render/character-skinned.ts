@@ -181,7 +181,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate): CharacterVisua
 
   const mesh = rig.getObjectByName(BODY_NAME) as SkinnedMesh;
   mesh.boundingSphere = new Sphere(new Vector3(0, 1, 0), 2.3);
-  mesh.castShadow = renderState.tier !== 'low';
+  mesh.castShadow = true;
   mesh.receiveShadow = true;
   const bodyFx = new Vector4(0, 0, 0, seed);
   const bodyGlow = new Vector4(1, 1, 0, 0);
@@ -390,7 +390,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate): CharacterVisua
       sampler = skillSampler(spec);
       fade = s.action === 'dodge' ? 0.05 : 0.06;
     } else {
-      if (s.action === 'hitstun' && prevAction !== 'hitstun') variant = 1 - variant;
+      if (s.action === 'hitstun' && (prevAction !== 'hitstun' || t + 1e-4 < prevTime)) variant = 1 - variant;
       [key, sampler, fade] = reaction(s.action === 'cast' ? 'idle' : s.action);
       if (key === 'loco' && (prevAction === 'dodge' || prevAction === 'knockdown' || prevAction === 'dead')) fade = 0.3;
     }

@@ -24,7 +24,7 @@ export function createCultivator(): CharacterVisual {
   root.name = 'cultivator';
   let impl = createProceduralCultivator();
   root.add(impl.root);
-  let last: CharacterAnimState = { speed01: 0, flying: false };
+  const last: CharacterAnimState = { speed01: 0, flying: false };
   let disposed = false;
 
   loadCultivatorTemplate()
@@ -44,7 +44,7 @@ export function createCultivator(): CharacterVisual {
   return {
     root,
     update: (dt, anim) => {
-      last = anim;
+      Object.assign(last, anim);
       impl.update(dt, anim);
     },
     dispose: () => {

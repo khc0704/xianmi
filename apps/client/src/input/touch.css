@@ -359,7 +359,7 @@
 .xm-auto-btn::after {
   content: '';
   position: absolute;
-  inset: -7px;
+  inset: 1px;
   border-radius: 50%;
   pointer-events: none;
   opacity: 0;
