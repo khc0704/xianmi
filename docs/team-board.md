@@ -36,5 +36,5 @@
 | 每次快照合併成單一封包（降 tick p99）、多人連線冒煙測試（M2 驗收） | 後端 #1 | M2 | `apps/server/`、`protocol/`、`net/`、`scripts/mp-smoke.mjs` | 完成（p99 26→15 ms；冒煙 9/9） | `handoff/backend-realtime.md` |
 | 材質、光影、調色（look-dev）：水面、草地、AO、色調、地表材質 | 技術美術 #3 | M1 | `terrain.ts`、`grass.ts`、`surfaces.ts`、`post.ts`、`lighting.ts`、`sky.ts`、`atmosphere.ts`、`palette.ts`、`materials.ts` | 完成（67 draws / 31 萬面） | `handoff/ta-lookdev.md` |
 | 程式建模角色：MakeHuman（CC0）身體 + 綁到 UAL 骨架流程（D-050） | 技術美術 #2 | M1 | `scripts/char-pipeline/`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
-| 掛機正字、觸控冷卻預測、衝刺位移預測 | 客戶端 #1 | M2 | `game/`、`input/`、`ui/*.ts` | 進行中 | `handoff/client-net.md` |
+| 掛機正字、觸控冷卻預測、衝刺位移預測、桌機技能列 | 客戶端 #1 | M2 | `game/`、`input/`、`ui/*.ts` | 完成 | `handoff/client-net.md` |
 | 角色服裝、頭髮、配件（bpy 程式建模 + 布料模擬，D-050） | 技術美術 #4（角色服裝） | M1 | `scripts/char-pipeline/garments/`、`scripts/char-pipeline/hair/`、`public/assets/characters/`（新檔） | 進行中 | `handoff/char-garments.md` |
