@@ -457,7 +457,7 @@ async function main(): Promise<void> {
 
   const kind = q.get('kind');
   const focusY = { stoneGolem: 1.5, cultivator: 1.0 }[kind ?? ''] ?? 0.5;
-  const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
+  const target = new Vector3(0, num('ty', mode === 'single' ? focusY : 0.6), mode === 'grid' ? -0.2 : 0);
   const pitch = (num('pitch', 40) * Math.PI) / 180;
   const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
   const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' || mode === 'crowd' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : mode === 'grip' ? 8 : 20);

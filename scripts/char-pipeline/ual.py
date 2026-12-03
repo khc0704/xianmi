@@ -1,5 +1,5 @@
-import numpy as np
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 UAL_DEFORM = (

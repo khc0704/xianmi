@@ -35,7 +35,7 @@ for (const s of ['l', 'r']) {
     [`foot_${s}`]: `ball_${s}`,
   });
 }
-const CLOTH_PARENT = { skirt_l: 'pelvis', skirt_r: 'pelvis', robe_f: 'pelvis', robe_b: 'pelvis' };
+const CLOTH_PARENT = { skirt_l: 'pelvis', skirt_r: 'pelvis', robe_f: 'pelvis', robe_b: 'pelvis', hair: 'Head' };
 const DROPPED_BONE = /^(index|middle|pinky|ring|thumb)_|leaf/;
 
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -100,6 +100,14 @@ const Q = new Map();
 const world = (parent, local) => (parent ? { p: add(parent.p, qrot(parent.q, local.p)), q: qmul(parent.q, local.q) } : local);
 for (const b of bones) {
   const parent = b.parent ? rest.get(b.parent) : null;
+  if (report.rest_pose) {
+    b.local = parent
+      ? { p: qrot(qinv(parent.q), sub(J[b.name], parent.p)), q: b.cloth ? qinv(parent.q) : b.q }
+      : { p: b.t, q: b.q };
+    rest.set(b.name, world(parent, b.local));
+    bind.set(b.name, rest.get(b.name));
+    continue;
+  }
   if (b.cloth) {
     const qp = Q.get(b.parent);
     const offset = qrot(qinv(qp), sub(J[b.name], J[b.parent]));

@@ -12,6 +12,7 @@ import {
   Vector3,
   type KeyframeTrack,
   type MeshBasicNodeMaterial,
+  type MeshStandardMaterial,
   type MeshStandardNodeMaterial,
   type Object3D,
 } from 'three/webgpu';
@@ -19,8 +20,8 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeParts, paintBy, type Vec3 } from './character-geometry';
 import { createFxGeometry, createFxMaterial, type CreatureFxOptions } from './character-material';
-import { createCultivatorMaterial } from './character-model';
-import { bodyInflation, bodySurface, dressParts, type DressRig } from './character-skinned-dress';
+import { CULTIVATOR_PALETTE, createCultivatorMaterial, createHeroMaterial } from './character-model';
+import { BACK_HILT, bodyInflation, bodySurface, dressParts, type DressRig } from './character-skinned-dress';
 
 export const CLIPS = [
   'Idle_Loop',
@@ -66,9 +67,18 @@ export interface CultivatorTemplate {
   readonly fx: BufferGeometry;
   readonly fxMat: MeshBasicNodeMaterial;
   readonly triangles: number;
+  readonly stride: number;
+  readonly backHilt: Vec3;
 }
 
 const URL_BASE = `${import.meta.env.BASE_URL}assets/characters/`;
+const HERO_NAME = /^[a-z0-9_-]+$/;
+
+function heroName(): string | null {
+  if (typeof location === 'undefined') return null;
+  const name = new URLSearchParams(location.search).get('hero');
+  return name && HERO_NAME.test(name) ? name : null;
+}
 
 let pending: Promise<CultivatorTemplate> | null = null;
 let ready: CultivatorTemplate | null = null;
@@ -77,8 +87,12 @@ export function loadCultivatorTemplate(): Promise<CultivatorTemplate> {
   if (!pending) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    pending = loader.loadAsync(`${URL_BASE}cultivator.glb`).then((gltf) => {
-      ready = buildTemplate(gltf);
+    const hero = heroName();
+    pending = Promise.all([
+      loader.loadAsync(`${URL_BASE}cultivator.glb`),
+      hero ? loader.loadAsync(`${URL_BASE}${hero}.glb`) : Promise.resolve(null),
+    ]).then(([gltf, heroGltf]) => {
+      ready = heroGltf ? buildHeroTemplate(gltf, heroGltf) : buildTemplate(gltf);
       return ready;
     });
     pending.catch(() => {
@@ -195,18 +209,32 @@ function addBone(name: string, parent: Object3D, worldAt: Vec3): Bone {
   return b;
 }
 
-function buildTemplate(gltf: GLTF): CultivatorTemplate {
+interface Rig {
+  readonly root: Group;
+  readonly bones: Bone[];
+  readonly byName: Map<string, Object3D>;
+  readonly dress: DressRig;
+  readonly dequant: Matrix4;
+  readonly meshes: SkinnedMesh[];
+}
+
+const worldOf = (o: Object3D): Vec3 => {
+  const p = o.getWorldPosition(new Vector3());
+  return [p.x, p.y, p.z];
+};
+
+function rigFrom(gltf: GLTF, name: string): Rig {
   const scene = gltf.scene;
   scene.updateMatrixWorld(true);
   const meshes = findSkinned(scene);
-  if (meshes.length === 0) throw new Error('cultivator rig: no skinned mesh');
+  if (meshes.length === 0) throw new Error(`${name}: no skinned mesh`);
   const skeleton = meshes[0]!.skeleton;
   const bones = skeleton.bones.slice();
   const dequant = new Matrix4().multiplyMatrices(bones[0]!.matrixWorld, skeleton.boneInverses[0]!);
 
   const armature = bones[0]!.parent ?? bones[0]!;
   const root = new Group();
-  root.name = 'cultivator-rig';
+  root.name = name;
   root.add(armature);
   root.updateMatrixWorld(true);
 
@@ -214,60 +242,193 @@ function buildTemplate(gltf: GLTF): CultivatorTemplate {
   armature.traverse((o) => byName.set(o.name, o));
   const pelvis = byName.get('pelvis')!;
   const head = byName.get('Head')!;
-  const hip = (name: string): Vec3 => {
-    const p = byName.get(name)!.getWorldPosition(new Vector3());
-    return [p.x, p.y, p.z];
+  const extra: Bone[] = [];
+  const ensure = (bone: string, parent: Object3D, at: () => Vec3) => {
+    if (byName.has(bone)) return;
+    const b = addBone(bone, parent, at());
+    byName.set(bone, b);
+    extra.push(b);
   };
-  const extra = [
-    addBone('sword', root, [0, 0, 0]),
-    addBone('robe_f', pelvis, [0, 1.0, 0.1]),
-    addBone('robe_b', pelvis, [0, 1.0, -0.1]),
-    addBone('hair', head, [0, 1.7, -0.13]),
-    addBone('skirt_l', pelvis, hip('thigh_l')),
-    addBone('skirt_r', pelvis, hip('thigh_r')),
-  ];
-  for (const b of extra) byName.set(b.name, b);
+  ensure('sword', root, () => [0, 0, 0]);
+  ensure('robe_f', pelvis, () => [0, 1.0, 0.1]);
+  ensure('robe_b', pelvis, () => [0, 1.0, -0.1]);
+  ensure('hair', head, () => [0, 1.7, -0.13]);
+  ensure('skirt_l', pelvis, () => worldOf(byName.get('thigh_l')!));
+  ensure('skirt_r', pelvis, () => worldOf(byName.get('thigh_r')!));
   root.updateMatrixWorld(true);
 
-  const allBones = [...bones, ...extra];
-  const index = new Map(allBones.map((b, i) => [b.name, i]));
-  const wp = new Vector3();
-  const rig: DressRig = {
-    bone: (name) => {
-      const i = index.get(name);
-      if (i === undefined) throw new Error(`cultivator rig: no bone ${name}`);
+  const all = [...bones, ...extra];
+  const index = new Map(all.map((b, i) => [b.name, i]));
+  const dress: DressRig = {
+    bone: (bone) => {
+      const i = index.get(bone);
+      if (i === undefined) throw new Error(`${name}: no bone ${bone}`);
       return i;
     },
-    joint: (name) => {
-      const b = byName.get(name);
-      if (!b) throw new Error(`cultivator rig: no joint ${name}`);
-      b.getWorldPosition(wp);
-      return [wp.x, wp.y, wp.z];
+    joint: (bone) => {
+      const b = byName.get(bone);
+      if (!b) throw new Error(`${name}: no joint ${bone}`);
+      return worldOf(b);
     },
   };
+  return { root, bones: all, byName, dress, dequant, meshes };
+}
 
-  const geometry = mergeParts([...bodyGeometry(meshes, bones, dequant), ...dressParts(rig)]);
-  const material = createCultivatorMaterial();
+function finishTemplate(rig: Rig, geometry: BufferGeometry, material: MeshStandardNodeMaterial, clips: Map<ClipName, AnimationClip>, stride: number, backHilt: Vec3): CultivatorTemplate {
   const mesh = new SkinnedMesh(geometry, material);
   mesh.name = BODY_NAME;
-  root.add(mesh);
-  root.updateMatrixWorld(true);
-  mesh.bind(new Skeleton(allBones), new Matrix4());
-
-  const clips = prepareClips(gltf.animations);
-  for (const m of meshes) {
+  rig.root.add(mesh);
+  rig.root.updateMatrixWorld(true);
+  mesh.bind(new Skeleton(rig.bones), new Matrix4());
+  for (const m of rig.meshes) {
     m.removeFromParent();
     m.geometry.dispose();
   }
-
   return {
-    root,
+    root: rig.root,
     clips,
     geometry,
     material,
     fx: createFxGeometry(CULTIVATOR_FX),
     fxMat: createFxMaterial(CULTIVATOR_FX),
     triangles: (geometry.index?.count ?? 0) / 3,
+    stride,
+    backHilt,
   };
 }
 
+function buildTemplate(gltf: GLTF): CultivatorTemplate {
+  const rig = rigFrom(gltf, 'cultivator-rig');
+  const geometry = mergeParts([...bodyGeometry(rig.meshes, rig.bones, rig.dequant), ...dressParts(rig.dress)]);
+  return finishTemplate(rig, geometry, createCultivatorMaterial(), prepareClips(gltf.animations), 1, BACK_HILT);
+}
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const HERO_SKIN = { color: '#ffffff', rough: 0.5, metal: 0, glow: 0, aux: 2 };
+
+function counterpart(bone: string, rig: Rig): string {
+  if (rig.byName.has(bone)) return bone;
+  if (FINGER.test(bone)) return `hand_${bone.slice(-1)}`;
+  return 'pelvis';
+}
+
+function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig): void {
+  const map = from.bones.map((b) => {
+    const name = counterpart(b.name, to);
+    return { index: to.dress.bone(name), offset: sub(to.dress.joint(name), from.dress.joint(name)) };
+  });
+  for (const g of parts) {
+    const pos = g.getAttribute('position');
+    const si = g.getAttribute('skinIndex');
+    const sw = g.getAttribute('skinWeight');
+    for (let v = 0; v < pos.count; v++) {
+      let x = pos.getX(v);
+      let y = pos.getY(v);
+      let z = pos.getZ(v);
+      for (let k = 0; k < 4; k++) {
+        const w = sw.getComponent(v, k);
+        const m = map[si.getComponent(v, k)]!;
+        x += w * m.offset[0];
+        y += w * m.offset[1];
+        z += w * m.offset[2];
+        si.setComponent(v, k, m.index);
+      }
+      pos.setXYZ(v, x, y, z);
+    }
+  }
+}
+
+function heroBody(hero: Rig, mannequin: Rig): BufferGeometry {
+  const src = hero.meshes[0]!.geometry;
+  const pos = src.getAttribute('position');
+  const nrm = src.getAttribute('normal');
+  const tex = src.getAttribute('uv');
+  const si = src.getAttribute('skinIndex');
+  const sw = src.getAttribute('skinWeight');
+  const back = hero.bones.map((b) => sub(mannequin.dress.joint(counterpart(b.name, mannequin)), hero.dress.joint(b.name)));
+  const count = pos.count;
+  const position = new Float32Array(count * 3);
+  const normal = new Float32Array(count * 3);
+  const uv = new Float32Array(count * 2);
+  const skinIndex = new Uint32Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  const surfaces = new Array<ReturnType<typeof bodySurface>>(count);
+  const p = new Vector3();
+  const q = new Vector3();
+  const n = new Vector3();
+  for (let v = 0; v < count; v++) {
+    let best = 0;
+    let bestW = -1;
+    p.fromBufferAttribute(pos, v).applyMatrix4(hero.dequant);
+    q.copy(p);
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(v, k);
+      const j = si.getComponent(v, k);
+      skinIndex[v * 4 + k] = j;
+      skinWeight[v * 4 + k] = w;
+      q.x += w * back[j]![0];
+      q.y += w * back[j]![1];
+      q.z += w * back[j]![2];
+      if (w > bestW) {
+        bestW = w;
+        best = j;
+      }
+    }
+    const bone = hero.bones[best]!.name;
+    n.fromBufferAttribute(nrm, v).normalize();
+    const s = bodySurface(bone, q, n);
+    const skin = bone === 'Head' || s === CULTIVATOR_PALETTE.skin;
+    surfaces[v] = skin ? HERO_SKIN : s;
+    if (!skin) p.addScaledVector(n, bodyInflation(bone, q));
+    position.set([p.x, p.y, p.z], v * 3);
+    normal.set([n.x, n.y, n.z], v * 3);
+    uv.set([tex.getX(v), tex.getY(v)], v * 2);
+  }
+  const out = new BufferGeometry();
+  out.setAttribute('position', new BufferAttribute(position, 3));
+  out.setAttribute('normal', new BufferAttribute(normal, 3));
+  out.setAttribute('uv', new BufferAttribute(uv, 2));
+  out.setAttribute('skinIndex', new BufferAttribute(skinIndex, 4));
+  out.setAttribute('skinWeight', new BufferAttribute(skinWeight, 4));
+  out.setIndex(Array.from(src.index!.array as ArrayLike<number>));
+  let i = 0;
+  return paintBy(out, () => surfaces[i++]!);
+}
+
+function scalePelvis(clips: AnimationClip[], from: Object3D, to: Object3D, ratio: number): void {
+  const a = from.position;
+  const b = to.position;
+  for (const clip of clips) {
+    for (const track of clip.tracks) {
+      if (track.name !== 'pelvis.position') continue;
+      const v = track.values;
+      for (let i = 0; i < v.length; i += 3) {
+        v[i] = b.x + ratio * (v[i]! - a.x);
+        v[i + 1] = b.y + ratio * (v[i + 1]! - a.y);
+        v[i + 2] = b.z + ratio * (v[i + 2]! - a.z);
+      }
+    }
+  }
+}
+
+function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
+  const mannequin = rigFrom(base, 'cultivator-rig');
+  const hero = rigFrom(heroGltf, 'hero-rig');
+  const dress = dressParts(mannequin.dress, { hands: false, locks: false });
+  retargetDress(dress, mannequin, hero);
+  const geometry = mergeParts([heroBody(hero, mannequin), ...dress]);
+  const map = (hero.meshes[0]!.material as MeshStandardMaterial).map;
+  if (!map) throw new Error('hero-rig: body has no base colour texture');
+
+  const leg = (r: Rig) => r.dress.joint('thigh_l')[1] - r.dress.joint('foot_l')[1];
+  const stride = leg(hero) / leg(mannequin);
+  scalePelvis(base.animations, mannequin.byName.get('pelvis')!, hero.byName.get('pelvis')!, stride);
+  const chest = sub(hero.dress.joint('spine_03'), mannequin.dress.joint('spine_03'));
+  const backHilt: Vec3 = [BACK_HILT[0] + chest[0], BACK_HILT[1] + chest[1], BACK_HILT[2] + chest[2]];
+
+  for (const m of mannequin.meshes) {
+    m.removeFromParent();
+    m.geometry.dispose();
+  }
+  return finishTemplate(hero, geometry, createHeroMaterial(map), prepareClips(base.animations), stride, backHilt);
+}

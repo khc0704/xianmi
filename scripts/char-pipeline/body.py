@@ -48,6 +48,7 @@ MH_BONE = mirror_names({
 LASH_GROUPS = ('helper-l-eyelashes-1', 'helper-l-eyelashes-2', 'helper-r-eyelashes-1', 'helper-r-eyelashes-2')
 MARKS = {'eye_l': 'eye.L____head', 'eye_r': 'eye.R____head', 'mouth': 'oris01____tail', 'neck': 'neck01____head'}
 LASH_UV = (0.996, 0.996)
+EYE_RECT = (0.75, 0.875, 0.125)
 
 
 def read_obj(path):
@@ -278,25 +279,21 @@ def main():
     verts = np.concatenate([place(V[used]), place(eyes_v[eye_ids])])
     eye0 = len(used)
     eye_remap = {old: eye0 + new for new, old in enumerate(eye_ids)}
-    polys, uvs, mats = [], [], []
+    polys, uvs = [], []
     for vi, ti, _ in body_faces:
         polys.append([remap[i] for i in vi])
         uvs.append([VT[t] for t in ti])
-        mats.append(0)
     for vi, _, _ in lash_faces:
         polys.append([remap[i] for i in vi])
         uvs.append([LASH_UV] * len(vi))
-        mats.append(0)
     for vi, ti, _ in efaces:
         polys.append([eye_remap[i] for i in vi])
-        uvs.append([eVT[t] for t in ti])
-        mats.append(1)
+        uvs.append([(EYE_RECT[0] + EYE_RECT[2] * eVT[t][0], EYE_RECT[1] + EYE_RECT[2] * eVT[t][1]) for t in ti])
 
     me = bpy.data.meshes.new(design['name'])
     me.from_pydata([to_blender(v) for v in verts], [], polys)
     uv = me.uv_layers.new(name='UVMap')
     for p in me.polygons:
-        p.material_index = mats[p.index]
         p.use_smooth = True
         for li, t in zip(p.loop_indices, uvs[p.index]):
             uv.data[li].uv = t
@@ -309,11 +306,12 @@ def main():
         for j in range(1, len(vi) - 1):
             tri_uv.append(VT[[ti[0], ti[j], ti[j + 1]]])
             tri_p.append(place(V[[vi[0], vi[j], vi[j + 1]]]))
-    skin = image(f"{design['name']}-skin", skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin']))
-    eyes_img.scale(256, 256)
-    eyes_img.pack()
-    me.materials.append(material('skin', skin, 0.5))
-    me.materials.append(material('eyes', eyes_img, 0.12))
+    rgba = skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin'])
+    n = int(EYE_RECT[2] * a.texture)
+    eyes_img.scale(n, n)
+    u0, v0 = int(EYE_RECT[0] * a.texture), int(EYE_RECT[1] * a.texture)
+    rgba[v0:v0 + n, u0:u0 + n, :3] = np.array(eyes_img.pixels[:], np.float32).reshape(n, n, 4)[..., :3]
+    me.materials.append(material('skin', image(f"{design['name']}-skin", rgba), 0.5))
 
     obj = bpy.data.objects.new('body', me)
     bpy.context.scene.collection.objects.link(obj)

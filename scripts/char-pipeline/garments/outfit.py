@@ -1,7 +1,7 @@
 import numpy as np
 
-from fitting import normalize, smoothstep
-from piece import FOLLOW, PANEL_B, PANEL_F, RIGID, SIDE_L, Piece, grid, mirror_x, resample
+from fitting import cast, normalize, relax, smoothstep
+from piece import FOLLOW, PANEL_B, PANEL_F, RIGID, SIDE_L, SURF, Piece, grid, half, mirror_cage, mirror_x, resample, subdivide
 
 UP = np.array([0.0, 0.0, 1.0])
 FRONT = np.array([0.0, -1.0, 0.0])
@@ -65,7 +65,8 @@ class Skirt:
             r = np.array([self.radius(zj, tj) for zj, tj in zip(z, th)])
             t = np.clip((self.lm.seat - z) / (self.lm.seat - hem), 0, 1)
             fl = np.where(np.cos(th) > 0, flare[0] * np.cos(th) ** 2, flare[2] * np.cos(th) ** 2) + flare[1] * np.sin(th) ** 2
-            r = r + offset + fl * t ** 1.35
+            off = offset[0] + (offset[1] - offset[0]) * smoothstep(z_top, self.lm.seat, z)
+            r = r + off + fl * t ** 1.35
             P.append(np.array([0.0, self.lm.cy, 0.0]) + direction(th) * r[:, None] + np.stack([np.zeros_like(z), np.zeros_like(z), z], 1))
             T.append(t)
         return np.array(P), np.array(T)
@@ -106,12 +107,13 @@ def robe_skirt(body, lm, sk):
     pieces = []
     for name, lo, hi, bind in (('robe_skirt_f', 0.0, theta_s, PANEL_F), ('robe_skirt_b', theta_s, np.pi, PANEL_B)):
         cols = 12
-        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.06, lm.ankle + 0.03, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), 0.018, (0.06, 0.11, 0.12), 15)
+        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.06, lm.ankle + 0.03, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.06, 0.11, 0.12), 15)
         P = hem_rim(P, lm, 0.006)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         p.trims.append(('hem', P[-2]))
         p.orient(body)
         p.mirror_half = True
+        p.post = lambda q: apply_folds(q, lm, 0.016, 18, 3, lm.ankle)
         pieces.append(p)
     return pieces
 
@@ -124,7 +126,7 @@ def coat_skirt(body, lm, sk):
         ('coat_skirt_b', lambda s: theta_s, np.pi, PANEL_B),
     ):
         cols = 11
-        P, T = sk.surface(lm.sash_hi - 0.03, lm.knee - 0.1, lm.knee - 0.14, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), 0.034, (0.05, 0.1, 0.11), 11)
+        P, T = sk.surface(lm.sash_hi - 0.03, lm.knee - 0.1, lm.knee - 0.14, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), (0.02, 0.034), (0.05, 0.1, 0.11), 11)
         P = hem_rim(P, lm, 0.007)
         if name == 'coat_skirt_f':
             rel = P[:, 0] - np.array([0.0, lm.cy, 0.0])
@@ -136,6 +138,7 @@ def coat_skirt(body, lm, sk):
             p.trims.append(('edge', P[:, 1]))
         p.orient(body)
         p.mirror_half = True
+        p.post = lambda q: apply_folds(q, lm, 0.022, 18, 3, lm.ankle)
         pieces.append(p)
     return pieces
 
@@ -150,7 +153,7 @@ def sash(body, lm, sk):
     inset = np.array([-0.006, 0.0, 0.0, 0.0, 0.0, 0.0, -0.006])
     rows = []
     for z, b, d in zip(zs, bulge, inset):
-        r = base + 0.052 + b + d
+        r = base + 0.03 + b + d
         rows.append(np.array([0.0, lm.cy, 0.0]) + direction(th) * r[:, None] + np.stack([np.zeros(cols), np.zeros(cols), z + front_rise], 1))
     P = np.array(rows)
     p = grid('sash', P, 'brocade')
@@ -189,6 +192,7 @@ def trousers(body, lm):
     P = leg_rings(body, lm, 'l', zs, offs, 14)
     p = grid('trousers', P, 'trousers', closed=True)
     p.orient(body)
+    p.mirror_half = True
     p.density = 0.6
     return [p]
 
@@ -218,6 +222,7 @@ def leg_wraps(body, lm):
     P = np.array(rows)
     p = grid('leg_wrap', P, 'wrap_cloth', closed=True)
     p.orient(body)
+    p.mirror_half = True
     p.density = 0.8
     return [p]
 
@@ -245,6 +250,175 @@ def boots(body, lm):
     return []
 
 
+def torso_ring(body, lm, z, thetas, offset):
+    c = np.array([0.0, lm.cy, z])
+    th = np.linspace(-np.pi, np.pi, 96, endpoint=False)
+    r, _, _ = body.ring(c, UP, FRONT, th, keep=lambda p: np.abs(p[:, 0]) < 0.21)
+    out = []
+    for t in thetas:
+        rr = np.interp(t, th, r, period=2 * np.pi)
+        out.append(c + direction(t) * (rr + offset))
+    return np.array(out), (th, r)
+
+
+def edge_theta(ring, x):
+    th, r = ring
+    best = np.argmin([abs(np.sin(t) * rr - x) if 0 <= t <= np.pi / 2 else 9 for t, rr in zip(th, r)])
+    return th[best]
+
+
+def surf_pt(body, x, z, side, offset, y=None):
+    if side == 'front':
+        o, d = (x, -0.6, z), (0, 1, 0)
+    elif side == 'back':
+        o, d = (x, 0.6, z), (0, -1, 0)
+    elif side == 'top':
+        o, d = (x, y, z + 0.4), (0, 0, -1)
+    else:
+        o, d = (0.45, y, z), (-1, 0, 0)
+    p, n = cast(body, o, d)
+    if p is None:
+        return body.snap(np.array([[x, 0.0 if y is None else y, z]]), offset)[0]
+    return p + n * offset
+
+
+def coat_torso(body, lm):
+    off = 0.016
+    arm = lm.shoulder - 0.085
+    zs = [lm.sash_lo + 0.02, (lm.sash_lo + arm - 0.07) / 2 + 0.01, arm - 0.07, arm]
+    edge_x = [0.05, 0.062, 0.078, 0.086]
+    V, idx = [], {}
+    for k, (z, ex) in enumerate(zip(zs, edge_x)):
+        _, ring = torso_ring(body, lm, z, [0.0], off)
+        te = edge_theta(ring, ex)
+        pts, _ = torso_ring(body, lm, z, [te, np.radians(52), np.radians(90), np.radians(132), np.pi], off)
+        pts[4, 0] = 0.0
+        for name, p in zip(('Fe', 'F1', 'S', 'B1', 'B0'), pts):
+            idx[f'{name}{k}'] = len(V)
+            V.append(p)
+    ya = lm.J['upperarm_l'][1]
+    yn = lm.J['neck_01'][1]
+    zc = lm.J['clavicle_l'][2]
+    extra = {
+        'X': surf_pt(body, 0.115, arm + 0.06, 'front', off),
+        'FS': surf_pt(body, 0.19, arm + 0.03, 'front', off),
+        'T': surf_pt(body, 0.205, lm.shoulder, 'top', off, ya),
+        'BS': surf_pt(body, 0.19, arm + 0.03, 'back', off),
+        'Y': surf_pt(body, 0.115, arm + 0.06, 'back', off),
+        'NS': surf_pt(body, 0.0, zc + 0.04, 'side', off * 0.7, yn),
+        'NF': surf_pt(body, 0.062, zc - 0.005, 'front', off),
+        'NB0': surf_pt(body, 0.0, zc + 0.045, 'back', off),
+    }
+    extra['NB0'][0] = 0.0
+    for name, p in extra.items():
+        idx[name] = len(V)
+        V.append(p)
+    q = lambda *names: [idx[n] for n in names]
+    F = []
+    for k in range(3):
+        a, b = k, k + 1
+        F += [q(f'Fe{a}', f'F1{a}', f'F1{b}', f'Fe{b}'), q(f'F1{a}', f'S{a}', f'S{b}', f'F1{b}'),
+              q(f'S{a}', f'B1{a}', f'B1{b}', f'S{b}'), q(f'B1{a}', f'B0{a}', f'B0{b}', f'B1{b}')]
+    F += [q('Fe3', 'F13', 'X', 'NF'), q('F13', 'S3', 'FS', 'X'), q('X', 'FS', 'T', 'NS'), q('NF', 'X', 'NS'),
+          q('B13', 'B03', 'NB0', 'Y'), q('S3', 'B13', 'Y', 'BS'), q('BS', 'Y', 'NS', 'T'), q('Y', 'NB0', 'NS')]
+    V, F = mirror_cage(np.array(V), F)
+    V, F = subdivide(V, F, 2)
+    V = relax(body, V, F, off, iters=16, center=np.abs(V[:, 0]) < 1e-6, boundary_iters=10)
+    V, F = half(V, F)
+    p = Piece('coat_torso', V, F, 'coat_teal')
+    p.orient(body)
+    p.mirror_half = True
+    p.density = 1.5
+    return [p]
+
+
+def robe_bib(body, lm):
+    xs = np.linspace(-0.135, 0.135, 13)
+    zc = lm.J['clavicle_l'][2]
+    rows = 12
+    P = []
+    for r in range(rows):
+        s = r / (rows - 1)
+        row = []
+        for x in xs:
+            top = zc + 0.005 + 1.4 * x * x
+            z = lm.sash_lo + 0.01 + (top - lm.sash_lo - 0.01) * s
+            row.append(surf_pt(body, x, z, 'front', 0.007))
+        P.append(row)
+    P = np.array(P)
+    p = grid('robe_bib', P, 'robe_celadon')
+    p.orient(body)
+    p.density = 1.6
+    return [p]
+
+
+def arm_frame(lm):
+    a = lm.J['upperarm_l']
+    h = lm.J['hand_l']
+    axis = normalize(h - a)
+    return a, axis
+
+
+def arm_rings(body, lm, xs, offsets, n, keep_r=0.13, phase=0.0, shape=None):
+    a, axis = arm_frame(lm)
+    th = np.linspace(0, 2 * np.pi, n, endpoint=False) + phase
+    rings = []
+    for x, off in zip(xs, offsets):
+        c = a + axis * (x - a[0]) / axis[0]
+        r, ref, side = body.ring(c, axis, UP, th, keep=lambda p, c=c: np.linalg.norm(p - c, axis=1) < keep_r)
+        extra = 0.0 if shape is None else shape(x, th)
+        rings.append(body.ring_points(c, axis, UP, th, r + off + extra))
+    return np.array(rings), th
+
+
+def sleeves(body, lm):
+    a = lm.J['upperarm_l'][0]
+    e = lm.J['lowerarm_l'][0]
+    x0, x1 = a - 0.035, e + 0.1
+    s = np.array([0.0, 0.1, 0.22, 0.36, 0.5, 0.63, 0.75, 0.85, 0.93, 1.0])
+    xs = x0 + (x1 - x0) * s
+    offs = np.array([0.016, 0.02, 0.027, 0.034, 0.04, 0.042, 0.04, 0.036, 0.03, 0.009])
+
+    def shape(x, th):
+        t = (x - x0) / (x1 - x0)
+        back = np.clip(np.sin(th), 0, None) * 0.35 + np.clip(-np.cos(th), 0, None) * 0.25
+        folds = np.sin(6 * th + 3.0 * t) * 0.6 + np.sin(4 * th + 1.3 - 2 * t) * 0.4
+        amp = 0.012 * np.sin(np.pi * np.clip(t * 1.05, 0, 1)) ** 1.5 * (t < 0.97)
+        return back * 0.02 * np.sin(np.pi * t) + folds * amp
+
+    P, th = arm_rings(body, lm, xs, offs, 14, shape=shape)
+    p = grid('sleeve', P, 'robe_celadon', closed=True)
+    p.orient(body)
+    p.mirror_half = True
+    p.density = 1.1
+    return [p]
+
+
+def bracers(body, lm):
+    e = lm.J['lowerarm_l'][0]
+    h = lm.J['hand_l'][0]
+    x0, x1 = e + 0.075, h - 0.012
+    prof = [(0.0, -0.004), (0.0, 0.0), (0.06, 0.003), (0.18, 0.004), (0.2, 0.0075), (0.3, 0.0075), (0.32, 0.004),
+            (0.55, 0.004), (0.57, 0.0075), (0.67, 0.0075), (0.69, 0.004), (0.98, 0.003), (1.0, 0.0), (1.0, -0.004)]
+    xs = np.array([x0 + (x1 - x0) * t for t, _ in prof])
+    flare = np.array([0.012 * (1 - t) ** 2 for t, _ in prof])
+    offs = np.array([o for _, o in prof]) + 0.013 + flare
+    inset = [0, len(prof) - 1]
+    P, th = arm_rings(body, lm, xs, offs, 12, keep_r=0.1)
+    for i in inset:
+        c = P[i].mean(0)
+        P[i] = c + (P[i] - c) * 0.88
+    p = grid('bracer', P, 'leather_dark', closed=True)
+    for i in range(len(p.F)):
+        r = i // 12
+        if 3 <= r <= 5 or 7 <= r <= 9:
+            p.surf[i] = SURF['leather_brown']
+    p.orient(body)
+    p.mirror_half = True
+    p.density = 1.4
+    return [p]
+
+
 def build(body):
     lm = Landmarks(body)
     sk = Skirt(body, lm)
@@ -254,4 +428,8 @@ def build(body):
     pieces += sash(body, lm, sk)
     pieces += trousers(body, lm)
     pieces += leg_wraps(body, lm)
+    pieces += coat_torso(body, lm)
+    pieces += robe_bib(body, lm)
+    pieces += sleeves(body, lm)
+    pieces += bracers(body, lm)
     return lm, pieces

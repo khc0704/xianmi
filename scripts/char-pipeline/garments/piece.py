@@ -156,7 +156,7 @@ def mirror_x(piece, eps=1e-5):
     remap[extra] = n + np.arange(len(extra))
     V2 = np.concatenate([V, V[extra] * np.array([-1, 1, 1])])
     F2 = piece.F + [[remap[i] for i in f][::-1] for f in piece.F]
-    uv2 = piece.uv + [u[::-1] for u in piece.uv]
+    uv2 = None if piece.uv is None else piece.uv + [u[::-1] for u in piece.uv]
     out = Piece(piece.name, V2, F2, 'inner_white', uv=uv2, mat=piece.mat)
     out.surf = np.concatenate([piece.surf, piece.surf])
     out.bind = np.concatenate([piece.bind, piece.bind[extra]])
@@ -214,3 +214,46 @@ def tube(path, radii, ref, n, phase=0.0):
         r = radii[i] if np.ndim(radii[i]) else np.full(n, radii[i])
         rings.append(p + (np.cos(ang)[:, None] * a + np.sin(ang)[:, None] * b) * np.asarray(r)[:, None])
     return np.array(rings)
+
+
+def subdivide(V, F, levels):
+    import bpy
+    me = bpy.data.meshes.new('cage')
+    me.from_pydata(np.asarray(V, float).tolist(), [], [list(f) for f in F])
+    obj = bpy.data.objects.new('cage', me)
+    bpy.context.scene.collection.objects.link(obj)
+    mod = obj.modifiers.new('subsurf', 'SUBSURF')
+    mod.levels = levels
+    mod.render_levels = levels
+    mod.boundary_smooth = 'PRESERVE_CORNERS'
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(dg)
+    sub = ev.to_mesh()
+    co = np.empty(len(sub.vertices) * 3)
+    sub.vertices.foreach_get('co', co)
+    faces = [list(p.vertices) for p in sub.polygons]
+    ev.to_mesh_clear()
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(me)
+    return co.reshape(-1, 3), faces
+
+
+def mirror_cage(V, F, eps=1e-6):
+    V = np.asarray(V, float)
+    n = len(V)
+    center = np.abs(V[:, 0]) < eps
+    remap = np.arange(n)
+    extra = np.where(~center)[0]
+    remap[extra] = n + np.arange(len(extra))
+    V2 = np.concatenate([V, V[extra] * np.array([-1, 1, 1])])
+    F2 = [list(f) for f in F] + [[int(remap[i]) for i in f][::-1] for f in F]
+    return V2, F2
+
+
+def half(V, F, eps=1e-6):
+    V = np.array(V, float)
+    V[np.abs(V[:, 0]) < eps, 0] = 0.0
+    keep = [f for f in F if all(V[i, 0] >= -eps for i in f)]
+    used = sorted({i for f in keep for i in f})
+    remap = {o: k for k, o in enumerate(used)}
+    return V[used], [[remap[i] for i in f] for f in keep]

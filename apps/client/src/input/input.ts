@@ -1,5 +1,6 @@
 import type { CombatButton } from '@xianmi/shared';
 import type { QualitySettings } from '../platform/quality';
+import { createSkillBar } from '../ui/skill-bar';
 import { addCounts, type AimIntent, type ButtonCounts, type DeviceSample } from './device';
 import { createGamepad } from './gamepad';
 import { createKeyboard } from './keyboard';
@@ -35,6 +36,7 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
   const mouse = createMouse(container);
   const gamepad = createGamepad();
   const touch = quality.isTouch ? createTouchControls(container) : null;
+  const skillBar = touch ? null : createSkillBar(container);
 
   return {
     poll: () => {
@@ -85,14 +87,24 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
         zoom: zoom || undefined,
       };
     },
-    setFlightActive: (active) => touch?.setFlightActive(active),
-    setCombatEnabled: (enabled) => touch?.setCombatEnabled(enabled),
-    setCooldowns: (cooldowns) => touch?.setCooldowns(cooldowns),
+    setFlightActive: (active) => {
+      touch?.setFlightActive(active);
+      skillBar?.setFlightActive(active);
+    },
+    setCombatEnabled: (enabled) => {
+      touch?.setCombatEnabled(enabled);
+      skillBar?.setCombatEnabled(enabled);
+    },
+    setCooldowns: (cooldowns) => {
+      touch?.setCooldowns(cooldowns);
+      skillBar?.setCooldowns(cooldowns);
+    },
     setAutoplay: (on) => touch?.setAutoplay(on),
     dispose: () => {
       keyboard.dispose();
       mouse.dispose();
       touch?.dispose();
+      skillBar?.dispose();
     },
   };
 }

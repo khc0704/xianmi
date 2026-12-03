@@ -22,7 +22,7 @@ import { FX_KEY, GLOW_KEY, RUNE_ANGLE_KEY, RUNE_SCALE_KEY } from './character-ma
 import { BLADE } from './character-model';
 import { RuneOrbit, clamp01, damp, instanceSeed, newAnim, readAnim, smooth } from './character-rig';
 import { createSwordTrail } from './character-trail';
-import { BACK_DIR, BACK_HILT } from './character-skinned-dress';
+import { BACK_DIR } from './character-skinned-dress';
 import { BODY_NAME, type ClipName, type CultivatorTemplate } from './character-skinned-assets';
 
 const TICK = 1 / COMBAT.tickRate;
@@ -312,7 +312,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const bladeTip = new Vector3();
   const pivot = new Vector3();
   const handSocket = grip;
-  const backRest = new Matrix4().compose(new Vector3(...BACK_HILT), new Quaternion().setFromUnitVectors(Y, new Vector3(...BACK_DIR).normalize()), one);
+  const backRest = new Matrix4().compose(new Vector3(...tpl.backHilt), new Quaternion().setFromUnitVectors(Y, new Vector3(...BACK_DIR).normalize()), one);
   rig.updateMatrixWorld(true);
   const backSocket = new Matrix4().copy(chest.matrixWorld).invert().multiply(backRest);
   const rideQuat = new Quaternion().setFromAxisAngle(X, Math.PI / 2);
@@ -395,7 +395,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
     flight = state.flying ? Math.min(1, flight + dt * rate) : Math.max(0, flight - dt * rate);
 
     updateGait();
-    const natural = WALK_SPEED + (JOG_SPEED - WALK_SPEED) * gait.jog;
+    const natural = (WALK_SPEED + (JOG_SPEED - WALK_SPEED) * gait.jog) * tpl.stride;
     const cycle = duration('Walk_Loop') + (duration('Jog_Fwd_Loop') - duration('Walk_Loop')) * gait.jog;
     phase = (phase + (dt * Math.min(1.5, Math.max(0.5, gait.speed / natural))) / cycle) % 1;
 

@@ -1,0 +1,23 @@
+{
+ "surfaces": {
+  "inner_white": {"color": "#ECE8DE", "roughness": 0.78},
+  "robe_celadon": {"color": "#B4D2C0", "roughness": 0.74},
+  "coat_teal": {"color": "#14504F", "roughness": 0.6},
+  "coat_band": {"color": "#0B3537", "roughness": 0.55},
+  "robe_band": {"color": "#5F907F", "roughness": 0.65},
+  "brocade": {"color": "#1B2430", "roughness": 0.5},
+  "gold_trim": {"color": "#CDA54E", "roughness": 0.35, "metallic": 0.85},
+  "leather_dark": {"color": "#2E2018", "roughness": 0.55},
+  "leather_brown": {"color": "#5C3B24", "roughness": 0.5},
+  "bronze": {"color": "#9A7440", "roughness": 0.38, "metallic": 0.9},
+  "silver": {"color": "#CDD2D6", "roughness": 0.28, "metallic": 0.95},
+  "jade": {"color": "#62AE8E", "roughness": 0.18},
+  "cord_red": {"color": "#A52A2C", "roughness": 0.7},
+  "trousers": {"color": "#25282D", "roughness": 0.8},
+  "wrap_cloth": {"color": "#4C4842", "roughness": 0.85},
+  "boot": {"color": "#211B18", "roughness": 0.6},
+  "hair_solid": {"color": "#100D0C", "roughness": 0.45},
+  "hair_card": {"color": "#100D0C", "roughness": 0.45},
+  "tassel": {"color": "#B0262A", "roughness": 0.6}
+ }
+}

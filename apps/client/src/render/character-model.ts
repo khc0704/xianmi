@@ -7,10 +7,10 @@ import {
   Vector2,
   Vector3,
   type BufferGeometry,
-  type MeshStandardMaterial,
   type MeshStandardNodeMaterial,
+  type Texture,
 } from 'three/webgpu';
-import { attribute, float, mix, normalMap, normalView, smoothstep, step, texture, uv, vec2, vec3 } from 'three/tsl';
+import { float, mix, smoothstep, step, texture, uv } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -26,7 +26,7 @@ import {
   type Surface,
   type Vec3,
 } from './character-geometry';
-import { THUNDER_GLOW, createCreatureMaterial, triplanar } from './character-material';
+import { THUNDER_GLOW, createCreatureMaterial, triplanar, type SurfaceInput, type SurfaceOut } from './character-material';
 import type { BoneDef } from './character-rig';
 
 export const B = {
@@ -360,47 +360,29 @@ const CULTIVATOR_LOOK = {
   dissolveScale: 2,
 };
 
-/** Textured body (vertex `surf.w` = 2) from a glTF PBR material, plus vertex-painted weapon parts in the same draw call. */
-export function createHeroMaterial(src: MeshStandardMaterial): MeshStandardNodeMaterial {
-  const textured = step(1.5, attribute<'vec4'>('surf', 'vec4').w);
-  const map = src.map ? texture(src.map, uv()).rgb : vec3(1);
-  const orm = src.roughnessMap ? texture(src.roughnessMap, uv()) : null;
-  const tint = vec3(src.color.r, src.color.g, src.color.b);
-  const m = createCreatureMaterial({
-    name: 'creature-hero',
-    ...CULTIVATOR_LOOK,
-    surface: (i, b) => {
-      const blade = step(i.surf.w, -0.5);
-      return {
-        ...b,
-        albedo: mix(b.albedo, map.mul(tint), textured),
-        roughness: mix(b.roughness, orm ? orm.g.mul(src.roughness) : float(src.roughness), textured),
-        metalness: mix(b.metalness, orm ? orm.b.mul(src.metalness) : float(src.metalness), textured),
-        emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
-      };
-    },
-  });
-  if (src.normalMap) m.normalNode = mix(normalView, normalMap(texture(src.normalMap, uv()), vec2(src.normalScale.x, src.normalScale.y)), textured);
-  return m;
-}
+const cultivatorSurface =
+  (skin: SurfaceOut['albedo'] | null) =>
+  (i: SurfaceInput, b: SurfaceOut): SurfaceOut => {
+    const textured = skin ? step(1.5, i.surf.w) : float(0);
+    const cloth = i.surf.w.clamp(0, 1).mul(float(1).sub(textured));
+    const blade = step(i.surf.w, -0.5);
+    const weave = triplanar(i.p, i.n, 9, 0.3);
+    const folds = triplanar(i.p, i.n, 2.6, 0.6);
+    const shade = mix(float(1), mix(float(0.9), float(1.04), folds.g).mul(mix(float(0.97), float(1.02), weave.b)), cloth);
+    const hemShade = mix(float(1), smoothstep(0.0, 0.35, i.p.y).mul(0.12).add(0.88), cloth);
+    const albedo = b.albedo.mul(shade).mul(hemShade);
+    return {
+      ...b,
+      albedo: skin ? mix(albedo, skin, textured) : albedo,
+      roughness: b.roughness.add(weave.b.sub(0.5).mul(0.12).mul(cloth)),
+      emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
+    };
+  };
 
 export function createCultivatorMaterial(): MeshStandardNodeMaterial {
-  return createCreatureMaterial({
-    name: 'creature-cultivator',
-    ...CULTIVATOR_LOOK,
-    surface: (i, b) => {
-      const cloth = i.surf.w.max(0);
-      const blade = step(i.surf.w, -0.5);
-      const weave = triplanar(i.p, i.n, 9, 0.3);
-      const folds = triplanar(i.p, i.n, 2.6, 0.6);
-      const shade = mix(float(1), mix(float(0.9), float(1.04), folds.g).mul(mix(float(0.97), float(1.02), weave.b)), cloth);
-      const hemShade = mix(float(1), smoothstep(0.0, 0.35, i.p.y).mul(0.12).add(0.88), cloth);
-      return {
-        ...b,
-        albedo: b.albedo.mul(shade).mul(hemShade),
-        roughness: b.roughness.add(weave.b.sub(0.5).mul(0.12).mul(cloth)),
-        emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
-      };
-    },
-  });
+  return createCreatureMaterial({ name: 'creature-cultivator', ...CULTIVATOR_LOOK, surface: cultivatorSurface(null) });
+}
+
+export function createHeroMaterial(map: Texture): MeshStandardNodeMaterial {
+  return createCreatureMaterial({ name: 'creature-hero', ...CULTIVATOR_LOOK, surface: cultivatorSurface(texture(map, uv()).rgb) });
 }

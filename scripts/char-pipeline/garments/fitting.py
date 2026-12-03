@@ -159,6 +159,10 @@ def hull_radii(r, angles):
     return polar_hull(pts, angles)
 
 
+def cross2(a, b):
+    return a[0] * b[1] - a[1] * b[0]
+
+
 def convex_hull_2d(pts):
     pts = np.unique(np.round(pts, 6), axis=0)
     if len(pts) < 3:
@@ -168,7 +172,7 @@ def convex_hull_2d(pts):
     def half(points):
         out = []
         for p in points:
-            while len(out) >= 2 and np.cross(out[-1] - out[-2], p - out[-2]) <= 0:
+            while len(out) >= 2 and cross2(out[-1] - out[-2], p - out[-2]) <= 0:
                 out.pop()
             out.append(p)
         return out
@@ -209,3 +213,61 @@ def circular_smooth(r, passes=2):
     for _ in range(passes):
         r = 0.25 * np.roll(r, 1) + 0.5 * r + 0.25 * np.roll(r, -1)
     return r
+
+
+def adjacency(n, faces):
+    edges = set()
+    for f in faces:
+        for i in range(len(f)):
+            a, b = f[i], f[(i + 1) % len(f)]
+            edges.add((min(a, b), max(a, b)))
+    count = {}
+    for f in faces:
+        for i in range(len(f)):
+            a, b = f[i], f[(i + 1) % len(f)]
+            k = (min(a, b), max(a, b))
+            count[k] = count.get(k, 0) + 1
+    E = np.array(sorted(edges))
+    boundary = np.array([count[tuple(e)] == 1 for e in E])
+    return E, boundary
+
+
+def laplacian(V, E, mask_edges=None):
+    acc = np.zeros_like(V)
+    deg = np.zeros(len(V))
+    E = E if mask_edges is None else E[mask_edges]
+    np.add.at(acc, E[:, 0], V[E[:, 1]])
+    np.add.at(acc, E[:, 1], V[E[:, 0]])
+    np.add.at(deg, E[:, 0], 1)
+    np.add.at(deg, E[:, 1], 1)
+    return np.where(deg[:, None] > 0, acc / np.maximum(deg, 1)[:, None] - V, 0.0)
+
+
+def relax(body, V, faces, offset, iters=12, rate=0.5, pin=None, boundary_rate=0.3, center=None, boundary_iters=0):
+    V = np.array(V, float)
+    E, bnd = adjacency(len(V), faces)
+    on_bnd = np.zeros(len(V), bool)
+    on_bnd[E[bnd].ravel()] = True
+    for _ in range(iters):
+        inner = laplacian(V, E)
+        edge = laplacian(V, E, bnd)
+        step = np.where(on_bnd[:, None], edge * boundary_rate, inner * rate)
+        if pin is not None:
+            step[pin] = 0
+        V = V + step
+        V = body.push_out(V, offset)
+        if center is not None:
+            V[center, 0] = 0.0
+    for _ in range(boundary_iters):
+        V = V + laplacian(V, E, bnd) * 0.5
+        V = body.push_out(V, offset)
+        if center is not None:
+            V[center, 0] = 0.0
+    return V
+
+
+def cast(body, origin, direction, far=2.0):
+    hit = body.bvh.ray_cast(Vector(origin), Vector(normalize(np.asarray(direction, float))), far)
+    if hit[0] is None:
+        return None, None
+    return np.array(hit[0]), body.smooth_normal(hit[0], hit[2])
