@@ -1,63 +1,156 @@
-// Look-dev harness (not in the game build). URL params: docs/tech/rendering.md.
-import { PerspectiveCamera, Scene, Vector3 } from 'three/webgpu';
+// Look-dev harness (not in the game build). URL params: docs/tech/rendering.md §9 (scene) and docs/tech/toon.md §Lookdev (characters).
+import { Group, PerspectiveCamera, Scene, Vector3, type Object3D } from 'three/webgpu';
 import { detectQuality } from '../../platform/quality';
 import { createRenderer } from '../renderer';
 import { buildScenery } from '../scenery';
-import { createCultivator } from '../characters';
+import { createCultivator, type CharacterAnimState, type CharacterVisual } from '../characters';
+import { heroFromUrl, loadCultivatorTemplate, type HeroChoice } from '../character-skinned-assets';
+import { createSkinnedCultivator } from '../character-skinned';
+import { TOON_KNOBS, setGroupLook, type GroupLook, type ToonGroup } from '../toon-material';
+import { loadStaticToon } from '../toon-lookdev';
 
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
+
+for (const [key, value] of q) {
+  const knob = /^k\.(\w+)$/.exec(key)?.[1] as keyof typeof TOON_KNOBS | undefined;
+  if (knob && knob in TOON_KNOBS) TOON_KNOBS[knob].value = Number(value);
+  const look = /^g\.(\w+)\.(\w+)$/.exec(key);
+  if (look) setGroupLook(look[1] as ToonGroup, { [look[2] as keyof GroupLook]: look[2] === 'shade' ? value : Number(value) });
+}
+
+type Frame = 'portrait' | 'body' | 'game' | 'flight' | 'free';
+
+interface Shot {
+  fov: number;
+  pitch: number;
+  dist: number;
+  height: number;
+}
+
+const SHOTS: Record<Exclude<Frame, 'free'>, Shot> = {
+  portrait: { fov: 22, pitch: 4, dist: 1.05, height: 1.62 },
+  body: { fov: 30, pitch: 8, dist: 4.4, height: 0.98 },
+  game: { fov: 38, pitch: 40, dist: 16.3, height: 1.0 },
+  flight: { fov: 38, pitch: 40, dist: 16.3 * 1.35, height: 1.0 },
+};
+
+function initialFrame(): Frame {
+  const f = q.get('frame') ?? q.get('cam');
+  return f === 'portrait' || f === 'body' || f === 'game' || f === 'flight' ? f : 'free';
+}
+
+interface Actor {
+  root: Group;
+  update(dt: number, anim: CharacterAnimState): void;
+}
+
+async function spawnHero(choice: HeroChoice): Promise<CharacterVisual> {
+  if (!choice.file) return createCultivator();
+  const tpl = await loadCultivatorTemplate(choice);
+  return createSkinnedCultivator(tpl);
+}
 
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const quality = detectQuality();
   const scene = new Scene();
-  const camera = new PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.1, 800);
+  const camera = new PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.05, 800);
   const gfx = await createRenderer({ container, quality, scene, camera });
   const scenery = q.get('scenery') === '0' ? null : buildScenery(scene, quality);
-  Object.assign(window, { __lookdev: { scene } });
-  const ch = createCultivator();
-  scene.add(ch.root);
+  Object.assign(window, { __lookdev: { scene, knobs: TOON_KNOBS } });
+
   const [ax, az] = (q.get('at') ?? '0,0').split(',').map(Number);
   const fly = q.get('fly') === '1';
-  ch.root.position.set(ax ?? 0, fly ? num('alt', 1.2) : 0, az ?? 0);
-  ch.root.rotation.y = (num('yaw', 0) * Math.PI) / 180;
   const speed = num('speed', 0);
-  const camMode = q.get('cam');
-  const game = camMode === 'game' || camMode === 'flight';
-  const pitch = ((game ? 40 : num('pitch', 20)) * Math.PI) / 180;
-  const dist = camMode === 'flight' ? 16.3 * 1.35 : game ? 16.3 : num('dist', 4.5);
-  if (game) {
-    camera.fov = 38;
-    camera.near = 0.5;
-    camera.far = 600;
-    camera.updateProjectionMatrix();
-  }
-  const target = new Vector3(ch.root.position.x, ch.root.position.y * 0.85 + 1.0, ch.root.position.z);
-  camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
-  const vec = (k: string) => q.get(k)?.split(',').map(Number) as [number, number, number] | undefined;
-  const eye = vec('eye');
-  const look = vec('look');
-  if (eye) camera.position.set(...eye);
-  if (look) target.set(...look);
-  if (eye || look) camera.far = 900;
-  camera.updateProjectionMatrix();
-  camera.lookAt(target);
+  const anim: CharacterAnimState = { speed01: speed, flying: fly };
+  const home = new Vector3(ax ?? 0, fly ? num('alt', 1.2) : 0, az ?? 0);
+  const yaw = (num('yaw', 0) * Math.PI) / 180;
 
+  const choice = heroFromUrl();
+  const compare = q.get('compare') === '1' && choice.file !== null;
+  const vrm = q.get('vrm');
+  const actors: Actor[] = [];
+  const variants: Object3D[] = [];
+  const place = (a: Actor, offsetX: number) => {
+    a.root.position.copy(home).add(new Vector3(offsetX, 0, 0));
+    a.root.rotation.y = yaw;
+    scene.add(a.root);
+    actors.push(a);
+    return a;
+  };
+  if (vrm) {
+    const toon = await loadStaticToon(vrm);
+    place({ root: toon, update: () => {} }, 0);
+  } else if (compare) {
+    const gap = num('gap', 0.85);
+    const [pbr, toon] = await Promise.all([spawnHero({ ...choice, toon: false }), spawnHero({ ...choice, toon: true })]);
+    place(pbr, -gap / 2);
+    place(toon, gap / 2);
+  } else if (choice.file) {
+    const [main, other] = await Promise.all([spawnHero(choice), spawnHero({ ...choice, toon: !choice.toon }).catch(() => null)]);
+    place(main, 0);
+    if (other) {
+      place(other, 0).root.visible = false;
+      variants.push(main.root, other.root);
+    }
+  } else place(createCultivator(), 0);
+
+  let frame = initialFrame();
+  const target = new Vector3();
+  const aim = () => {
+    const eye = q.get('eye')?.split(',').map(Number) as [number, number, number] | undefined;
+    const look = q.get('look')?.split(',').map(Number) as [number, number, number] | undefined;
+    if (frame === 'free') {
+      const pitch = (num('pitch', 20) * Math.PI) / 180;
+      const dist = num('dist', 4.5);
+      target.set(home.x, home.y * 0.85 + num('ty', 1.0), home.z);
+      camera.fov = num('fov', 35);
+      camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
+      if (eye) camera.position.set(...eye);
+      if (look) target.set(...look);
+    } else {
+      const s = SHOTS[frame];
+      const pitch = (num('pitch', s.pitch) * Math.PI) / 180;
+      const dist = num('dist', s.dist);
+      target.set(home.x, home.y * 0.85 + num('ty', s.height), home.z);
+      camera.fov = num('fov', s.fov);
+      camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
+    }
+    camera.near = frame === 'game' || frame === 'flight' ? 0.5 : 0.05;
+    camera.far = eye || look ? 900 : 600;
+    camera.updateProjectionMatrix();
+    camera.lookAt(target);
+  };
+  aim();
+
+  const step = (dt: number) => {
+    for (const a of actors) a.update(dt, anim);
+  };
   const preroll = num('t', 1.5);
-  for (let t = 0; t < preroll; t += 1 / 60) ch.update(1 / 60, { speed01: speed, flying: fly });
+  for (let t = 0; t < preroll; t += 1 / 60) step(1 / 60);
+
+  addEventListener('keydown', (e) => {
+    if (e.code === 'KeyT' && variants.length === 2) for (const v of variants) v.visible = !v.visible;
+    if (e.code === 'KeyO') TOON_KNOBS.outlinePixels.value = TOON_KNOBS.outlinePixels.value > 0 ? 0 : 1.5;
+    const frames: Record<string, Frame> = { Digit1: 'portrait', Digit2: 'body', Digit3: 'game' };
+    if (frames[e.code]) {
+      frame = frames[e.code]!;
+      aim();
+    }
+  });
 
   let last = performance.now();
-  let frame = 0;
+  let count = 0;
   gfx.renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (q.get('freeze') !== '1') ch.update(dt, { speed01: speed, flying: fly });
+    if (q.get('freeze') !== '1') step(dt);
     scenery?.update(dt, new Vector3(target.x, 0, target.z));
     gfx.render();
-    if (++frame === 10 || frame === 45) {
+    if (++count === 10 || count === 45) {
       const { drawCalls, triangles } = gfx.renderer.info.render;
-      console.info(`[lookdev] frame=${frame} tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
+      console.info(`[lookdev] frame=${count} tier=${quality.tier} drawCalls=${drawCalls} triangles=${triangles}`);
     }
   });
 }

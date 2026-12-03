@@ -192,17 +192,25 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
     m.bind(mesh.skeleton, mesh.bindMatrix);
     return m;
   });
+  const outline = tpl.outline && renderState.tier !== 'low' ? new SkinnedMesh(tpl.outline.geometry, tpl.outline.material) : null;
+  if (outline) {
+    outline.name = `${BODY_NAME}-outline`;
+    outline.bind(mesh.skeleton, mesh.bindMatrix);
+    outline.userData.castShadow = false;
+  }
   const bodyFx = new Vector4(0, 0, 0, seed);
   const bodyGlow = new Vector4(1, 1, 0, 0);
-  for (const m of [mesh, ...far]) {
+  for (const m of [mesh, ...far, ...(outline ? [outline] : [])]) {
     m.boundingSphere = new Sphere(new Vector3(0, 1, 0), 2.3);
-    m.castShadow = true;
-    m.receiveShadow = true;
+    m.castShadow = m !== outline;
+    m.receiveShadow = m !== outline;
     m.userData[FX_KEY] = bodyFx;
     m.userData[GLOW_KEY] = bodyGlow;
   }
-  const lod = far[0] ? new HeroLod(mesh, far[0]) : null;
+  const near = outline ? new Group().add(mesh, outline) : mesh;
+  const lod = far[0] ? new HeroLod(near, far[0]) : null;
   if (lod) rig.add(lod);
+  else if (outline) rig.add(outline);
 
   const bone = (name: string) => {
     const b = rig.getObjectByName(name);

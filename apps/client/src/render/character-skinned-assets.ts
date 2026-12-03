@@ -13,7 +13,7 @@ import {
   type KeyframeTrack,
   type MeshBasicNodeMaterial,
   type MeshStandardMaterial,
-  type MeshStandardNodeMaterial,
+  type NodeMaterial,
   type Object3D,
 } from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
@@ -22,6 +22,7 @@ import { mergeParts, paintBy, type Vec3 } from './character-geometry';
 import { createFxGeometry, createFxMaterial, type CreatureFxOptions } from './character-material';
 import { CULTIVATOR_PALETTE, HERO_GROUP, createCultivatorMaterial, createHeroMaterial, type TextureSet } from './character-model';
 import { BACK_HILT, NECK_Y, bodyInflation, bodySurface, dressParts, weaponParts, type DressRig } from './character-skinned-dress';
+import { buildToonBody, isToonAsset, toonGroupOf, type ToonPrimitive } from './toon-assets';
 
 export const CLIPS = [
   'Idle_Loop',
@@ -70,12 +71,19 @@ export interface ClothTuning {
 const DRESS_CLOTH: ClothTuning = { follow: 0.6, followForward: 0.6, limit: 0.8, limitForward: 0.8, tuck: 0.35 };
 const GARMENT_CLOTH: ClothTuning = { follow: 0.92, followForward: 0.95, limit: 1.7, limitForward: 1.9, tuck: 0 };
 
+export interface OutlineTemplate {
+  readonly geometry: BufferGeometry;
+  readonly material: NodeMaterial;
+}
+
 export interface CultivatorTemplate {
   readonly root: Group;
   readonly clips: ReadonlyMap<ClipName, AnimationClip>;
   readonly geometry: BufferGeometry;
   readonly lods: readonly BufferGeometry[];
-  readonly material: MeshStandardNodeMaterial;
+  readonly material: NodeMaterial;
+  /** Inverted-hull outline for LOD0 (toon heroes only). */
+  readonly outline: OutlineTemplate | null;
   readonly cloth: ClothTuning;
   readonly fx: BufferGeometry;
   readonly fxMat: MeshBasicNodeMaterial;
@@ -87,43 +95,59 @@ export interface CultivatorTemplate {
 const URL_BASE = `${import.meta.env.BASE_URL}assets/characters/`;
 const HERO_NAME = /^[a-z0-9_-]+$/;
 
-function heroName(): string | null {
-  if (typeof location === 'undefined') return null;
-  const name = new URLSearchParams(location.search).get('hero');
-  return name && HERO_NAME.test(name) ? name : null;
+export interface HeroChoice {
+  /** File under assets/characters/ without `.glb`; null = the mannequin cultivator. */
+  file: string | null;
+  toon: boolean;
 }
 
-let pending: Promise<CultivatorTemplate> | null = null;
-let ready: CultivatorTemplate | null = null;
+const HERO_ALIASES: Record<string, HeroChoice> = { anime: { file: 'lead-anime', toon: true } };
 
-export function loadCultivatorTemplate(): Promise<CultivatorTemplate> {
-  if (!pending) {
+export function heroFromUrl(): HeroChoice {
+  if (typeof location === 'undefined') return { file: null, toon: false };
+  const q = new URLSearchParams(location.search);
+  const name = q.get('hero');
+  if (!name || !HERO_NAME.test(name)) return { file: null, toon: false };
+  return HERO_ALIASES[name] ?? { file: name, toon: q.get('toon') === '1' };
+}
+
+const pending = new Map<string, Promise<CultivatorTemplate>>();
+const ready = new Map<string, CultivatorTemplate>();
+
+/** Without an argument: the hero chosen by `?hero=` (see docs/tech/toon.md §Integration). */
+export function loadCultivatorTemplate(choice: HeroChoice = heroFromUrl()): Promise<CultivatorTemplate> {
+  const key = `${choice.file ?? ''}:${choice.toon}`;
+  let p = pending.get(key);
+  if (!p) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const hero = heroName();
-    pending = Promise.all([
+    const { file } = choice;
+    p = Promise.all([
       loader.loadAsync(`${URL_BASE}cultivator.glb`),
-      hero ? loader.loadAsync(`${URL_BASE}${hero}.glb`) : Promise.resolve(null),
+      file ? loader.loadAsync(`${URL_BASE}${file}.glb`) : Promise.resolve(null),
     ]).then(([gltf, heroGltf]) => {
-      ready = heroGltf ? buildHeroTemplate(gltf, heroGltf) : buildTemplate(gltf);
-      return ready;
+      const tpl = heroGltf ? buildHeroTemplate(gltf, heroGltf, choice.toon) : buildTemplate(gltf);
+      ready.set(key, tpl);
+      return tpl;
     });
-    pending.catch(() => {
-      pending = null;
-    });
+    pending.set(key, p);
+    p.catch(() => pending.delete(key));
   }
-  return pending;
+  return p;
 }
 
 export function disposeCultivatorTemplate(): void {
-  if (!ready) return;
-  ready.geometry.dispose();
-  for (const g of ready.lods) g.dispose();
-  ready.material.dispose();
-  ready.fx.dispose();
-  ready.fxMat.dispose();
-  ready = null;
-  pending = null;
+  for (const tpl of ready.values()) {
+    tpl.geometry.dispose();
+    for (const g of tpl.lods) g.dispose();
+    tpl.material.dispose();
+    tpl.outline?.geometry.dispose();
+    tpl.outline?.material.dispose();
+    tpl.fx.dispose();
+    tpl.fxMat.dispose();
+  }
+  ready.clear();
+  pending.clear();
 }
 
 const FINGER = /^(index|middle|pinky|ring|thumb)_/;
@@ -304,12 +328,13 @@ function rigFrom(gltf: GLTF, name: string): Rig {
 function finishTemplate(
   rig: Rig,
   geometry: BufferGeometry,
-  material: MeshStandardNodeMaterial,
+  material: NodeMaterial,
   clips: Map<ClipName, AnimationClip>,
   stride: number,
   backHilt: Vec3,
   lods: BufferGeometry[] = [],
   cloth: ClothTuning = DRESS_CLOTH,
+  outline: OutlineTemplate | null = null,
 ): CultivatorTemplate {
   const mesh = new SkinnedMesh(geometry, material);
   mesh.name = BODY_NAME;
@@ -326,6 +351,7 @@ function finishTemplate(
     geometry,
     lods,
     material,
+    outline,
     cloth,
     fx: createFxGeometry(CULTIVATOR_FX),
     fxMat: createFxMaterial(CULTIVATOR_FX),
@@ -536,17 +562,18 @@ function textureSet(meshes: SkinnedMesh[]): TextureSet | null {
   return { map: m.map, normalMap: m.normalMap, orm: m.roughnessMap };
 }
 
-function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
-  const mannequin = rigFrom(base, 'cultivator-rig');
-  const hero = rigFrom(heroGltf, 'hero-rig');
-  const shift = heroShift(mannequin, hero);
+interface HeroBody {
+  geometry: BufferGeometry;
+  lods: BufferGeometry[];
+  material: NodeMaterial;
+  outline: OutlineTemplate | null;
+}
+
+function pbrBody(hero: Rig, mannequin: Rig, shift: Shift, dress: BufferGeometry[]): HeroBody {
   const near = hero.levels[0]!;
   const [skin] = meshesNamed(near, /^skin/);
   const map = skin && materialOf(skin).map;
   if (!map) throw new Error('hero-rig: no textured skin primitive');
-  const outfit = meshesNamed(near, /^outfit/).length > 0;
-  const dress = outfit ? weaponParts(mannequin.dress) : dressParts(mannequin.dress, { hands: false, face: false });
-  retargetDress(dress, mannequin, hero, shift);
   const [geometry, ...lods] = hero.levels.map((meshes, i) => {
     const [body] = meshesNamed(meshes, /^skin/);
     if (!body) throw new Error(`hero-rig: LOD${i} has no skin primitive`);
@@ -558,6 +585,43 @@ function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
     ]);
   });
   const material = createHeroMaterial({ skin: map, outfit: textureSet(meshesNamed(near, /^outfit/)), hair: textureSet(meshesNamed(near, /^hair/)) });
+  return { geometry: geometry!, lods, material, outline: null };
+}
+
+const TOON_HAIR_SMOOTHING = 0.6;
+
+function toonBody(hero: Rig, dress: BufferGeometry[]): HeroBody {
+  const names = hero.meshes.map((m) => materialOf(m).name);
+  const levels = hero.levels.map((meshes) =>
+    meshes.flatMap((mesh): ToonPrimitive[] => {
+      const group = toonGroupOf(materialOf(mesh).name);
+      if (!group) console.warn(`[toon] ignoring primitive with material ${materialOf(mesh).name}`);
+      return group ? [{ mesh, toRest: hero.dequant(mesh), group }] : [];
+    }),
+  );
+  const body = buildToonBody(levels, dress, {
+    skinned: true,
+    faceFromHead: isToonAsset(names) ? undefined : { bones: hero.bones },
+    hairSmoothing: TOON_HAIR_SMOOTHING,
+  });
+  for (const g of dress) g.dispose();
+  const [near, ...far] = body.levels;
+  return {
+    geometry: near!.geometry,
+    lods: far.map((l) => l.geometry),
+    material: body.material,
+    outline: near!.outline ? { geometry: near!.outline, material: body.outlineMaterial } : null,
+  };
+}
+
+function buildHeroTemplate(base: GLTF, heroGltf: GLTF, toon: boolean): CultivatorTemplate {
+  const mannequin = rigFrom(base, 'cultivator-rig');
+  const hero = rigFrom(heroGltf, 'hero-rig');
+  const shift = heroShift(mannequin, hero);
+  const outfit = toon || meshesNamed(hero.levels[0]!, /^outfit/).length > 0;
+  const dress = outfit ? weaponParts(mannequin.dress) : dressParts(mannequin.dress, { hands: false, face: false });
+  retargetDress(dress, mannequin, hero, shift);
+  const body = toon ? toonBody(hero, dress) : pbrBody(hero, mannequin, shift, dress);
 
   const leg = (r: Rig) => r.dress.joint('thigh_l')[1] - r.dress.joint('foot_l')[1];
   const stride = leg(hero) / leg(mannequin);
@@ -569,5 +633,15 @@ function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
     m.removeFromParent();
     m.geometry.dispose();
   }
-  return finishTemplate(hero, geometry!, material, prepareClips(base.animations), stride, backHilt, lods, outfit ? GARMENT_CLOTH : DRESS_CLOTH);
+  return finishTemplate(
+    hero,
+    body.geometry,
+    body.material,
+    prepareClips(base.animations),
+    stride,
+    backHilt,
+    body.lods,
+    outfit ? GARMENT_CLOTH : DRESS_CLOTH,
+    body.outline,
+  );
 }

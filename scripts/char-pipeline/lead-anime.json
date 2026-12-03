@@ -1,0 +1,23 @@
+{
+  "name": "lead-anime",
+  "source": "base_male",
+  "height": 1.84,
+  "proportions": {"leg": 1.1, "shoulder": 1.22, "chest": 1.05, "head": 0.98},
+  "expression": {"8": 0.55, "18": 0.75},
+  "face_materials": {
+    "toon_face": ["Face_00_SKIN"],
+    "toon_eye": ["EyeWhite_00_EYE"],
+    "toon_brow": ["FaceBrow_00_FACE", "FaceEyelash_00_FACE", "FaceEyeline_00_FACE"]
+  },
+  "eye_layers": ["EyeIris_00_EYE", "EyeHighlight_00_EYE"],
+  "body_materials": {"toon_skin": ["Body_00_SKIN"]},
+  "colors": {
+    "brow": "#2B2633",
+    "lash": "#221C26",
+    "mouth": "#8E4B42",
+    "iris": ["#1A0E0A", "#4A2412", "#9A5418", "#D9952E", "#F7D68A"],
+    "skin_shade": "#E8B4B4",
+    "face_shade": "#EDB8B8"
+  },
+  "skin_texture": 512
+}

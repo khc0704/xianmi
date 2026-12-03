@@ -1,0 +1,12 @@
+{
+ "page": "https://opengameart.org/content/vroid-studio-cc0-models",
+ "license": "CC0 (OpenGameArt listing; VRM meta licenseName \"CC0\", checked on every build)",
+ "files": {
+  "base_male": {
+   "url": "https://opengameart.org/sites/default/files/base_male.zip",
+   "zip_sha256": "8a6049236aae93a31392c56cf2606bd2d3a74711c156e34225616f1ab3cc91b8",
+   "vrm": "Base_Male.vrm",
+   "vrm_sha256": "ab9af434a229283c192546486f9e6eb9cd855bf7d8d45b5037ac211938cb903c"
+  }
+ }
+}
