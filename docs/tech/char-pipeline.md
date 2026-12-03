@@ -312,7 +312,7 @@ node scripts/char-pipeline/run.mjs skin <lead-rest.glb> <lead-rest.json> <out.gl
 - 其餘部件綁 `FOLLOW`。頭髮帽、鬢髮、銀冠、髮簪綁 `HEAD`，馬尾綁 `HAIR`。
 - `_XM_RAMP` 是布料骨的影響度：從開衩上方 4 cm 處的 0 漸變到其下 32 cm 處的 1。
 
-類別編號見 `piece.py`：0 FOLLOW、1 PANEL_F、2 PANEL_B、3 SIDE_L、4 SIDE_R、5 HAIR、6 HEAD、7 RIGID。
+類別編號見 `piece.py`：0 FOLLOW、1 PANEL_F、2 PANEL_B、3 SIDE_L、4 SIDE_R、5 HAIR、6 HEAD、7 RIGID、8 SKIRT_BLEND（只有二次元版用，見 §12）。
 
 ### 貼圖流程
 
@@ -435,8 +435,9 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 
 - 版型沿用 `garments/`（§10）。動漫身材較窄，所以：袖子 `sleeve_volume` 0.4（`outfit.build` 的參數，寫實版是 1）、
   肩甲改用相對上臂的 `PAULDRON` 參數並全部用深色皮革＋銅邊（`accessories.build` 的 `lames` 參數）。
-- 內袍下襬：`robe.flare` [0.04, 0.07, 0.08]（寫實版 `ROBE_FLARE` 是 [0.07, 0.12, 0.13]），`robe.panels: true` 讓前、後片
-  綁 `robe_f` / `robe_b`（寫實版依左右綁 `skirt_l` / `skirt_r`）。窄下襬蓋住褲管，站姿是一條長直的輪廓，不再像喇叭褲。
+- 內袍下襬：`robe.flare` [0.04, 0.07, 0.08]（寫實版 `ROBE_FLARE` 是 [0.07, 0.12, 0.13]）。窄下襬蓋住褲管，站姿是一條長直的輪廓，不再像喇叭褲。
+- `robe.binds` 用 `piece.py` 的常數名指定綁定類別：內袍前片、後片、前後兩條開衩襯布、外褂後片全部 `SKIRT_BLEND`
+  （寫實版依序是 SIDE_L、SIDE_L、PANEL_F、PANEL_B、SIDE_L）。外褂前片維持 `SIDE_L`／`SIDE_R`。權重規則見下方 assemble。
 - `ToonShader` 繼承寫實版 `Shader`，只換底層：布料、皮革是 `palette` 的平塗色；金屬用法線分出亮、暗兩階；
   玉有一點高光；腰封是深藍底配金色小菱紋。跑各部件上色函式時，`flat_noise()` 把 `shading` 的雜訊函式暫時換成常數，
   所以寫實版的雲紋、滾邊、鉚釘等圖案都直接變成平塗。
@@ -447,7 +448,8 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
   瀏海（含一縷垂到眼前的）→ 每側 3 縷鬢髮（前、後、耳前）→ 髮髻 → 8 束馬尾（綁 `hair` 布料骨，`_XM_RAMP` 從髮根漸增）。
   髮色貼圖是深藍黑的程序化髮絲。
 - 銀冠（髮箍＋圓弧前板＋0.1 m 頭簪＋玉珠）做成外裝部件（`toon_metal` / `toon_jade`，走外裝圖集），綁 HEAD。
-- 輸出 `anchors.json`：`hair` 布料骨移到馬尾綁點。
+- 輸出 `anchors.json`：`hair` 布料骨移到馬尾綁點；`hair_1..3` 放在馬尾中心線（`tresses.ponytail` 寫入的 `sk.tail`）上
+  `hair_chain`（[0.25, 0.5, 0.75]）弧長比例的位置；`hair_spine` 是中心線本身，給 assemble 分權重用。
 
 ### assemble（`anime/assemble.py`）
 
@@ -467,10 +469,51 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 - 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade` #E8C4C0（#F0C0BA 稍微去飽和，脖子陰影不那麼橘）、`colors.face_shade` #F4C8C0 與 `shade.*`。
 - `finish.mjs` 讓 `toon_brow`、`toon_hair` 維持 `MASK`（0.5），其他材質一律 `OPAQUE`。
 
+#### 下襬權重（`skin.garment_weights` 的 `SKIRT_BLEND`）
+
+總監第二輪：跑步時內袍前片整片甩出、露襯裡；3/4 背面從外褂後開衩看到褲子。做法：
+
+- 每一半跟自己那條腿：`_XM_RAMP` 以下，x 在 ±`BLEND_WIDTH`（7 cm）內用 smoothstep 混合 `skirt_l`／`skirt_r`，中線平滑過渡。
+- `robe.skirt_share` 0.7：只有 70% 跟腿，其餘依朝向分給 `robe_f`／`robe_b`（朝向 = 頂點相對兩髖中點的水平方向，
+  `back = smooth(facing + 0.5)`）。runtime 的 `skirt_*` 跟大腿 0.92，長袍全跟會整片甩到前面；七成時前腳那半片蓋過膝蓋垂下，
+  外褂後片也帶到 `robe_b` 的跑步後擺。
+- `robe.calf_share` 0.6：膝蓋以下（往下 20 cm 漸入）朝後的頂點把 60% 給 `calf_l`／`calf_r`（同樣左右混合）。待機姿勢後腳膝蓋
+  微彎，小腿會從只跟大腿的後片穿出；跑步時後擺會被腳跟帶起。膝下朝後的部分不再給 `robe_b`，改給 `skirt_*`。
+- 中縫：`SKIRT_BLEND` 頂點先把身體轉來的 `thigh_*` 併進 `skirt_*`，再在 |x| < `SEAM_WIDTH`（4 cm）內和左右鏡射後的權重平均，
+  縫兩側頂點權重一致（實測縫上成對頂點最大差 0.019），外褂後開衩與內袍中縫在任何姿勢都不會被拉開。
+- 以上組合讓縫附近每個頂點最多 4 根骨。超過 4 根時 skin 會丟掉最小的，左右兩邊丟的骨不一樣，縫就會被拉開（第一次就是這樣）。
+- 襯布與前後片用同一套權重函數（只看位置），開衩永遠閉合，不會閃出襯裡。
+- `garment_weights` 新參數都有預設值（`arm=None`、`skirt_share=1`、`calf_share=0`），寫實版沒有 `SKIRT_BLEND`，權重不變。
+
+#### 馬尾骨鏈
+
+- `hair_1 → hair_2 → hair_3` 依序掛在 `hair` 下（`finish.mjs` 的 `CLOTH_PARENT`），靜止世界旋轉是單位四元數（和其他布料骨一樣）。
+- 權重：原本給 `hair` 的頂點投影到馬尾中心線求弧長比例 s，以 knots [0, 0.25, 0.5, 0.75] 的平滑帽函數把 `hair` 的份額分給
+  `[hair, hair_1, hair_2, hair_3]`；共 1,080 個頂點，髮尾 100% 在 `hair_3`。
+- runtime 還沒驅動時這三根骨只是跟著 `hair`，不會壞；技術美術 #5 會把它們當彈簧鏈。
+
+#### 臉部 SDF 陰影圖
+
+- 合約（和技術美術 #5 相同）：`toon_face` 的 `occlusionTexture`（R 通道，512²，TEXCOORD_0）是門檻圖。φ ∈ [0°, 180°] 是太陽
+  水平方向相對頭部前方、往角色左側（glTF 靜止 +X）量的角度；texel 在 φ/180 ≤ t 時受光。光從右側來時取鏡射
+  u' = 2·axisU − u，`material.extras.faceSdfAxisU` = 0.5。
+- UV 對稱檢查（`mirror_axis`）：臉網格在 x 方向偏了 −0.52 mm，以 (xmax + xmin)/2 為鏡射中心；UV 縫上同一位置有多個 loop，
+  取 UV 最接近的那個配對。1,945 個頂點中 1,942 對，u 誤差最大 0.0004、v 誤差最大 0.001，鏡射軸 u = 0.5。
+- 烘焙（`face_sdf`，參數在 `face_sdf`）：把 `toon_face` 的貼圖像素還原成 3D 位置，用臉部橢球的法線求每個 texel 剛好轉暗的角度
+  φ_lit = atan2(左, 前) + arccos(`terminator` / R) + `bow`·((z − 眼嘴中點)/0.07)²，交界線在臉頰上彎成弧形，額頭與下巴先暗。
+  再和解析的鼻影三角取最小值（`nose`：從鼻尖往遠側伸 1.1 cm、高 1.8 cm，φ 30° 開始長、80° 長滿）。等價於「每個 texel 取最大受光 φ」，
+  但目標是風格化的橢球而不是原網格的 Lambert，所以不會斑駁。t = φ/180，遮罩內模糊（`blur`，貼圖寬 0.4%）讓門檻單調平滑，
+  再往外擴 6 px，避免 mip 混到遮罩外。
+- 結果：0–30° 幾乎全亮；45–60° 遠側臉頰出現一條乾淨弧線、鼻下出現小三角影；90° 一半；120–150° 只剩近側臉頰；眼窩與眉毛
+  不畫進 SDF，永遠可讀。左右鏡射的角度互相吻合。預覽表：`screenshots/anime-face-sdf-sheet.png`。
+- 以 near-lossless WebP 存（14.8 KB，往返最大誤差 1/255），算第 5 張貼圖。`textureCompress` 的 `pattern` 只有在名稱與 URI
+  都不符時才排除，所以 SDF 貼圖給 URI `toon_face_sdf.png`：主壓縮跳過它，另一道 nearLossless 壓它。
+
 ### 預算與現況
 
-- LOD0 19,843 面（身體 5,139、衣服 8,052、頭飾 492、頭髮 6,160），LOD1 8,920；檔案約 0.66 MB；4 張貼圖
-  （skin 512²、head 1024²、outfit 1024²、hair 512×1024），符合技術美術 #5 的上限（最多 6 張 baseColor）。
+- LOD0 19,843 面（身體 5,139、衣服 8,052、頭飾 492、頭髮 6,160），LOD1 8,920；檔案 682,620 位元組（約 0.68 MB）；31 根關節
+  （UAL 22 + skirt_l/r、robe_f/b、hair、hair_1..3）；5 張貼圖（skin 512²、head 1024²、outfit 1024²、hair 512×1024、face SDF 512²），
+  符合技術美術 #5 的上限（最多 6 張）。
 
 ### 坑
 
@@ -483,6 +526,8 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
   會留下抖動狀雜點；`?quality=low`（關掉 AO）就沒有。
 - 3/4 角度脖子在下巴下方的暖橘帶主要是 runtime：頭部投影在脖子上的陰影，加上 skin 群組的明暗交界暖色
   （`TOON_LOOK.skin.bleed` 1，用陰影色的色相）。畫進底色的接觸陰影現在只有約 10% 的暗化。
-- toon 的頭髮光環（`toon-material.ts`）帶有沿方位角的髮絲雜訊（±0.11，光環帶寬約 ±0.04），所以光環一定是鋸齒狀；
-  深色頭髮上光環色是 `mix(base, 淡藍, 0.5)`，看起來偏灰。這兩點是 shader 端，資產端只能讓法線連續。
+- 頭髮光環的形狀（上緣平、下緣鋸齒）由總監在 shader 端處理；資產端只負責讓法線連續（橢球法線）。
+- 頭頂輪廓的「半透明灰弧」：輪廓內側那條灰帶是 runtime 的 rim（lookdev `k.rim=0` 就消失），頭髮貼圖沒有 alpha（RGB），
+  不是髮帽的透明度。頭冠右側天空上那片淡灰弧則和 rim、描線（`k.outlinePixels=0`）、AO（`quality=low`）都無關，
+  同一畫面換成寫實版 `lead` 也有，是背景，不是這個資產。
 
