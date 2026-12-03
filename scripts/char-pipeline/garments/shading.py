@@ -268,6 +268,65 @@ class Shader:
         self.metal[s] = 0.85
         self.rough[s] = 0.3
         self.height[s] += 0.0004 * smoothstep(0.012, 0.009, d[inside])
+        self.back_medallion(sel, p)
+
+    def gold(self, s, lift=0.0005):
+        self.albedo[s] = hex_rgb('#D4AE57') * (0.85 + 0.3 * hash3(self.td['P'][s] * 900)[:, None])
+        self.metal[s] = 0.85
+        self.rough[s] = 0.32
+        self.height[s] += lift
+        self.fabric_n[s] = (0.0, 0.0, 1.0)
+
+    def back_medallion(self, sel, p):
+        zc, R = p.medallion
+        P = self.td['P'][sel]
+        u, v = P[:, 0], P[:, 2] - zc
+        r = np.hypot(u, v)
+        on = (P[:, 1] > self.lm.cy) & (r < R + 0.003)
+        s, u, v, r = sel[on], u[on], v[on], r[on]
+        q = np.stack([u, v], 1)
+        self.albedo[s] = self.color('coat_band') * (self.albedo[s] / np.maximum(self.color('coat_teal'), 1e-4)).mean(1, keepdims=True)
+        heads = [((0.0, 0.041), (0.0, 1.0)), ((0.0, -0.041), (0.0, -1.0)), ((0.041, 0.0), (1.0, 0.0))]
+        sdf = np.full(len(s), np.inf)
+        for c, o in heads:
+            c, o = np.array(c), np.array(o)
+            side = np.array([-o[1], o[0]])
+            lobes = [(c, 0.0115), (c + side * 0.0115 - o * 0.005, 0.0075), (c - side * 0.0115 - o * 0.005, 0.0075)]
+            for lc, lr in lobes:
+                sdf = np.minimum(sdf, np.linalg.norm(q - lc, axis=1) - lr)
+        fill = sdf < 0
+        self.albedo[s[fill]] = self.color('coat_teal') * 1.35
+        self.height[s[fill]] += 0.0003
+        line = np.abs(sdf) < 0.0011
+        curls = np.zeros(len(s), bool)
+        for c, o in heads + [((0.011, 0.0), (0.0, 1.0))]:
+            d = q - np.array(c)
+            rho = np.hypot(d[:, 0], d[:, 1])
+            ang = np.arctan2(d[:, 1], d[:, 0])
+            for turn in range(2):
+                rs = 0.0015 + 0.0016 * (ang + np.pi + 2 * np.pi * turn)
+                curls |= (np.abs(rho - rs) < 0.0008) & (rs < 0.0095)
+        stem = (np.abs(r - 0.026) < 0.0009) & (np.abs(np.arctan2(v, u)) < 1.2)
+        ring = (np.abs(r - R) < 0.0015) | (np.abs(r - (R - 0.0065)) < 0.001)
+        self.gold(s[line | curls | stem | ring])
+
+    def piece_sleeve(self, sel, p):
+        P = self.td['P'][sel]
+        a, ax = p.axis
+        along = (P - a) @ ax
+        rel = P - (a + along[:, None] * ax)
+        up = normalize(np.array([0.0, 0.0, 1.0]) - ax * ax[2])
+        side = np.cross(ax, up)
+        ang = np.arctan2(rel @ side, rel @ up)
+        d = (p.cuff - a[0]) / ax[0] - along
+        n = fbm(P, 30.0, 2, 13)
+        gather = smoothstep(0.13, 0.015, d)
+        self.height[sel] += 0.0017 * gather * np.sin(16 * ang + 4 * n + 40 * d)
+        hang = np.clip(-np.cos(ang), 0, None) ** 2 * smoothstep(0.0, 0.08, d) * smoothstep(0.42, 0.25, d)
+        self.height[sel] += 0.0013 * hang * np.sin(55 * along + 10 * rel[:, 2] + 3 * n)
+        band = d < 0.028
+        self.albedo[sel[band]] = self.color('robe_band') * (self.albedo[sel[band]] / np.maximum(self.color('robe_celadon'), 1e-4)).mean(1, keepdims=True)
+        self.gold(sel[np.abs(d - 0.026) < 0.0016], 0.0003)
 
     def piece_robe_skirt_f(self, sel, p):
         P = self.td['P'][sel]

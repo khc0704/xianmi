@@ -345,6 +345,7 @@ def coat_torso(body, lm):
     bottom = [i for i in range(len(V)) if V[i, 2] < zmin + 0.004]
     side = min(bottom, key=lambda i: abs(np.arctan2(V[i, 0], -(V[i, 1] - lm.cy)) - np.pi / 2))
     p.seams = seam_path(V, F, low, side)
+    p.medallion = (lm.chest * 0.5 + lm.shoulder * 0.5 - 0.005, 0.072)
     p.orient(body)
     p.mirror_half = True
     p.density = 1.5
@@ -403,13 +404,20 @@ def sleeves(body, lm):
         back = np.clip(np.sin(th), 0, None) * 0.45 + np.clip(np.cos(th), 0, None) * 0.35
         folds = np.sin(6 * th + 3.0 * t) * 0.6 + np.sin(4 * th + 1.3 - 2 * t) * 0.4
         amp = 0.012 * np.sin(np.pi * np.clip(t * 1.05, 0, 1)) ** 1.5 * (t < 0.97)
-        return back * 0.02 * np.sin(np.pi * t) + folds * amp
+        sag = 0.032 * np.clip(-np.cos(th), 0, None) ** 2 * np.sin(np.pi * np.clip((t - 0.12) / 0.83, 0, 1)) ** 0.8
+        gather = 0.006 * smoothstep(0.72, 0.9, t) * (t < 0.97) * np.sin(9 * th + 2.5 * t)
+        return back * 0.02 * np.sin(np.pi * t) + folds * amp + sag + gather
 
-    P, th = arm_rings(body, lm, xs, offs, 14, shape=shape)
+    s = np.concatenate([s[:7], [0.8, 0.85, 0.89, 0.93, 1.0]])
+    xs = x0 + (x1 - x0) * s
+    offs = np.concatenate([offs[:7], [0.038, 0.036, 0.034, 0.03, 0.009]])
+    P, th = arm_rings(body, lm, xs, offs, 18, shape=shape)
     p = grid('sleeve', P, 'robe_celadon', closed=True)
+    p.axis = arm_frame(lm)
+    p.cuff = e + 0.075
     p.orient(body)
     p.mirror_half = True
-    p.density = 1.1
+    p.density = 1.2
     return [p]
 
 

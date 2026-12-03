@@ -185,7 +185,7 @@ def hair_material(path):
     clip.operation = 'ROUND'
     links.new(tex.outputs['Alpha'], clip.inputs[0])
     links.new(clip.outputs[0], bsdf.inputs['Alpha'])
-    bsdf.inputs['Roughness'].default_value = 0.42
+    bsdf.inputs['Roughness'].default_value = 0.55
     m.use_backface_culling = False
     return m
 

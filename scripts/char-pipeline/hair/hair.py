@@ -49,13 +49,19 @@ class Head:
         return az[order], el[order], r[order]
 
     def edge(self, az):
-        if self.line is None:
-            return fallback_hairline(az) - np.radians(2.5)
-        az_s, el_s, r_s = self.line
         az = (az + np.pi) % (2 * np.pi) - np.pi
-        el = np.interp(az, az_s, el_s, period=2 * np.pi)
-        r = np.interp(az, az_s, r_s, period=2 * np.pi)
-        return el - CAP_OVERLAP / r
+        drawn = fallback_hairline(az) - np.radians(2.5)
+        if self.line is None:
+            return drawn
+        az_s, el_s, r_s = self.line
+        lo, hi = az_s[0], az_s[-1]
+        if hi - lo > 2 * np.pi - 0.3:
+            el = np.interp(az, az_s, el_s, period=2 * np.pi)
+            r = np.interp(az, az_s, r_s, period=2 * np.pi)
+            return el - CAP_OVERLAP / r
+        painted = np.interp(az, az_s, el_s) - CAP_OVERLAP / np.interp(az, az_s, r_s)
+        w = smoothstep(lo, lo + 0.25, az) * smoothstep(hi, hi - 0.25, az)
+        return w * painted + (1 - w) * drawn
 
     def dir(self, az, el):
         return np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)])
