@@ -123,9 +123,11 @@ describe('plateau obstacles', () => {
   });
 
   it('keeps the spawn point and the plaza clear', () => {
-    expect(obstacleDistance(0, 0)).toBeGreaterThan(8.5);
-    for (let t = 0; t < Math.PI * 2; t += 0.05) {
-      expect(walkableDistance(Math.cos(t) * 8, Math.sin(t) * 8)).toBeGreaterThan(0.5);
+    expect(obstacleDistance(0, 0)).toBeGreaterThan(2);
+    for (const radius of [1.5, 4.5]) {
+      for (let t = 0; t < Math.PI * 2; t += 0.05) {
+        expect(walkableDistance(Math.cos(t) * radius, Math.sin(t) * radius)).toBeGreaterThan(0.5);
+      }
     }
   });
 

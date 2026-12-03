@@ -157,9 +157,9 @@ interface Slot {
   fade: number;
 }
 
-const WALK = 1.3;
-const JOG = 3.3;
-const SPRINT = 5.2;
+const WALK_SPEED = 0.97;
+const JOG_SPEED = 5.9;
+const JOG_PHASE = -0.05;
 const SHEATHE_AFTER = 8;
 const DRAW_TIME = 0.14;
 const RIDE_SCALE = 1.7;
@@ -167,7 +167,6 @@ const ease = (x: number) => {
   const t = clamp01(x);
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 };
-const tri = (x: number, a: number, b: number, c: number) => (x <= a || x >= c ? 0 : x < b ? (x - a) / (b - a) : (c - x) / (c - b));
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
@@ -207,7 +206,11 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const robeF = bone('robe_f');
   const robeB = bone('robe_b');
   const hairB = bone('hair');
-  const rest = new Map<Object3D, Quaternion>([robeF, robeB, hairB, spine1].map((b) => [b, b.quaternion.clone()]));
+  const pelvis = bone('pelvis');
+  const skirts = (['l', 'r'] as const).map((side) => ({ thigh: bone(`thigh_${side}`), skirt: bone(`skirt_${side}`) }));
+  const rest = new Map<Object3D, Quaternion>(
+    [robeF, robeB, hairB, spine1, ...skirts.flatMap((s) => [s.thigh, s.skirt])].map((b) => [b, b.quaternion.clone()]),
+  );
 
   const runes = new RuneOrbit(seed * Math.PI * 2, 2.2);
   const fx = new Mesh(tpl.fx, tpl.fxMat);
@@ -249,24 +252,26 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   let prevAction: ActionState = 'idle';
   const slots: Slot[] = [];
 
+  const gait = { ground: 1, move: 0, jog: 0, speed: 0 };
+  const updateGait = () => {
+    gait.ground = 1 - ease((flight - 0.55) / 0.45);
+    gait.speed = speed * MOVEMENT.groundSpeed * gait.ground;
+    gait.move = smooth(gait.speed / 0.6);
+    gait.jog = smooth((gait.speed - 1.2) / 2.4);
+  };
+
   const locomotion: Sampler = (_t, out) => {
-    const groundSpeed = speed * MOVEMENT.groundSpeed;
-    const riding = ease((flight - 0.55) / 0.45);
-    const ground = 1 - riding;
-    const idleW = ground * (groundSpeed < 0.3 ? 1 : Math.max(0, 1 - (groundSpeed - 0.3) / (WALK - 0.3)));
-    const walkW = ground * tri(groundSpeed, 0.3, WALK, JOG);
-    const jogW = ground * tri(groundSpeed, WALK, JOG, SPRINT);
-    const sprintW = ground * (groundSpeed <= JOG ? 0 : Math.min(1, (groundSpeed - JOG) / (SPRINT - JOG)));
+    const { ground, move, jog } = gait;
     const d = smooth(drawn);
+    const idleW = ground * (1 - move);
     const push = (clip: ClipName, w: number, time: number) => {
       if (w > 1e-3) out.push({ clip, time, weight: w });
     };
-    push('Idle_Loop', idleW * (1 - d), (clock * 1) % duration('Idle_Loop'));
-    push('Sword_Idle', idleW * d, (clock * 1) % duration('Sword_Idle'));
-    push('Walk_Loop', walkW, phase * duration('Walk_Loop'));
-    push('Jog_Fwd_Loop', jogW, phase * duration('Jog_Fwd_Loop'));
-    push('Sprint_Loop', sprintW, phase * duration('Sprint_Loop'));
-    push('Idle_Loop', riding, (clock * 0.6) % duration('Idle_Loop'));
+    push('Idle_Loop', idleW * (1 - d), clock % duration('Idle_Loop'));
+    push('Sword_Idle', idleW * d, clock % duration('Sword_Idle'));
+    push('Walk_Loop', ground * move * (1 - jog), phase * duration('Walk_Loop'));
+    push('Jog_Fwd_Loop', ground * move * jog, ((phase + JOG_PHASE + 1) % 1) * duration('Jog_Fwd_Loop'));
+    push('Fly', 1 - ground, (clock * 0.8) % duration('Fly'));
   };
 
   const reaction = (s: ActionState): [string, Sampler, number] => {
@@ -347,13 +352,38 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
     sword.matrixWorld.multiplyMatrices(root.matrixWorld, sword.matrix);
   };
 
-  const secondary = (dt: number) => {
+  const pelvisRest = new Quaternion()
+    .copy(pelvis.parent!.parent!.quaternion)
+    .multiply(pelvis.parent!.quaternion)
+    .multiply(pelvis.quaternion)
+    .invert();
+  const pelvisNow = new Quaternion();
+  const up = new Vector3();
+  const swing = [new Quaternion(), new Quaternion()];
+
+  const dressPhysics = (rolling: boolean) => {
+    pelvisNow.copy(pelvis.parent!.parent!.quaternion).multiply(pelvis.parent!.quaternion).multiply(pelvis.quaternion).multiply(pelvisRest);
+    up.set(0, 1, 0).applyQuaternion(pelvisNow);
+    const flare = 0.5 + 0.5 * smooth((up.y + 0.2) / 0.8);
+    skirts.forEach(({ thigh, skirt }, i) => {
+      const dq = swing[i]!.copy(rest.get(thigh)!).invert().premultiply(thigh.quaternion);
+      const angle = 2 * Math.acos(Math.min(1, Math.abs(dq.w)));
+      const k = rolling ? 0.9 : 0.6;
+      const limit = rolling ? 2.2 : 0.8;
+      qa.identity().slerp(dq, angle > 1e-4 ? Math.min(k, limit / angle) : k);
+      skirt.quaternion.copy(qa).multiply(rest.get(skirt)!);
+      const tuck = flare * (1 - 0.35 * smooth((angle - 0.6) / 1.2));
+      skirt.scale.set(tuck, 1, tuck);
+    });
     const run = speed * (1 - ease(flight));
     const wave = Math.sin(clock * 9 + seed * 5) * 0.06 * (0.3 + run);
-    robeB.quaternion.copy(rest.get(robeB)!).multiply(qa.setFromAxisAngle(X, -(0.35 * run + wave + 0.25 * ease(flight))));
-    robeF.quaternion.copy(rest.get(robeF)!).multiply(qa.setFromAxisAngle(X, 0.12 * run - wave * 0.4));
-    hairB.quaternion.copy(rest.get(hairB)!).multiply(qa.setFromAxisAngle(X, -(0.4 * run + 0.06 * Math.sin(clock * 1.7)) - 0.2 * ease(flight)));
-    void dt;
+    qb.slerpQuaternions(swing[0]!, swing[1]!, 0.5);
+    qa.identity().slerp(qb, 0.4);
+    robeB.quaternion.copy(qa).multiply(q.setFromAxisAngle(X, -(0.35 * run + wave + 0.25 * ease(flight)))).multiply(rest.get(robeB)!);
+    robeF.quaternion.copy(qa).multiply(q.setFromAxisAngle(X, 0.12 * run - wave * 0.4)).multiply(rest.get(robeF)!);
+    robeB.scale.set(flare, 1, flare);
+    robeF.scale.set(flare, 1, flare);
+    hairB.quaternion.copy(rest.get(hairB)!).multiply(q.setFromAxisAngle(X, -(0.4 * run + 0.06 * Math.sin(clock * 1.7)) - 0.2 * ease(flight)));
   };
 
   const update = (dt: number, state: CharacterAnimState) => {
@@ -364,18 +394,10 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
     const rate = state.flying ? 1 / 0.42 : 1 / 0.55;
     flight = state.flying ? Math.min(1, flight + dt * rate) : Math.max(0, flight - dt * rate);
 
-    const groundSpeed = speed * MOVEMENT.groundSpeed;
-    const wWalk = tri(groundSpeed, 0.3, WALK, JOG);
-    const wJog = tri(groundSpeed, WALK, JOG, SPRINT);
-    const wSprint = groundSpeed <= JOG ? 0 : Math.min(1, (groundSpeed - JOG) / (SPRINT - JOG));
-    const sum = wWalk + wJog + wSprint;
-    if (sum > 1e-3) {
-      const cyc =
-        (wWalk * Math.max(0.7, groundSpeed / WALK)) / duration('Walk_Loop') +
-        (wJog * Math.max(0.7, groundSpeed / JOG)) / duration('Jog_Fwd_Loop') +
-        (wSprint * Math.max(0.8, groundSpeed / SPRINT)) / duration('Sprint_Loop');
-      phase = (phase + (dt * cyc) / sum) % 1;
-    }
+    updateGait();
+    const natural = WALK_SPEED + (JOG_SPEED - WALK_SPEED) * gait.jog;
+    const cycle = duration('Walk_Loop') + (duration('Jog_Fwd_Loop') - duration('Walk_Loop')) * gait.jog;
+    phase = (phase + (dt * Math.min(1.5, Math.max(0.5, gait.speed / natural))) / cycle) % 1;
 
     const combat = s.action !== 'idle' && s.action !== 'move';
     sinceCombat = combat ? 0 : sinceCombat + dt;
@@ -448,9 +470,9 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
       a.time = Math.min(Math.max(0, smp.time), duration(smp.clip) - 1e-4);
       a.setEffectiveWeight(smp.weight);
     }
-    for (const [b, r] of rest) if (b === spine1) b.quaternion.copy(r);
+    spine1.quaternion.copy(rest.get(spine1)!);
     mixer.update(0);
-    secondary(dt);
+    dressPhysics(s.action === 'dodge');
 
     const f = ease(flight);
     if (f > 0) spine1.quaternion.multiply(qa.setFromAxisAngle(X, 0.12 * f * speed));

@@ -78,7 +78,18 @@ export function rimDistance(x: number, z: number): number {
   return rimAt(dir).radius - r;
 }
 
-export type PlateauPropKind = 'gate' | 'pavilion' | 'lantern' | 'boulder' | 'pine' | 'peach' | 'bamboo';
+export type PlateauPropKind =
+  | 'gate'
+  | 'pavilion'
+  | 'lantern'
+  | 'boulder'
+  | 'pine'
+  | 'peach'
+  | 'bamboo'
+  | 'stele'
+  | 'flagpole'
+  | 'ding'
+  | 'terrace';
 
 export interface PlateauProp {
   readonly kind: PlateauPropKind;
@@ -106,14 +117,21 @@ export const PLATEAU_PROPS: readonly PlateauProp[] = [
   prop('lantern', 10.9, -3.98, 0.35),
   prop('lantern', 11.08, 3.43, -0.3),
   prop('lantern', -11.08, 3.43, -2.84),
+  prop('ding', 1.7, -2.6, 0.3),
+  prop('flagpole', -5.9, -2.4, 0),
+  prop('flagpole', 5.9, -2.4, Math.PI),
+  prop('stele', -7.4, 1.6, -0.35, 0.88),
+  prop('stele', 7.4, 1.6, 0.35, 0.88),
+  prop('terrace', 7.2, -17, 0),
   prop('boulder', -13.5, -0.5, 0.7, 2.6),
   prop('boulder', 13.8, 0.8, 3.1, 3),
   prop('boulder', -9.5, -14.5, 5.5, 2.2),
-  prop('boulder', 7.5, -15, 7.9, 1.8),
   prop('boulder', -15.5, 9, 10.3, 2.4),
   prop('boulder', 16, 8.5, 12.7, 2),
   prop('pine', -15.5, 4, 0.49, 0.75),
   prop('pine', 16.5, -1.5, 2.58, 0.75),
+  prop('pine', -10.3, -2.6, 1.9, 0.82),
+  prop('pine', 10.4, -6.6, 4.1, 0.86),
   prop('pine', -19.96, -38.42, 4.68, 1.16),
   prop('pine', 10.5, -40.97, 5.5, 0.96),
   prop('pine', 40.08, -28.61, 1.14, 1.08),
@@ -129,7 +147,7 @@ export const PLATEAU_PROPS: readonly PlateauProp[] = [
   prop('pine', -49, -18, 3.53, 1.04),
   prop('pine', 12, -36, 5.5, 1.03),
   prop('peach', 12.5, 9.5, 0.96, 1.05),
-  prop('peach', -12.5, 10.5, 2.16, 1.05),
+  prop('peach', -11.2, -8.6, 2.16, 1.05),
   prop('peach', -26, -12, 2.25, 1.05),
   prop('peach', 27, -15, 4.02, 1.11),
   prop('peach', -30, 13, 3.4, 1),
@@ -146,23 +164,39 @@ export const PLATEAU_PROPS: readonly PlateauProp[] = [
 
 export const GATE_PILLAR_OFFSET = 2.2;
 
-const OBSTACLE_RADIUS: Record<Exclude<PlateauPropKind, 'gate'>, number> = {
+/** Rock terrace footprint as overlapping circles in the prop's local frame (x east, z south at yaw 0). */
+export const TERRACE_LOBES: readonly Obstacle[] = [
+  { x: 0, z: 0, r: 3.4 },
+  { x: 2.7, z: 0.7, r: 2.9 },
+  { x: -3.3, z: 0.6, r: 2.6 },
+  { x: 4.4, z: -2.6, r: 2.9 },
+  { x: -1, z: -3.4, r: 3 },
+];
+
+const OBSTACLE_RADIUS: Record<Exclude<PlateauPropKind, 'gate' | 'terrace'>, number> = {
   pavilion: 3.1,
   lantern: 0.45,
   boulder: 0.42,
   pine: 0.55,
   peach: 0.5,
   bamboo: 0.9,
+  stele: 0.62,
+  flagpole: 0.35,
+  ding: 0.85,
 };
 
+function local(p: PlateauProp, x: number, z: number, r: number): Obstacle {
+  const c = exactCos(p.yaw);
+  const s = exactSin(p.yaw);
+  return { x: p.x + (x * c + z * s) * p.size, z: p.z + (-x * s + z * c) * p.size, r: r * p.size };
+}
+
 function obstaclesOf(p: PlateauProp): Obstacle[] {
-  if (p.kind !== 'gate') return [{ x: p.x, z: p.z, r: OBSTACLE_RADIUS[p.kind] * p.size }];
-  const ox = exactCos(p.yaw) * GATE_PILLAR_OFFSET;
-  const oz = -exactSin(p.yaw) * GATE_PILLAR_OFFSET;
-  return [
-    { x: p.x - ox, z: p.z - oz, r: 0.55 },
-    { x: p.x + ox, z: p.z + oz, r: 0.55 },
-  ];
+  if (p.kind === 'gate') {
+    return [local(p, -GATE_PILLAR_OFFSET, 0, 0.55), local(p, GATE_PILLAR_OFFSET, 0, 0.55)];
+  }
+  if (p.kind === 'terrace') return TERRACE_LOBES.map((l) => local(p, l.x, l.z, l.r));
+  return [{ x: p.x, z: p.z, r: OBSTACLE_RADIUS[p.kind] * p.size }];
 }
 
 export const PLATEAU_OBSTACLES: readonly Obstacle[] = PLATEAU_PROPS.flatMap(obstaclesOf);

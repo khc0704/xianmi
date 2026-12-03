@@ -283,10 +283,11 @@ export const jsonCodec: Codec = {
           `"ents":[${msg.ents.map((v) => cachedJson(v, packView)).join(',')}],` +
           `"cs":[${msg.cs.map((c) => cachedJson(c, packCombat)).join(',')}],` +
           `"ev":[${msg.ev.map((e) => eventJson(e, msg.tick)).join(',')}]` +
-          (msg.rt && msg.rt.length > 0 ? `,"rt":${JSON.stringify(msg.rt.map((r) => [r.h, r.every]))}}` : '}')
+          (msg.rt && msg.rt.length > 0 ? `,"rt":${JSON.stringify(msg.rt.map((r) => [r.h, r.every]))}` : '') +
+          (msg.lv && msg.lv.length > 0 ? `,"lv":${JSON.stringify(msg.lv)}` : '') +
+          (msg.en && msg.en.length > 0 ? `,"en":${JSON.stringify(msg.en.map(packEnter))}` : '') +
+          '}'
         );
-      case 'enter':
-        return `{"t":"enter","tick":${JSON.stringify(msg.tick)},"ents":${JSON.stringify(msg.ents.map(packEnter))}}`;
       default:
         return JSON.stringify(msg);
     }
@@ -308,8 +309,7 @@ export const jsonCodec: Codec = {
       const tick = raw.tick;
       if (Array.isArray(raw.ev)) raw.ev = raw.ev.map((e: unknown) => unpackEvent(e, tick));
       if (Array.isArray(raw.rt)) raw.rt = raw.rt.map(unpackRate);
-    } else if (raw.t === 'enter' && Array.isArray(raw.ents)) {
-      raw.ents = raw.ents.map(unpackEnter);
+      if (Array.isArray(raw.en)) raw.en = raw.en.map(unpackEnter);
     }
     return raw;
   },

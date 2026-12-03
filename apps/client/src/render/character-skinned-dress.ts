@@ -75,24 +75,21 @@ function skirt(r: DressRig): BufferGeometry {
     return p.z < 0 ? S.robeShade : S.robe;
   });
   const pelvis = r.bone('pelvis');
-  const thighL = r.bone('thigh_l');
-  const thighR = r.bone('thigh_r');
+  const thighL = r.bone('skirt_l');
+  const thighR = r.bone('skirt_r');
   const robeF = r.bone('robe_f');
   const robeB = r.bone('robe_b');
   return skinBy(g, (p) => {
-    const h = ss(top - 0.08, hem + 0.1, p.y);
+    const h = ss(top - 0.02, top - 0.32, p.y);
     const rad = Math.hypot(p.x, p.z / 0.84) || 1;
-    const side = p.x / rad;
     const front = p.z / 0.84 / rad;
-    const left = ss(-0.55, 0.55, side);
-    const leg = h * 0.5 * (1 - 0.6 * Math.abs(front));
-    const back = h * 0.5 * ss(0.1, 0.85, -front);
-    const fwd = h * 0.3 * ss(0.1, 0.85, front);
+    const left = ss(-0.55, 0.55, p.x / rad);
+    const panel = 0.6 * Math.max(ss(0.2, 0.9, front), ss(0.2, 0.9, -front));
     const inf: Influences = [
-      [pelvis, Math.max(0, 1 - leg - back - fwd)],
-      [thighL, leg * left],
-      [thighR, leg * (1 - left)],
-      [back > fwd ? robeB : robeF, Math.max(back, fwd)],
+      [pelvis, 1 - h],
+      [thighL, h * (1 - panel) * left],
+      [thighR, h * (1 - panel) * (1 - left)],
+      [front > 0 ? robeF : robeB, h * panel],
     ];
     return inf;
   });

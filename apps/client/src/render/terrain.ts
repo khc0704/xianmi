@@ -55,7 +55,7 @@ import {
 } from './surfaces';
 import type { PbrMaps } from './assets';
 import { colorUniform } from './materials';
-import { pavingTSL } from './courtyard';
+import { pavingTSL, plazaGround } from './courtyard';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
 
 type FloatNode = Node<'float'>;
@@ -287,15 +287,7 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
 
   const pave = pavingTSL(p, { distance: wd, side: step(0, st.s) });
   const dry = smoothstep(0.4, 0.8, wd);
-  const stoneId = vec2(pave.tone.mul(7.31), pave.tone.mul(3.17));
-  const marble = pbrLayer(maps.marble, groundUV(6.5).add(stoneId), opts);
-  const marbleTone = { ...marble, color: marble.color.mul(mix(float(0.88), float(1.05), pave.tone)) };
-  const mortar = { ...dirt, color: mix(dirt.color.mul(0.5), surfaceColor('moss').mul(0.7), n3) };
-  const plaza = pave.plaza;
-  const kerbStone = { ...marbleTone, color: marbleTone.color.mul(0.78) };
-  ground = { ...ground, ao: ground.ao.mul(float(1).sub(pave.apron.mul(0.45))) };
-  ground = mixLayers(ground, mortar, plaza);
-  ground = mixLayers(ground, mixLayers(marbleTone, kerbStone, pave.kerb), pave.stone.mul(plaza));
+  ground = plazaGround(ground, { pave, marble: maps.marble, dirt, waterDistance: wd, normals });
   const flag = pbrLayer(maps.flag, groundUV(2.6), { ...opts, tint: colorUniform(new Color(0.8, 0.82, 0.86)) });
   const pathEdge = smoothstep(0.0, 0.25, pave.path.mul(n3.mul(0.6).add(0.7)).sub(0.3));
   ground = mixLayers(ground, flag, pathEdge.mul(dry).mul(float(1).sub(pave.plaza)));

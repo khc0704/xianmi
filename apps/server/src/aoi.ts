@@ -44,18 +44,19 @@ export class SpatialGrid<T extends GridItem> {
     item.cellKey = Number.NaN;
   }
 
-  query(x: number, z: number, radius: number, out: T[]): T[] {
+  query(x: number, z: number, radius: number, out: T[]): number {
     const x0 = this.cellOf(x - radius);
     const x1 = this.cellOf(x + radius);
     const z0 = this.cellOf(z - radius);
     const z1 = this.cellOf(z + radius);
+    let n = 0;
     for (let cx = x0; cx <= x1; cx++) {
       for (let cz = z0; cz <= z1; cz++) {
         const set = this.cells.get(key(cx, cz));
-        if (set) for (const item of set) out.push(item);
+        if (set) for (const item of set) out[n++] = item;
       }
     }
-    return out;
+    return n;
   }
 
   get cellCount(): number {
@@ -63,9 +64,9 @@ export class SpatialGrid<T extends GridItem> {
   }
 }
 
-export function selectNearest<T>(items: T[], dist: number[], k: number): void {
+export function selectNearest<T>(items: T[], dist: Float64Array, count: number, k: number): void {
   let lo = 0;
-  let hi = items.length - 1;
+  let hi = count - 1;
   while (lo < hi) {
     const pivot = dist[(lo + hi) >> 1]!;
     let i = lo;
@@ -74,7 +75,9 @@ export function selectNearest<T>(items: T[], dist: number[], k: number): void {
       while (dist[i]! < pivot) i++;
       while (dist[j]! > pivot) j--;
       if (i <= j) {
-        swap(dist, i, j);
+        const d = dist[i]!;
+        dist[i] = dist[j]!;
+        dist[j] = d;
         swap(items, i, j);
         i++;
         j--;

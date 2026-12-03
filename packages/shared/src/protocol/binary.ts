@@ -32,8 +32,6 @@ const MSG = {
   auto: 4,
   welcome: 16,
   snap: 17,
-  enter: 18,
-  leave: 19,
   pong: 20,
   error: 21,
 } as const;
@@ -42,6 +40,7 @@ const JSON_BODY_TYPES: ReadonlySet<number> = new Set([MSG.hello, MSG.welcome, MS
 const MAX_JSON_BODY_BYTES = 4096;
 const MAX_ID_BYTES = 256;
 const MAX_VARINT_BYTES = 8;
+const FRAME_SLAB_BYTES = 64 * 1024;
 
 const INPUT_FLIGHT = 1;
 const INPUT_AIM = 2;
@@ -142,6 +141,27 @@ class Writer {
 
   finish(): Uint8Array {
     return this.buf.slice(0, this.n);
+  }
+
+  finishInto(slab: FrameSlab): Uint8Array {
+    return slab.copy(this.buf, this.n);
+  }
+}
+
+class FrameSlab {
+  private buf = new ArrayBuffer(0);
+  private used = 0;
+
+  copy(src: Uint8Array, n: number): Uint8Array {
+    if (n > FRAME_SLAB_BYTES / 8) return src.slice(0, n);
+    if (this.used + n > this.buf.byteLength) {
+      this.buf = new ArrayBuffer(FRAME_SLAB_BYTES);
+      this.used = 0;
+    }
+    const out = new Uint8Array(this.buf, this.used, n);
+    out.set(n === src.length ? src : src.subarray(0, n));
+    this.used += (n + 7) & ~7;
+    return out;
   }
 }
 
@@ -301,6 +321,7 @@ function writeSkill(w: Writer, id: string): void {
 
 const scratch = new Writer();
 const frame = new Writer();
+const frames = new FrameSlab();
 const viewBodies = new WeakMap<EntityView, Uint8Array>();
 const combatBodies = new WeakMap<CombatView, Uint8Array>();
 const eventTails = new WeakMap<NetEvent, Uint8Array>();
@@ -584,6 +605,13 @@ function writeSnapshot(w: Writer, msg: Extract<S2CMessage, { t: 'snap' }>): void
     prev = writeHandleDelta(w, r.h, prev);
     w.u8(r.every);
   }
+  const lv = msg.lv ?? [];
+  w.uv(lv.length);
+  prev = 0;
+  for (const h of lv) prev = writeHandleDelta(w, h, prev);
+  const en = msg.en ?? [];
+  w.uv(en.length);
+  for (const e of en) writeEnter(w, e);
 }
 
 function readSnapshot(r: Reader): unknown {
@@ -610,6 +638,19 @@ function readSnapshot(r: Reader): unknown {
       rt.push({ h, every: r.u8() });
     }
     msg.rt = rt;
+  }
+  const lvCount = r.count(LIMITS.maxEntitiesPerMessage);
+  if (lvCount > 0) {
+    const lv: number[] = [];
+    h = 0;
+    for (let n = lvCount; n > 0; n--) lv.push((h += r.zz()));
+    msg.lv = lv;
+  }
+  const enCount = r.count(LIMITS.maxEntitiesPerMessage);
+  if (enCount > 0) {
+    const en: EntityEnter[] = [];
+    for (let n = enCount; n > 0; n--) en.push(readEnter(r));
+    msg.en = en;
   }
   return msg;
 }
@@ -701,18 +742,6 @@ function encode(msg: C2SMessage | S2CMessage): Uint8Array {
     case 'snap':
       writeSnapshot(w, msg);
       break;
-    case 'enter':
-      w.u8(MSG.enter);
-      w.uv(msg.tick);
-      w.uv(msg.ents.length);
-      for (const e of msg.ents) writeEnter(w, e);
-      break;
-    case 'leave':
-      w.u8(MSG.leave);
-      w.uv(msg.tick);
-      w.uv(msg.hs.length);
-      for (const h of msg.hs) w.uv(h);
-      break;
     case 'pong':
       w.u8(MSG.pong);
       w.uv(msg.id);
@@ -737,7 +766,7 @@ function encode(msg: C2SMessage | S2CMessage): Uint8Array {
       writeJsonBody(w, MSG[msg.t], msg);
       break;
   }
-  return w.finish();
+  return w.finishInto(frames);
 }
 
 function decodeFrame(data: Uint8Array): unknown {
@@ -752,20 +781,6 @@ function decodeFrame(data: Uint8Array): unknown {
     case MSG.snap:
       msg = readSnapshot(r);
       break;
-    case MSG.enter: {
-      const tick = r.uv();
-      const ents: EntityEnter[] = [];
-      for (let n = r.count(LIMITS.maxEntitiesPerMessage); n > 0; n--) ents.push(readEnter(r));
-      msg = { t: 'enter', tick, ents };
-      break;
-    }
-    case MSG.leave: {
-      const tick = r.uv();
-      const hs: number[] = [];
-      for (let n = r.count(LIMITS.maxEntitiesPerMessage); n > 0; n--) hs.push(r.uv());
-      msg = { t: 'leave', tick, hs };
-      break;
-    }
     case MSG.pong:
       msg = { t: 'pong', id: r.uv(), ct: r.f64(), st: r.f64() };
       break;

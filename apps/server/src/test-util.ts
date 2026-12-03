@@ -1,4 +1,4 @@
-import { jsonCodec, type S2CMessage } from '@xianmi/shared/protocol';
+import { jsonCodec, type EntityEnter, type S2CMessage } from '@xianmi/shared/protocol';
 import { DEFAULT_CONFIG, type ServerConfig } from './config';
 import type { ClientSink, ZoneRoomOptions } from './zone-room';
 
@@ -29,6 +29,14 @@ export class RecordingSink implements ClientSink {
 
   of<T extends S2CMessage['t']>(t: T): Array<Extract<S2CMessage, { t: T }>> {
     return this.messages.filter((m): m is Extract<S2CMessage, { t: T }> => m.t === t);
+  }
+
+  entered(): EntityEnter[] {
+    return this.of('snap').flatMap((m) => m.en ?? []);
+  }
+
+  left(): number[] {
+    return this.of('snap').flatMap((m) => m.lv ?? []);
   }
 
   lastSnap(): Extract<S2CMessage, { t: 'snap' }> | undefined {

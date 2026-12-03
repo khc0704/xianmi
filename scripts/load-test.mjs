@@ -155,14 +155,6 @@ class Bot {
         this.x = m.state.x;
         this.z = m.state.z;
         return;
-      case 'enter':
-        for (const e of m.ents) {
-          this.ents.set(e.view.h, { x: e.view.x, z: e.view.z, enemy: e.team === 'enemy', alive: e.combat.hp > 0 && e.combat.action !== 'dead' });
-        }
-        return;
-      case 'leave':
-        for (const h of m.hs) this.ents.delete(h);
-        return;
       case 'snap':
         this.onSnap(m);
         return;
@@ -178,6 +170,10 @@ class Bot {
 
   onSnap(m) {
     this.snaps++;
+    for (const h of m.lv ?? []) this.ents.delete(h);
+    for (const e of m.en ?? []) {
+      this.ents.set(e.view.h, { x: e.view.x, z: e.view.z, enemy: e.team === 'enemy', alive: e.combat.hp > 0 && e.combat.action !== 'dead' });
+    }
     this.snapTick = m.tick;
     this.x = m.you.state.x;
     this.z = m.you.state.z;
@@ -361,6 +357,7 @@ async function main() {
     tickLateMs: { p50: w.tickLateMs.p50, p99: w.tickLateMs.p99, max: w.tickLateMs.max },
     tickBudgetUsedP99: w.tickMs.p99 / TICK_MS,
     simMs: { p50: w.simMs.p50, p99: w.simMs.p99, max: w.simMs.max },
+    gc: w.gc,
     netMs: { p50: w.netMs.p50, p99: w.netMs.p99, max: w.netMs.max },
     serverCpuPercent: w.cpuPercent,
     serverRssMb: m.memoryMb.rss,
@@ -391,8 +388,10 @@ async function main() {
       viewBehind: c['input.viewtick_behind'] ?? 0,
     },
     downBytesByType: Object.fromEntries(
-      ['snap', 'enter', 'leave', 'pong'].map((t) => [t, (c[`net.out.bytes.${t}`] ?? 0) / Math.max(1, alive.length) / seconds / 1024]),
+      ['snap', 'pong'].map((t) => [t, (c[`net.out.bytes.${t}`] ?? 0) / Math.max(1, alive.length) / seconds / 1024]),
     ),
+    framesPerSnapshot: (c['net.out.msgs'] ?? 0) / Math.max(1, c['snap.sent'] ?? 1),
+    aoiChurnPerSnapshot: ((c['aoi.enter'] ?? 0) + (c['aoi.leave'] ?? 0)) / Math.max(1, c['snap.sent'] ?? 1),
     inputs: { overflow: c['input.overflow'] ?? 0, stale: c['input.stale'] ?? 0 },
     snapshotsSkippedCongested: c['snap.skipped_congested'] ?? 0,
     tickOverrunSkipped: c['tick.overrun_skipped'] ?? 0,
@@ -412,11 +411,13 @@ async function main() {
       `  sim ms     p50 ${fmt(result.simMs.p50, 3)}  p99 ${fmt(result.simMs.p99, 3)}  max ${fmt(result.simMs.max, 3)}`,
       `  net ms     p50 ${fmt(result.netMs.p50, 3)}  p99 ${fmt(result.netMs.p99, 3)}  max ${fmt(result.netMs.max, 3)}`,
       `tick late ms p50 ${fmt(result.tickLateMs.p50)}  p99 ${fmt(result.tickLateMs.p99)}  max ${fmt(result.tickLateMs.max)}`,
+      `gc           ${result.gc.count} pauses, ${fmt(result.gc.totalMs, 0)} ms total (${fmt(result.gc.sharePercent, 1)}% of wall), max ${fmt(result.gc.maxMs)} ms`,
       `server       cpu ${fmt(result.serverCpuPercent, 1)}% of one core, rss ${fmt(result.serverRssMb, 0)} MB`,
       `down/client  ${fmt(result.downKBpsPerClient.serverMeasured)} KB/s (server)  ${fmt(result.downKBpsPerClient.botMeasuredMean)} KB/s mean, ${fmt(result.downKBpsPerClient.botMeasuredP99)} KB/s p99 (bots)`,
       `up/client    ${fmt(result.upKBpsPerClient)} KB/s`,
       `  by type    ${Object.entries(result.downBytesByType).map(([t, v]) => `${t} ${fmt(v)}`).join(', ')} KB/s`,
       `snapshots    ${fmt(result.snapshotsPerClientPerS, 1)}/s per client, ${fmt(result.avgEntitiesPerSnapshot, 1)} views + ${fmt(result.combat.combatViewsPerSnapshot, 1)} combat views + ${fmt(result.combat.eventsPerSnapshot, 1)} events per snapshot`,
+      `             ${fmt(result.framesPerSnapshot, 2)} frames sent per snapshot (incl. pongs), ${fmt(result.aoiChurnPerSnapshot, 2)} AOI enters+leaves per snapshot`,
       `combat       ${result.combat.enemiesAlive} enemies alive / ${result.combat.entities} entities; ${fmt(result.combat.hitsPerS, 1)} hits/s, ${fmt(result.combat.killsPerS, 1)} kills/s, ${fmt(result.combat.skillStartsPerS, 1)} skill starts/s, ${fmt(result.combat.enemiesSpawnedPerS, 1)} spawns/s, ${result.combat.playerDeaths} player deaths`,
       `             bots fighting ${fmt(result.combat.botsInCombatPct, 0)}% of ticks, own hits seen ${fmt(result.combat.ownHitsSeenPerBotPerS)}/s per bot, lag-comp clamps ${result.combat.lagcompClamped}, stale view claims ${result.combat.viewBehind}`,
       `rtt ms       p50 ${fmt(result.rttMs.p50)}  p99 ${fmt(result.rttMs.p99)} (loopback, includes generator queueing; server ws-ping p50 ${fmt(result.rttMs.serverProbeP50)})`,

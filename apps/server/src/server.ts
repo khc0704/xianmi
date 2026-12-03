@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { PerformanceObserver } from 'node:perf_hooks';
 import { binaryCodec, jsonCodec, type Codec } from '@xianmi/shared/protocol';
 import type { ServerConfig } from './config';
 import { Gateway } from './gateway';
@@ -42,6 +43,7 @@ export interface MetricsReport {
     simMs: ReturnType<SampleWindow['summary']>;
     netMs: ReturnType<SampleWindow['summary']>;
     rttMs: ReturnType<SampleWindow['summary']>;
+    gc: ReturnType<Metrics['gcSummary']>;
     counters: Record<string, number>;
   };
   counters: Record<string, number>;
@@ -55,6 +57,11 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
   const recentTickMs = new SampleWindow(4096);
   const world = new World(cfg, log, metrics, opts.random);
   const startedAt = performance.now();
+
+  const gcObserver = new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) metrics.gcMs.add(e.duration);
+  });
+  gcObserver.observe({ entryTypes: ['gc'] });
 
   const ticker = new FixedTicker({
     periodMs: 1000 / cfg.tickRate,
@@ -102,6 +109,7 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
         simMs: metrics.simMs.summary(),
         netMs: metrics.netMs.summary(),
         rttMs: metrics.rttMs.summary(),
+        gc: metrics.gcSummary(w.seconds),
         counters: w.counters,
       },
       counters: metrics.counters.snapshot(),
@@ -173,6 +181,7 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
       closed = true;
       if (statsTimer) clearInterval(statsTimer);
       ticker.stop();
+      gcObserver.disconnect();
       gateway.close();
       http.closeAllConnections?.();
       await new Promise<void>((resolve) => http.close(() => resolve()));

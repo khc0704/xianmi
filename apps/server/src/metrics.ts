@@ -55,6 +55,7 @@ export class Metrics {
   readonly simMs = new SampleWindow();
   readonly netMs = new SampleWindow();
   readonly rttMs = new SampleWindow(4096);
+  readonly gcMs = new SampleWindow(4096);
   private windowStart: number;
   private windowBase: Record<string, number> = {};
   private windowCpu = process.cpuUsage();
@@ -73,9 +74,16 @@ export class Metrics {
     this.simMs.reset();
     this.netMs.reset();
     this.rttMs.reset();
+    this.gcMs.reset();
     this.windowStart = this.now();
     this.windowBase = this.counters.snapshot();
     this.windowCpu = process.cpuUsage();
+  }
+
+  gcSummary(seconds: number): { count: number; totalMs: number; maxMs: number; sharePercent: number } {
+    const s = this.gcMs.summary();
+    const totalMs = s.mean * s.count;
+    return { count: s.count, totalMs, maxMs: s.max, sharePercent: seconds > 0 ? (totalMs / (seconds * 1000)) * 100 : 0 };
   }
 
   window(): { seconds: number; cpuPercent: number; counters: Record<string, number> } {

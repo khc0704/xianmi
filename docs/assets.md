@@ -1,6 +1,6 @@
 # 素材清冊與管線
 
-> 最後更新：2026-12-02。所有第三方素材都記在這裡；沒有登記的素材不准進 repo。
+> 最後更新：2026-12-03。所有第三方素材都記在這裡；沒有登記的素材不准進 repo。
 
 ## 規則
 
@@ -14,6 +14,7 @@
 - 材質：Poly Haven 1K JPG（diff / nor_gl / arm）→ WebP（品質 82 / 90 / 85）。`arm` = R 環境光遮蔽、G 粗糙度、B 金屬度，對應 three.js 的 `aoMap`、`roughnessMap`、`metalnessMap`。法線貼圖是 OpenGL 方向（+Y）。
 - 模型：Poly Haven 1K glTF → `gltf-transform optimize <in>.gltf <out>.glb --texture-compress webp --texture-size 512 --compress meshopt --simplify true --simplify-ratio <約 1 萬面 / 原面數> --simplify-error 0.002`（`@gltf-transform/cli@4`，只在處理時用 npx 執行，不是專案相依）。
 - 載入：`GLTFLoader` + `MeshoptDecoder`（three.js 內附 addon）。three 的 addon 會匯入裸 `three`，所以 `apps/client/vite.config.ts` 把 `three` 別名到 `three/webgpu`，避免載入兩份 three.js。
+- 修士模型＋動作 `characters/cultivator.glb`：來源是 OpenGameArt 的兩個 Standard 壓縮包（`universal_animation_librarystandard.zip` 內 `Godot/AnimationLibrary_Godot_Standard.glb`，`universal_animation_library_2standard.zip` 內 `Unreal-Godot/UAL2_Standard.glb`）。在 scratchpad 建工具目錄 `npm i @gltf-transform/core@4.5.1 @gltf-transform/extensions@4.5.1 @gltf-transform/functions@4.5.1 meshoptimizer@1.3.0`（不是專案相依），再執行 `node scripts/build-cultivator-glb.mjs <工具目錄> <UAL1 glb> <UAL2 glb> apps/client/public/assets/characters/cultivator.glb`。腳本保留 UAL2 的人體模型與骨架，只留下 `character-skinned-assets.ts` 的 `CLIPS` 用到的動作（先找 UAL2、再找 UAL1），把 UAL1 的 `DEF-*` 骨名改成 UAL2 骨名，刪掉 `root` 位移（根部位移）、手指與 leaf 骨的軌道、以及整段等於靜止姿勢的軌道，再 `resample → prune → dedup → meshopt(high)`。輸出是決定性的（同樣輸入得到同樣位元組）。原本的 `ual1.glb` + `ual2.glb` 共 3.79 MB，衍生檔 294 KB。改 `CLIPS` 時要同步改腳本的清單並重跑。
 - 天空光照：Poly Haven 1K `.hdr`，用於環境光（IBL），不直接當背景。
 - 字體：SIL OFL 1.1 可用（可商用、可修改；改作須附授權全文與原著作權聲明，不得單獨販售字型）。HUD 子集字由 `node scripts/build-hud-font.mjs` 從 `@fontsource/lxgw-wenkai-tc` 的 700 分段產生，輸出到 `apps/client/src/ui/fonts/`（由 Vite 打包，不放 `public/`），授權全文 `OFL.txt` 放在同一目錄；細節見 `docs/tech/ui.md`。
 
@@ -57,7 +58,6 @@
 | 模型 | Chinese Stool | `models/chinese_stool.glb` | Kirill Sannikov | CC0 | https://polyhaven.com/a/chinese_stool |
 | 模型 | Ceramic Vase 01 | `models/ceramic_vase_01.glb` | James Ray Cock | CC0 | https://polyhaven.com/a/ceramic_vase_01 |
 | 模型 | Tree Stump 01 | `models/tree_stump_01.glb` | Rob Tuytel | CC0 | https://polyhaven.com/a/tree_stump_01 |
-| 角色動作 | Universal Animation Library（Quaternius） | `characters/ual1.glb`（人體模型 + 46 個動作：待機、走、跑、翻滾、受擊、死亡、施法、劍擊） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library |
-| 角色動作 | Universal Animation Library 2（Quaternius） | `characters/ual2.glb`（43 個動作：劍三段、連擊、突進斬、格擋、擊退、跳躍） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
+| 角色模型＋動作（衍生） | Universal Animation Library 1 + 2（Quaternius）衍生檔 | `characters/cultivator.glb`（UAL2 人體模型與骨架 + 修士用到的 20 個動作，UAL1 動作已改名對到 UAL2 骨架；294 KB，由 `scripts/build-cultivator-glb.mjs` 產生） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library 、 https://opengameart.org/content/universal-animation-library-2 |
 | 字體 | LXGW WenKai TC Bold 的 HUD 子集（改名 Xianmi HUD Kai） | `apps/client/src/ui/fonts/xianmi-hud-kai-700.woff2`（授權 `apps/client/src/ui/fonts/OFL.txt`） | The LXGW WenKai Project Authors | SIL OFL 1.1 | https://github.com/lxgw/LxgwWenkaiTC |
 | 角色模型 | UAL2 Female Mannequin（Quaternius） | `characters/mannequin_f.glb` | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |

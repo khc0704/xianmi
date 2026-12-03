@@ -225,14 +225,15 @@ function treeMaterial(name: string, bark: SurfaceNodes, positionNode: Node<'vec3
 
 function revealFocus(): Node<'bool'> {
   const target = focusPoint.add(vec3(0, 1, 0));
-  const ray = target.sub(cameraPosition);
-  const len = length(ray);
-  const along = dot(positionWorld.sub(cameraPosition), ray.div(len));
-  const closest = cameraPosition.add(ray.div(len).mul(along));
+  const sight = target.sub(cameraPosition);
+  const len = length(sight);
+  const along = dot(positionWorld.sub(cameraPosition), sight.div(len));
+  const closest = cameraPosition.add(sight.div(len).mul(along));
   const off = length(positionWorld.sub(closest));
   const inFront = step(along, len.sub(0.8));
-  const fade = float(1).sub(smoothstep(0.7, 1.5, off)).mul(inFront).mul(0.9);
-  return hash12(screenCoordinate.xy.floor()).greaterThan(fade);
+  const ray = float(1).sub(smoothstep(0.7, 1.5, off)).mul(inFront).mul(0.9);
+  const foreground = smoothstep(2.5, 5.5, positionWorld.z.sub(focusPoint.z)).mul(smoothstep(0.8, 2.2, positionWorld.y)).mul(0.5);
+  return hash12(screenCoordinate.xy.floor()).greaterThan(max(ray, foreground));
 }
 
 export function buildProps(plan: PropPlan): Props {

@@ -1,6 +1,7 @@
-// Loads the Quaternius universal rig (UAL1 + UAL2), dresses it as the cultivator and prepares in-place clips.
+// Loads the derived Quaternius rig (characters/cultivator.glb), dresses it as the cultivator and prepares its clips.
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
 import {
+  AnimationClip,
   Bone,
   BufferAttribute,
   BufferGeometry,
@@ -9,7 +10,6 @@ import {
   Skeleton,
   SkinnedMesh,
   Vector3,
-  type AnimationClip,
   type KeyframeTrack,
   type MeshBasicNodeMaterial,
   type MeshStandardNodeMaterial,
@@ -27,7 +27,6 @@ export const CLIPS = [
   'Sword_Idle',
   'Walk_Loop',
   'Jog_Fwd_Loop',
-  'Sprint_Loop',
   'Roll',
   'Hit_Chest',
   'Hit_Head',
@@ -45,9 +44,9 @@ export const CLIPS = [
   'NinjaJump_Idle_Loop',
   'Zombie_Idle_Loop',
 ] as const;
-export type ClipName = (typeof CLIPS)[number];
+export type ClipName = (typeof CLIPS)[number] | 'Fly';
 
-export const EXTRA_BONES = ['sword', 'robe_f', 'robe_b', 'hair'] as const;
+const UPPER_BODY = /^(spine_02|spine_03|neck_01|Head|clavicle_|upperarm_|lowerarm_|hand_|thumb_|index_|middle_|ring_|pinky_)/;
 export const BODY_NAME = 'cultivator-body';
 
 export const CULTIVATOR_FX: CreatureFxOptions = {
@@ -78,8 +77,8 @@ export function loadCultivatorTemplate(): Promise<CultivatorTemplate> {
   if (!pending) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    pending = Promise.all([loader.loadAsync(`${URL_BASE}ual2.glb`), loader.loadAsync(`${URL_BASE}ual1.glb`)]).then(([ual2, ual1]) => {
-      ready = buildTemplate(ual2, ual1);
+    pending = loader.loadAsync(`${URL_BASE}cultivator.glb`).then((gltf) => {
+      ready = buildTemplate(gltf);
       return ready;
     });
     pending.catch(() => {
@@ -99,37 +98,6 @@ export function disposeCultivatorTemplate(): void {
   pending = null;
 }
 
-const UAL1_SIMPLE: Record<string, string> = {
-  head: 'Head',
-  neck: 'neck_01',
-  hips: 'pelvis',
-  spine001: 'spine_01',
-  spine002: 'spine_02',
-  spine003: 'spine_03',
-};
-const UAL1_LIMB: Record<string, string> = {
-  shoulder: 'clavicle',
-  upper_arm: 'upperarm',
-  forearm: 'lowerarm',
-  hand: 'hand',
-  thigh: 'thigh',
-  shin: 'calf',
-  foot: 'foot',
-  toe: 'ball',
-};
-
-export function ual1BoneName(node: string): string {
-  const m = /^DEF-(.*)$/.exec(node);
-  if (!m) return node;
-  const s = m[1]!;
-  if (UAL1_SIMPLE[s]) return UAL1_SIMPLE[s];
-  const side = s.endsWith('L') ? 'l' : 'r';
-  const base = s.slice(0, -1);
-  if (UAL1_LIMB[base]) return `${UAL1_LIMB[base]}_${side}`;
-  const f = /^(?:f_)?(index|middle|pinky|ring|thumb)(\d\d)$/.exec(base);
-  return f ? `${f[1]}_${f[2]}_${side}` : node;
-}
-
 const FINGER = /^(index|middle|pinky|ring|thumb)_/;
 
 function findSkinned(root: Object3D): SkinnedMesh[] {
@@ -140,7 +108,7 @@ function findSkinned(root: Object3D): SkinnedMesh[] {
   return out;
 }
 
-function bodyGeometry(meshes: SkinnedMesh[], bones: Bone[], dequant: Matrix4, keepFingers: boolean): BufferGeometry[] {
+function bodyGeometry(meshes: SkinnedMesh[], bones: Bone[], dequant: Matrix4): BufferGeometry[] {
   const parts: BufferGeometry[] = [];
   const p = new Vector3();
   const n = new Vector3();
@@ -183,7 +151,7 @@ function bodyGeometry(meshes: SkinnedMesh[], bones: Bone[], dequant: Matrix4, ke
       const a = index.getX(t);
       const b = index.getX(t + 1);
       const c = index.getX(t + 2);
-      if (!keepFingers && FINGER.test(dominant[a]!) && FINGER.test(dominant[b]!) && FINGER.test(dominant[c]!)) continue;
+      if (FINGER.test(dominant[a]!) && FINGER.test(dominant[b]!) && FINGER.test(dominant[c]!)) continue;
       kept.push(a, b, c);
     }
     const out = new BufferGeometry();
@@ -199,48 +167,21 @@ function bodyGeometry(meshes: SkinnedMesh[], bones: Bone[], dequant: Matrix4, ke
   return parts;
 }
 
-const REST_EPS = 1e-4;
-
-function isRestTrack(track: KeyframeTrack, node: Object3D | undefined, prop: string): boolean {
-  if (!node) return true;
-  const v = track.values;
-  const rest = prop === 'quaternion' ? node.quaternion.toArray() : prop === 'position' ? node.position.toArray() : prop === 'scale' ? node.scale.toArray() : null;
-  if (!rest) return false;
-  const size = rest.length;
-  for (let i = 0; i < v.length; i += size) {
-    let sign = 1;
-    if (size === 4 && v[i]! * rest[0]! + v[i + 1]! * rest[1]! + v[i + 2]! * rest[2]! + v[i + 3]! * rest[3]! < 0) sign = -1;
-    for (let k = 0; k < size; k++) if (Math.abs(v[i + k]! * sign - rest[k]!) > REST_EPS) return false;
-  }
-  return true;
+function prepareClips(animations: AnimationClip[]): Map<ClipName, AnimationClip> {
+  const out = new Map<ClipName, AnimationClip>();
+  for (const clip of animations) out.set(clip.name as ClipName, clip);
+  for (const name of CLIPS) if (!out.has(name)) throw new Error(`cultivator clip missing: ${name}`);
+  out.set('Fly', flyClip(out.get('NinjaJump_Idle_Loop')!, out.get('Sword_Idle')!));
+  return out;
 }
 
-function prepareClips(ual2: GLTF, ual1: GLTF, names: Map<string, Object3D>, keepFingers: boolean): Map<ClipName, AnimationClip> {
-  const wanted = new Set<string>(CLIPS);
-  const out = new Map<ClipName, AnimationClip>();
-  const sources: [AnimationClip[], (n: string) => string][] = [
-    [ual2.animations, (n) => n],
-    [ual1.animations, ual1BoneName],
+function flyClip(upper: AnimationClip, lower: AnimationClip): AnimationClip {
+  const bone = (t: KeyframeTrack) => t.name.slice(0, t.name.lastIndexOf('.'));
+  const tracks = [
+    ...upper.tracks.filter((t) => UPPER_BODY.test(bone(t))).map((t) => t.clone()),
+    ...lower.tracks.filter((t) => !UPPER_BODY.test(bone(t))).map((t) => t.clone().scale(upper.duration / lower.duration)),
   ];
-  for (const [clips, rename] of sources) {
-    for (const clip of clips) {
-      if (!wanted.has(clip.name) || out.has(clip.name as ClipName)) continue;
-      const c = clip.clone();
-      c.tracks = c.tracks.filter((t) => {
-        const dot = t.name.lastIndexOf('.');
-        const bone = rename(t.name.slice(0, dot));
-        const prop = t.name.slice(dot + 1);
-        t.name = `${bone}.${prop}`;
-        if (bone === 'root' && prop === 'position') return false;
-        if (!keepFingers && FINGER.test(bone)) return false;
-        if (/_leaf_|leaf_/.test(bone)) return false;
-        return !isRestTrack(t, names.get(bone), prop);
-      });
-      out.set(clip.name as ClipName, c);
-    }
-  }
-  for (const name of CLIPS) if (!out.has(name)) throw new Error(`cultivator clip missing: ${name}`);
-  return out;
+  return new AnimationClip('Fly', upper.duration, tracks);
 }
 
 function addBone(name: string, parent: Object3D, worldAt: Vec3): Bone {
@@ -254,8 +195,8 @@ function addBone(name: string, parent: Object3D, worldAt: Vec3): Bone {
   return b;
 }
 
-function buildTemplate(ual2: GLTF, ual1: GLTF, keepFingers = false): CultivatorTemplate {
-  const scene = ual2.scene;
+function buildTemplate(gltf: GLTF): CultivatorTemplate {
+  const scene = gltf.scene;
   scene.updateMatrixWorld(true);
   const meshes = findSkinned(scene);
   if (meshes.length === 0) throw new Error('cultivator rig: no skinned mesh');
@@ -273,7 +214,18 @@ function buildTemplate(ual2: GLTF, ual1: GLTF, keepFingers = false): CultivatorT
   armature.traverse((o) => byName.set(o.name, o));
   const pelvis = byName.get('pelvis')!;
   const head = byName.get('Head')!;
-  const extra = [addBone('sword', root, [0, 0, 0]), addBone('robe_f', pelvis, [0, 1.0, 0.1]), addBone('robe_b', pelvis, [0, 1.0, -0.1]), addBone('hair', head, [0, 1.7, -0.13])];
+  const hip = (name: string): Vec3 => {
+    const p = byName.get(name)!.getWorldPosition(new Vector3());
+    return [p.x, p.y, p.z];
+  };
+  const extra = [
+    addBone('sword', root, [0, 0, 0]),
+    addBone('robe_f', pelvis, [0, 1.0, 0.1]),
+    addBone('robe_b', pelvis, [0, 1.0, -0.1]),
+    addBone('hair', head, [0, 1.7, -0.13]),
+    addBone('skirt_l', pelvis, hip('thigh_l')),
+    addBone('skirt_r', pelvis, hip('thigh_r')),
+  ];
   for (const b of extra) byName.set(b.name, b);
   root.updateMatrixWorld(true);
 
@@ -294,7 +246,7 @@ function buildTemplate(ual2: GLTF, ual1: GLTF, keepFingers = false): CultivatorT
     },
   };
 
-  const geometry = mergeParts([...bodyGeometry(meshes, bones, dequant, keepFingers), ...dressParts(rig)]);
+  const geometry = mergeParts([...bodyGeometry(meshes, bones, dequant), ...dressParts(rig)]);
   const material = createCultivatorMaterial();
   const mesh = new SkinnedMesh(geometry, material);
   mesh.name = BODY_NAME;
@@ -302,8 +254,11 @@ function buildTemplate(ual2: GLTF, ual1: GLTF, keepFingers = false): CultivatorT
   root.updateMatrixWorld(true);
   mesh.bind(new Skeleton(allBones), new Matrix4());
 
-  const clips = prepareClips(ual2, ual1, byName, keepFingers);
-  for (const m of meshes) m.geometry.dispose();
+  const clips = prepareClips(gltf.animations);
+  for (const m of meshes) {
+    m.removeFromParent();
+    m.geometry.dispose();
+  }
 
   return {
     root,

@@ -9,6 +9,7 @@ import {
   jsonCodec,
   validateS2C,
   type Codec,
+  type EntityEnter,
   type NetEvent,
   type S2CMessage,
   type WelcomeMsg,
@@ -29,6 +30,14 @@ async function boot(overrides: Partial<ServerConfig> = {}): Promise<RunningServe
   const s = await startServer(testConfig({ spawnRadius: 2, ...overrides }), { random: seededRandom(1) });
   servers.push(s);
   return s;
+}
+
+function entering(id: string): (m: S2CMessage) => EntityEnter | undefined {
+  return (m) => (m.t === 'snap' ? m.en?.find((e) => e.id === id) : undefined);
+}
+
+function leaving(h: number): (m: S2CMessage) => number[] | undefined {
+  return (m) => (m.t === 'snap' && m.lv?.includes(h) ? m.lv : undefined);
 }
 
 class TestClient {
@@ -131,8 +140,8 @@ describe('server integration', () => {
     expect(a.welcome.id).not.toBe(b.welcome.id);
     expect(b.welcome.line).toBe(a.welcome.line);
 
-    const bSeesA = await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === a.welcome.id) : undefined));
-    await a.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === b.welcome.id) : undefined));
+    const bSeesA = await b.c.waitFor(entering(a.welcome.id));
+    await a.c.waitFor(entering(b.welcome.id));
     expect(bSeesA.view.h).toBe(a.welcome.h);
     const startX = bSeesA.view.x;
 
@@ -153,8 +162,8 @@ describe('server integration', () => {
     }
 
     a.c.ws.close();
-    const left = await b.c.waitFor((m) => (m.t === 'leave' && m.hs.includes(a.welcome.h) ? m : undefined));
-    expect(left.hs).toContain(a.welcome.h);
+    const left = await b.c.waitFor(leaving(a.welcome.h));
+    expect(left).toContain(a.welcome.h);
     await expect.poll(() => server.world.playerCount).toBe(1);
     expect(a.c.invalid).toEqual([]);
     expect(b.c.invalid).toEqual([]);
@@ -204,12 +213,12 @@ describe('server integration', () => {
     const server = await boot({ resumeGraceMs: 200 });
     const a = await TestClient.join(server.url, 'a');
     const b = await TestClient.join(server.url, 'b');
-    await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === a.welcome.id) : undefined));
+    await b.c.waitFor(entering(a.welcome.id));
     a.c.ws.terminate();
     await expect.poll(() => server.world.lines[0]!.get(a.welcome.id)?.attached).toBe(false);
-    expect(b.c.messages.some((m) => m.t === 'leave')).toBe(false);
-    const left = await b.c.waitFor((m) => (m.t === 'leave' && m.hs.includes(a.welcome.h) ? m : undefined), 4000);
-    expect(left.hs).toEqual([a.welcome.h]);
+    expect(b.c.messages.some((m) => m.t === 'snap' && m.lv !== undefined)).toBe(false);
+    const left = await b.c.waitFor(leaving(a.welcome.h), 4000);
+    expect(left).toEqual([a.welcome.h]);
     expect(server.world.playerCount).toBe(1);
   });
 
@@ -221,7 +230,7 @@ describe('server integration', () => {
     const hero = room.get(a.welcome.id)!;
     const enemy = room.spawnEnemyAt('inkling', hero.state.x + 1.6, hero.state.z);
     const handle = room.replica(enemy)!.handle;
-    await b.c.waitFor((m) => (m.t === 'enter' ? m.ents.find((e) => e.id === enemy && e.kind === 'inkling') : undefined));
+    expect((await b.c.waitFor(entering(enemy))).kind).toBe('inkling');
 
     let seq = 0;
     const timer = setInterval(() => {
@@ -281,8 +290,8 @@ describe('server integration', () => {
     const text = await TestClient.join(server.url, '文');
     bin.c.send(encodeInput(0, { move: { moveX: 1, moveZ: 0, toggleFlight: false }, aimX: 1, aimZ: 0, pressed: { attack: true } }));
     await bin.c.waitFor((m) => (m.t === 'snap' && m.ack === 0 ? m : undefined));
-    await text.c.waitFor((m) => (m.t === 'enter' && m.ents.some((e) => e.id === bin.welcome.id) ? m : undefined));
-    await bin.c.waitFor((m) => (m.t === 'enter' && m.ents.some((e) => e.id === text.welcome.id) ? m : undefined));
+    await text.c.waitFor(entering(bin.welcome.id));
+    await bin.c.waitFor(entering(text.welcome.id));
     expect([...bin.c.frameTypes]).toEqual(['binary']);
     expect([...text.c.frameTypes]).toEqual(['text']);
     expect(bin.c.invalid).toEqual([]);
@@ -410,6 +419,6 @@ describe('gateway abuse handling', () => {
     const c = await TestClient.join(server.url, 'c');
     expect([a.welcome.line, b.welcome.line, c.welcome.line]).toEqual([1, 1, 2]);
     await new Promise((r) => setTimeout(r, 200));
-    expect(c.c.messages.some((m) => m.t === 'enter')).toBe(false);
+    expect(c.c.messages.some((m) => m.t === 'snap' && m.en !== undefined)).toBe(false);
   });
 });

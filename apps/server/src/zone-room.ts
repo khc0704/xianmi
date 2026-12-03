@@ -72,9 +72,10 @@ export interface UpdateRateOptions {
   farEvery: number;
 }
 
-interface VisibleRate {
+interface Visibility {
   every: number;
   sentTick: number;
+  seenTick: number;
 }
 
 export interface ZoneRoomOptions {
@@ -122,6 +123,8 @@ const RATE_WINDOW_TICKS = 3 * TICK_RATE;
 const RATE_WINDOW_ALLOWANCE = RATE_WINDOW_TICKS * 1.25 + 20;
 const NO_PRESS: Partial<Record<CombatButton, boolean>> = Object.freeze({});
 const RATE_HYSTERESIS_M = 2;
+const SORT_KEY_SLOTS = 0x10000;
+const AOI_CAP_KEEP_D2 = 0.8;
 const AUTOPLAY_TOGGLE_WINDOW_TICKS = 3 * TICK_RATE;
 const AUTOPLAY_TOGGLES_PER_WINDOW = 6;
 
@@ -132,6 +135,8 @@ export class Replica implements GridItem {
   combat: CombatView;
   combatTick: number;
   seenTick: number;
+  observerStamp = 0;
+  observerVis: Visibility | undefined;
 
   constructor(
     readonly id: EntityId,
@@ -169,8 +174,7 @@ export class Replica implements GridItem {
 
 export class Player extends Replica {
   queue: InputQueue;
-  visible = new Set<Replica>();
-  readonly rates = new Map<Replica, VisibleRate>();
+  readonly visible = new Map<Replica, Visibility>();
   lastSnapTick: number;
   lastEventTick: number;
   removed = false;
@@ -210,8 +214,7 @@ export class Player extends Replica {
   resetConnection(sink: ClientSink | undefined, tick: number): void {
     this.sink = sink;
     this.queue = new InputQueue(this.queueOpts);
-    this.visible = new Set();
-    this.rates.clear();
+    this.visible.clear();
     this.lastSnapTick = tick;
     this.lastEventTick = tick;
     this.rttMs = undefined;
@@ -278,7 +281,10 @@ export class ZoneRoom {
   private readonly enter2: number;
   private readonly leave2: number;
   private readonly candidates: Replica[] = [];
-  private readonly dist: number[] = [];
+  private observerStamp = 0;
+  private readonly stagedViews: EntityView[] = [];
+  private sortKeys: Float64Array = new Float64Array(64);
+  private dist: Float64Array = new Float64Array(256);
   private readonly inputs = new Map<EntityId, CombatInput>();
   private readonly site: SpawnSite;
 
@@ -394,7 +400,6 @@ export class ZoneRoom {
     removeEntity(this.world, id);
     p.removed = true;
     p.visible.clear();
-    p.rates.clear();
     p.sink = undefined;
     if (this.players.size === 0) this.emptySinceTick = this.tick;
     return p;
@@ -663,89 +668,47 @@ export class ZoneRoom {
     }
     const tick = this.tick;
     const { x, z } = o.state;
+    const visible = o.visible;
+    const stamp = this.stampVisible(o);
     const cand = this.candidates;
-    const dist = this.dist;
-    cand.length = 0;
-    this.grid.query(x, z, this.opts.aoiLeaveRadius, cand);
+    const n = this.selectInterest(o, stamp);
 
-    let n = 0;
-    for (let i = 0; i < cand.length; i++) {
-      const e = cand[i]!;
-      if (e === o) continue;
-      const dx = e.state.x - x;
-      const dz = e.state.z - z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 <= this.enter2 || (d2 <= this.leave2 && o.visible.has(e))) {
-        cand[n] = e;
-        dist[n] = d2;
-        n++;
-      }
-    }
-    if (n > this.opts.aoiMaxEntities) {
-      dist.length = n;
-      cand.length = n;
-      selectNearest(cand, dist, this.opts.aoiMaxEntities);
-      n = this.opts.aoiMaxEntities;
-    }
-    cand.length = n;
-
-    const next = new Set<Replica>(cand);
-    const left: number[] = [];
-    for (const e of o.visible) {
-      if (next.has(e)) continue;
-      left.push(e.handle);
-      o.rates.delete(e);
-    }
     const entered: EntityEnter[] = [];
-    const changed: EntityView[] = [];
     const changedCombat: CombatView[] = [];
     const rateChanges: UpdateRate[] = [];
+    let changedCount = 0;
     const tps = this.opts.ticksPerSnapshot;
-    for (let i = 0; i < cand.length; i++) {
+    for (let i = 0; i < n; i++) {
       const e = cand[i]!;
-      let rate = o.rates.get(e);
-      const isNew = !o.visible.has(e);
-      if (isNew || !rate) {
-        if (isNew) entered.push(e.enterInfo());
-        rate = { every: 1, sentTick: tick };
-        o.rates.set(e, rate);
+      let vis = e.observerStamp === stamp ? e.observerVis : undefined;
+      const isNew = vis === undefined;
+      if (vis === undefined) {
+        entered.push(e.enterInfo());
+        vis = { every: 1, sentTick: tick, seenTick: tick };
+        visible.set(e, vis);
+        e.observerStamp = stamp;
+        e.observerVis = vis;
       }
-      const every = this.updateEvery(dist[i]!, rate.every);
-      if (every !== rate.every) {
-        rate.every = every;
+      vis.seenTick = tick;
+      const every = this.updateEvery(distance2(e, x, z), vis.every);
+      if (every !== vis.every) {
+        vis.every = every;
         rateChanges.push({ h: e.handle, every });
       }
       if (isNew) continue;
-      if (e.viewTick > rate.sentTick && isUpdateDue(tick, tps, e.handle, every)) {
-        changed.push(e.view);
-        rate.sentTick = tick;
+      if (e.viewTick > vis.sentTick && isUpdateDue(tick, tps, e.handle, every)) {
+        this.stageView(changedCount++, e);
+        vis.sentTick = tick;
       }
       if (e.combatTick > o.lastSnapTick) changedCombat.push(e.combat);
     }
-    changed.sort(byHandle);
-    rateChanges.sort(byHandle);
-    const prev = o.visible;
-    const enter2 = this.enter2;
-    const ev = this.events.collect(
-      o.lastEventTick,
-      (r) => {
-        if (r.a === o || r.b === o) return true;
-        const a = r.a;
-        const b = r.b;
-        if (a && (next.has(a) || prev.has(a))) return true;
-        if (b && (next.has(b) || prev.has(b))) return true;
-        const dx = r.x - x;
-        const dz = r.z - z;
-        return dx * dx + dz * dz <= enter2;
-      },
-      [] as NetEvent[],
-    );
-    o.visible = next;
+    const changed = this.stagedViewsByHandle(changedCount);
+    if (rateChanges.length > 1) rateChanges.sort(byHandle);
+    const ev = this.eventsFor(o, stamp);
+    const left = visible.size > n ? this.dropUnseen(o, tick) : [];
     o.lastSnapTick = tick;
     o.lastEventTick = tick;
 
-    if (left.length > 0) sink.send({ t: 'leave', tick, hs: left });
-    if (entered.length > 0) sink.send({ t: 'enter', tick, ents: entered });
     sink.send({
       t: 'snap',
       tick,
@@ -755,6 +718,8 @@ export class ZoneRoom {
       cs: changedCombat,
       ev,
       ...(rateChanges.length > 0 ? { rt: rateChanges } : {}),
+      ...(left.length > 0 ? { lv: left } : {}),
+      ...(entered.length > 0 ? { en: entered } : {}),
     });
     counters?.inc('snap.sent');
     counters?.inc('snap.entities', changed.length);
@@ -762,6 +727,83 @@ export class ZoneRoom {
     if (ev.length) counters?.inc('snap.events', ev.length);
     if (entered.length) counters?.inc('aoi.enter', entered.length);
     if (left.length) counters?.inc('aoi.leave', left.length);
+  }
+
+  private stampVisible(o: Player): number {
+    const stamp = ++this.observerStamp;
+    o.visible.forEach((vis, e) => {
+      e.observerStamp = stamp;
+      e.observerVis = vis;
+    });
+    return stamp;
+  }
+
+  private selectInterest(o: Player, stamp: number): number {
+    const { x, z } = o.state;
+    const cand = this.candidates;
+    const found = this.grid.query(x, z, this.opts.aoiLeaveRadius, cand);
+    if (found > this.dist.length) this.dist = new Float64Array(found * 2);
+    const dist = this.dist;
+    let n = 0;
+    for (let i = 0; i < found; i++) {
+      const e = cand[i]!;
+      if (e === o) continue;
+      const d2 = distance2(e, x, z);
+      if (d2 <= this.enter2 || (d2 <= this.leave2 && e.observerStamp === stamp)) {
+        cand[n] = e;
+        dist[n] = d2;
+        n++;
+      }
+    }
+    const max = this.opts.aoiMaxEntities;
+    if (n <= max) return n;
+    for (let i = 0; i < n; i++) if (cand[i]!.observerStamp === stamp) dist[i]! *= AOI_CAP_KEEP_D2;
+    selectNearest(cand, dist, n, max);
+    return max;
+  }
+
+  private stageView(i: number, e: Replica): void {
+    if (i === this.sortKeys.length) {
+      const keys = new Float64Array(i * 2);
+      keys.set(this.sortKeys);
+      this.sortKeys = keys;
+    }
+    this.sortKeys[i] = e.handle * SORT_KEY_SLOTS + i;
+    this.stagedViews[i] = e.view;
+  }
+
+  private stagedViewsByHandle(count: number): EntityView[] {
+    const out: EntityView[] = [];
+    if (count === 0) return out;
+    const sorted = this.sortKeys.subarray(0, count).sort();
+    for (let i = 0; i < count; i++) out.push(this.stagedViews[sorted[i]! % SORT_KEY_SLOTS]!);
+    return out;
+  }
+
+  private eventsFor(o: Player, stamp: number): NetEvent[] {
+    const { x, z } = o.state;
+    const enter2 = this.enter2;
+    return this.events.collect(
+      o.lastEventTick,
+      (r) => {
+        if (r.a === o || r.b === o) return true;
+        if (r.a?.observerStamp === stamp || r.b?.observerStamp === stamp) return true;
+        const dx = r.x - x;
+        const dz = r.z - z;
+        return dx * dx + dz * dz <= enter2;
+      },
+      [],
+    );
+  }
+
+  private dropUnseen(o: Player, tick: number): number[] {
+    const left: number[] = [];
+    o.visible.forEach((vis, e) => {
+      if (vis.seenTick === tick) return;
+      left.push(e.handle);
+      o.visible.delete(e);
+    });
+    return left.sort(ascending);
   }
 
   private updateEvery(d2: number, current: number): number {
@@ -776,15 +818,14 @@ export class ZoneRoom {
 
   private nearestDistance(x: number, z: number, within: number, team: Team): number {
     const cand = this.candidates;
-    cand.length = 0;
-    this.grid.query(x, z, within, cand);
+    const found = this.grid.query(x, z, within, cand);
     let best = Number.POSITIVE_INFINITY;
-    for (const r of cand) {
+    for (let i = 0; i < found; i++) {
+      const r = cand[i]!;
       if (r.team !== team || r.live.action === 'dead') continue;
       const d = Math.hypot(r.state.x - x, r.state.z - z);
       if (d < best) best = d;
     }
-    cand.length = 0;
     return best;
   }
 
@@ -815,4 +856,14 @@ function isManualControl(d: DecodedInput): boolean {
 
 function byHandle(a: { h: number }, b: { h: number }): number {
   return a.h - b.h;
+}
+
+function distance2(e: Replica, x: number, z: number): number {
+  const dx = e.state.x - x;
+  const dz = e.state.z - z;
+  return dx * dx + dz * dz;
+}
+
+function ascending(a: number, b: number): number {
+  return a - b;
 }

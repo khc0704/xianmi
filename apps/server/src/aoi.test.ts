@@ -9,6 +9,12 @@ interface Item {
 
 const item = (name: string): Item => ({ cellKey: Number.NaN, name });
 
+function names(g: SpatialGrid<Item>, x: number, z: number, r: number): string[] {
+  const out = [item('stale'), item('stale')];
+  const n = g.query(x, z, r, out);
+  return out.slice(0, n).map((i) => i.name).sort();
+}
+
 describe('SpatialGrid', () => {
   it('returns items in overlapping cells and tracks moves', () => {
     const g = new SpatialGrid<Item>(10);
@@ -18,12 +24,12 @@ describe('SpatialGrid', () => {
     g.insert(a, 1, 1);
     g.insert(b, 15, -3);
     g.insert(c, 200, 200);
-    const near = g.query(0, 0, 10, []).map((i) => i.name).sort();
+    const near = names(g, 0, 0, 10);
     expect(near).toEqual(['a', 'b']);
     g.update(c, 5, 5);
-    expect(g.query(0, 0, 10, []).map((i) => i.name).sort()).toEqual(['a', 'b', 'c']);
+    expect(names(g, 0, 0, 10)).toEqual(['a', 'b', 'c']);
     g.remove(a);
-    expect(g.query(0, 0, 10, []).map((i) => i.name).sort()).toEqual(['b', 'c']);
+    expect(names(g, 0, 0, 10)).toEqual(['b', 'c']);
     expect(Number.isNaN(a.cellKey)).toBe(true);
   });
 
@@ -31,8 +37,8 @@ describe('SpatialGrid', () => {
     const g = new SpatialGrid<Item>(10);
     const a = item('a');
     g.insert(a, -0.0001, -10);
-    expect(g.query(-5, -5, 1, []).length).toBe(1);
-    expect(g.query(5, 5, 1, []).length).toBe(0);
+    expect(names(g, -5, -5, 1)).toEqual(['a']);
+    expect(names(g, 5, 5, 1)).toEqual([]);
   });
 
   it('frees empty cells', () => {
@@ -50,13 +56,14 @@ describe('selectNearest', () => {
     for (let trial = 0; trial < 50; trial++) {
       const n = 1 + Math.floor(rnd() * 200);
       const k = 1 + Math.floor(rnd() * n);
-      const dist = Array.from({ length: n }, () => Math.floor(rnd() * 50));
-      const items = dist.map((d, i) => ({ d, i }));
-      const sorted = [...dist].sort((a, b) => a - b);
-      selectNearest(items, dist, k);
+      const dist = Float64Array.from({ length: n + 5 }, (_, i) => (i < n ? Math.floor(rnd() * 50) : -1));
+      const items = Array.from(dist, (d, i) => ({ d, i }));
+      const sorted = [...dist.slice(0, n)].sort((a, b) => a - b);
+      selectNearest(items, dist, n, k);
       const firstK = items.slice(0, k).map((x) => x.d).sort((a, b) => a - b);
       expect(firstK).toEqual(sorted.slice(0, k));
       items.forEach((x, i) => expect(dist[i]).toBe(x.d));
+      expect([...dist.slice(n)]).toEqual([-1, -1, -1, -1, -1]);
     }
   });
 });

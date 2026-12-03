@@ -13,7 +13,7 @@ import type {
 } from '../combat';
 import { sanitizeMovementInput, type MovementInput, type MovementState } from '../movement';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export const LIMITS = {
   maxClientMessageBytes: 512,
@@ -264,22 +264,12 @@ export interface SnapshotMsg {
   cs: CombatView[];
   ev: NetEvent[];
   rt?: UpdateRate[];
+  lv?: number[];
+  en?: EntityEnter[];
 }
 
 export function isUpdateDue(snapshotTick: number, ticksPerSnapshot: number, h: number, every: number): boolean {
   return every <= 1 || (Math.floor(snapshotTick / ticksPerSnapshot) + h) % every === 0;
-}
-
-export interface EnterMsg {
-  t: 'enter';
-  tick: number;
-  ents: EntityEnter[];
-}
-
-export interface LeaveMsg {
-  t: 'leave';
-  tick: number;
-  hs: number[];
 }
 
 export interface PongMsg {
@@ -295,7 +285,7 @@ export interface ErrorMsg {
   msg: string;
 }
 
-export type S2CMessage = WelcomeMsg | SnapshotMsg | EnterMsg | LeaveMsg | PongMsg | ErrorMsg;
+export type S2CMessage = WelcomeMsg | SnapshotMsg | PongMsg | ErrorMsg;
 export type S2CType = S2CMessage['t'];
 
 export interface ClientInput {

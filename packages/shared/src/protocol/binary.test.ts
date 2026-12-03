@@ -17,6 +17,7 @@ import {
   type C2SMessage,
   type EntityEnter,
   type S2CMessage,
+  type SnapshotMsg,
 } from './index';
 
 function seeded(seed: number): () => number {
@@ -66,6 +67,7 @@ function battle() {
       cs: views.map((v) => combatViewOf(handleOf(v.id), v, tick)),
       ev: evs.map((e) => toNetEvent(e, handleOf, 5000)),
       ...(t % 5 === 0 ? { rt: [{ h: 3, every: 2 }, { h: 2, every: 3 }, { h: 4, every: 1 }] } : {}),
+      ...(t % 7 === 0 ? { lv: [1, 3, 9, 65535] } : {}),
     });
   }
   const enter: EntityEnter[] = [...getEntities(w)].map((v) => ({
@@ -77,14 +79,19 @@ function battle() {
     view: quantizeView(handleOf(v.id), v.movement),
     combat: combatViewOf(handleOf(v.id), v, 5300),
   }));
-  messages.push({ t: 'enter', tick: 5300, ents: enter });
+  const last = messages[messages.length - 1] as SnapshotMsg;
+  messages.push({ ...last, tick: last.tick + 2, ev: [], en: enter });
   return { events, messages };
 }
 
 const { events, messages: SIM_MESSAGES } = battle();
 
+const { rt: _rt, lv: _lv, en: _en, ...lastSnap } = SIM_MESSAGES[SIM_MESSAGES.length - 1] as SnapshotMsg;
+const EMPTY_SNAP: SnapshotMsg = { ...lastSnap, tick: 99, ents: [], cs: [], ev: [] };
+
 const OTHER_S2C: S2CMessage[] = [
-  { t: 'leave', tick: 99, hs: [3, 1, 65535] },
+  EMPTY_SNAP,
+  { ...EMPTY_SNAP, lv: [3, 1, 65535] },
   { t: 'pong', id: 7, ct: 1234.5678, st: 99999.25 },
   { t: 'error', code: 4003, msg: 'too many invalid messages' },
   {
@@ -169,9 +176,17 @@ describe('binary codec', () => {
     expect((full - empty) / ents.length).toBeLessThanOrEqual(14);
   });
 
+  it('hands out frames the caller owns: later encodes never overwrite earlier frames', () => {
+    const first = ALL.map((m) => binaryCodec.encode(m) as Uint8Array);
+    const copies = first.map((b) => Uint8Array.from(b));
+    for (let i = 0; i < 5000; i++) binaryCodec.encode(ALL[i % ALL.length]!);
+    first.forEach((b, i) => expect(b).toEqual(copies[i]));
+    for (const b of first) expect(binaryCodec.decode(b)).toBeDefined();
+  });
+
   it('pins the skill table: changing it requires a PROTOCOL_VERSION bump', () => {
     expect({ version: PROTOCOL_VERSION, skills: WIRE_SKILL_IDS }).toEqual({
-      version: 3,
+      version: 4,
       skills: [
         'golem.slam',
         'golem.sweep',
@@ -211,12 +226,13 @@ describe('binary codec', () => {
     expect(binaryCodec.decode(Uint8Array.of(3, 0x81, 0x00, 0, 0, 0, 0, 0, 0, 0, 0))).toBeUndefined();
     expect(binaryCodec.decode(Uint8Array.of(3, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01))).toBeUndefined();
     expect(binaryCodec.decode(Uint8Array.of(1, 0xc0, 0x80))).toBeUndefined();
-    const leave = binaryCodec.encode({ t: 'leave', tick: 1, hs: [1] }) as Uint8Array;
-    expect(binaryCodec.decode(Uint8Array.of(...leave.subarray(0, 2), 0xff, 0x7f))).toBeUndefined();
+    const snap = binaryCodec.encode(EMPTY_SNAP) as Uint8Array;
+    expect(snap[snap.length - 1]).toBe(0);
+    expect(binaryCodec.decode(Uint8Array.of(...snap.subarray(0, snap.length - 1), 0xff, 0x7f))).toBeUndefined();
   });
 
   it('decoded values still go through validation (handles, ranges)', () => {
-    const tooBig = binaryCodec.encode({ t: 'leave', tick: 1, hs: [70000] });
+    const tooBig = binaryCodec.encode({ ...EMPTY_SNAP, lv: [70000] });
     expect(validateS2C(binaryCodec.decode(tooBig)).ok).toBe(false);
     const badAxis = Uint8Array.from(binaryCodec.encode(C2S[1]!) as Uint8Array);
     badAxis[3] = 0x80;

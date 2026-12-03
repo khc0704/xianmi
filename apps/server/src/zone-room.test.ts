@@ -299,7 +299,7 @@ describe('server-authoritative combat', () => {
 
     for (let k = 0; k < COMBAT.corpseTicks + 4; k++) room.step();
     expect(room.replica(enemy)).toBeUndefined();
-    expect(near.sink.of('leave').flatMap((m) => m.hs)).toContain(handle);
+    expect(near.sink.left()).toContain(handle);
   });
 
   it('combat views replicate hp, action and skill with as = action start tick', () => {
@@ -522,13 +522,13 @@ describe('connection lifecycle', () => {
     expect(a.sink.messages).toEqual([]);
     expect(room.entity('pl_a')!.hp).toBeLessThanOrEqual(hp);
     expect(room.size).toBe(2);
-    expect(b.sink.of('leave')).toEqual([]);
+    expect(b.sink.left()).toEqual([]);
 
     const sink2 = new RecordingSink();
     expect(room.attach('pl_a', sink2)).toBe(a.p);
     room.step();
     room.step();
-    const entered = sink2.of('enter').flatMap((m) => m.ents.map((e) => e.id));
+    const entered = sink2.entered().map((e) => e.id);
     expect(entered).toEqual(expect.arrayContaining(['pl_b', enemy]));
     expect(sink2.lastSnap()!.you.combat.hp).toBe(room.entity('pl_a')!.hp);
 
@@ -776,8 +776,8 @@ describe('distance-based update rates', () => {
     const known = new Map<number, { view: EntityView; every: number; samples: number; rates: Set<number> }>();
     let snaps = 0;
     for (const m of observer.sink.messages) {
-      if (m.t === 'enter') for (const e of m.ents) known.set(e.view.h, { view: e.view, every: 1, samples: 0, rates: new Set([1]) });
       if (m.t !== 'snap') continue;
+      for (const e of m.en ?? []) known.set(e.view.h, { view: e.view, every: 1, samples: 0, rates: new Set([1]) });
       snaps++;
       for (const r of m.rt ?? []) {
         known.get(r.h)!.every = r.every;
@@ -835,34 +835,34 @@ describe('AOI', () => {
     const a = joinAt(room, 'pl_a', 0, 0);
     const b = joinAt(room, 'pl_b', 100, 0);
     steps(room, 2);
-    expect(a.sink.of('enter')).toEqual([]);
+    expect(a.sink.entered()).toEqual([]);
 
     let seq = 0;
     let enteredAt = Number.NaN;
     steps(room, 300, () => {
       room.queueInput(b.p, input(seq++, LEFT));
-      if (Number.isNaN(enteredAt) && a.sink.of('enter').length > 0) enteredAt = b.p.state.x;
+      if (Number.isNaN(enteredAt) && a.sink.entered().length > 0) enteredAt = b.p.state.x;
     });
     expect(enteredAt).toBeLessThanOrEqual(60 + MOVEMENT.groundSpeed * 2 * MOVEMENT_DT);
     expect(enteredAt).toBeGreaterThan(55);
-    const enter = a.sink.of('enter')[0]!.ents[0]!;
+    const enter = a.sink.entered()[0]!;
     expect(enter).toMatchObject({ id: 'pl_b', kind: 'cultivator', team: 'player', name: 'pl_b' });
     expect(enter.view.h).toBe(b.p.handle);
     expect(enter.combat).toMatchObject({ h: b.p.handle, hp: 1000, maxHp: 1000 });
-    expect(b.sink.of('enter')[0]!.ents[0]!.id).toBe('pl_a');
+    expect(b.sink.entered()[0]!.id).toBe('pl_a');
 
     let leftAt = Number.NaN;
     let seenAt65 = false;
     steps(room, 600, () => {
       room.queueInput(b.p, input(seq++, RIGHT));
       const x = b.p.state.x;
-      if (x > 62 && x < 68 && a.sink.of('leave').length === 0) seenAt65 = true;
-      if (Number.isNaN(leftAt) && a.sink.of('leave').length > 0) leftAt = x;
+      if (x > 62 && x < 68 && a.sink.left().length === 0) seenAt65 = true;
+      if (Number.isNaN(leftAt) && a.sink.left().length > 0) leftAt = x;
     });
     expect(seenAt65).toBe(true);
     expect(leftAt).toBeGreaterThan(70);
     expect(leftAt).toBeLessThan(70 + MOVEMENT.groundSpeed * 3 * MOVEMENT_DT);
-    expect(a.sink.of('leave')[0]!.hs).toEqual([b.p.handle]);
+    expect(a.sink.left()).toEqual([b.p.handle]);
   });
 
   it('snapshots only ever mention entities currently in view', () => {
@@ -885,9 +885,9 @@ describe('AOI', () => {
     for (const sink of sinks.values()) {
       const known = new Set<number>();
       for (const m of sink.messages) {
-        if (m.t === 'enter') for (const e of m.ents) known.add(e.view.h);
-        if (m.t === 'leave') for (const h of m.hs) expect(known.delete(h)).toBe(true);
         if (m.t === 'snap') {
+          for (const h of m.lv ?? []) expect(known.delete(h)).toBe(true);
+          for (const e of m.en ?? []) known.add(e.view.h);
           for (const e of m.ents) expect(known.has(e.h)).toBe(true);
           for (const c of m.cs) expect(known.has(c.h)).toBe(true);
         }
@@ -900,8 +900,40 @@ describe('AOI', () => {
     const a = joinAt(room, 'pl_a', 0, 0);
     for (let i = 1; i <= 20; i++) joinAt(room, `pl_${i}`, i * 2, 0);
     steps(room, 2);
-    const entered = a.sink.of('enter').flatMap((m) => m.ents.map((e) => e.id)).sort();
+    const entered = a.sink.entered().map((e) => e.id).sort();
     expect(entered).toEqual(['pl_1', 'pl_2', 'pl_3', 'pl_4', 'pl_5']);
+  });
+
+  it('at the cap, an entity already in view is kept against a slightly nearer newcomer', () => {
+    const room = new ZoneRoom(roomOptions({ aoiMaxEntities: 2 }));
+    const a = joinAt(room, 'pl_a', 0, 0);
+    joinAt(room, 'pl_near', 10, 0);
+    const edge = joinAt(room, 'pl_edge', 20, 0);
+    steps(room, 2);
+    joinAt(room, 'pl_close', 0, 19);
+    steps(room, 4);
+    expect(a.sink.entered().map((e) => e.id).sort()).toEqual(['pl_edge', 'pl_near']);
+    expect(a.sink.left()).toEqual([]);
+
+    room.leave('pl_close');
+    joinAt(room, 'pl_closer', 0, 15);
+    steps(room, 4);
+    expect(a.sink.entered().map((e) => e.id).sort()).toEqual(['pl_closer', 'pl_edge', 'pl_near']);
+    expect(a.sink.left()).toEqual([edge.p.handle]);
+  });
+
+  it('sends one frame per observer per snapshot, carrying that snapshot\'s leaves and enters', () => {
+    const room = new ZoneRoom(roomOptions());
+    const a = joinAt(room, 'pl_a', 0, 0);
+    const b = joinAt(room, 'pl_b', 3, 0);
+    steps(room, 4);
+    room.leave('pl_b');
+    const c = joinAt(room, 'pl_c', -3, 0);
+    steps(room, 4);
+    expect(a.sink.messages.map((m) => m.t)).toEqual(['snap', 'snap', 'snap', 'snap']);
+    const merged = a.sink.messages.find((m) => m.t === 'snap' && m.lv !== undefined);
+    expect(merged).toMatchObject({ lv: [b.p.handle], en: [{ id: 'pl_c', view: { h: c.p.handle } }] });
+    expect(a.sink.entered().map((e) => e.id)).toEqual(['pl_b', 'pl_c']);
   });
 
   it('a player leaving the zone is removed from every observer, and its handle is not reused at once', () => {
@@ -912,7 +944,7 @@ describe('AOI', () => {
     const hb = b.p.handle;
     room.leave('pl_b');
     steps(room, 2);
-    expect(a.sink.of('leave').flatMap((m) => m.hs)).toEqual([hb]);
+    expect(a.sink.left()).toEqual([hb]);
     const c = joinAt(room, 'pl_c', 3, 0);
     expect(c.p.handle).not.toBe(hb);
   });

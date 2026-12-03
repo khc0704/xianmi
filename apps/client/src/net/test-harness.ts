@@ -366,13 +366,13 @@ export class FakeServer {
 
   private snapshot(s: FakeSocket, tick: number): void {
     const p = this.player!;
+    if (!getEntity(this.world, this.playerId)) return;
     const left: number[] = [];
     for (const [id, rep] of this.replicas) {
       if (getEntity(this.world, id)) continue;
       if (id !== this.playerId) left.push(rep.handle);
       this.replicas.delete(id);
     }
-    if (left.length) this.send(s, { t: 'leave', tick, hs: left });
 
     const ents: EntityView[] = [];
     const cs: CombatView[] = [];
@@ -396,12 +396,21 @@ export class FakeServer {
       rep.sentView = view;
       rep.sentCombat = combat;
     }
-    if (entered.length) this.send(s, { t: 'enter', tick, ents: entered });
     if (!you) return;
     this.sentStates.set(tick, you.state);
     const ev = this.pendingEvents;
     this.pendingEvents = [];
     this.sentEvents.push(...ev);
-    this.send(s, { t: 'snap', tick, ack: p.ack, you, ents, cs, ev });
+    this.send(s, {
+      t: 'snap',
+      tick,
+      ack: p.ack,
+      you,
+      ents,
+      cs,
+      ev,
+      ...(left.length ? { lv: left } : {}),
+      ...(entered.length ? { en: entered } : {}),
+    });
   }
 }

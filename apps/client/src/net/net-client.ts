@@ -7,9 +7,7 @@ import {
   type C2SMessage,
   type ClientInput,
   type Codec,
-  type EnterMsg,
   type ErrorMsg,
-  type LeaveMsg,
   type S2CMessage,
   type SnapshotMsg,
   type WelcomeMsg,
@@ -43,8 +41,6 @@ export interface NetClientEvents {
   status: (status: NetStatus, detail: { code?: number; reason?: string }) => void;
   welcome: (msg: WelcomeMsg) => void;
   snapshot: (msg: SnapshotMsg) => void;
-  enter: (msg: EnterMsg) => void;
-  leave: (msg: LeaveMsg) => void;
   serverError: (msg: ErrorMsg) => void;
 }
 
@@ -78,8 +74,6 @@ export class NetClient {
     status: new Set(),
     welcome: new Set(),
     snapshot: new Set(),
-    enter: new Set(),
-    leave: new Set(),
     serverError: new Set(),
   };
   private socket: NetSocket | undefined;
@@ -217,10 +211,6 @@ export class NetClient {
       }
       case 'snap':
         return this.emit('snapshot', msg);
-      case 'enter':
-        return this.emit('enter', msg);
-      case 'leave':
-        return this.emit('leave', msg);
       case 'error':
         return this.emit('serverError', msg);
     }

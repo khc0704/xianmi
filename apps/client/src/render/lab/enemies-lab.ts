@@ -334,6 +334,38 @@ function swarmScript(i: number, visual: () => CharacterVisual): Script {
   };
 }
 
+function crowdScript(i: number, visual: () => CharacterVisual): Script {
+  const rand = seeded(2000 + i);
+  const radius = 2.5 + rand() * 9;
+  const dir = rand() < 0.5 ? 1 : -1;
+  const offset = rand() * 9;
+  let angle = rand() * Math.PI * 2;
+  const moves = sequence(
+    [
+      3,
+      (t, a) => {
+        setAction(a, 'move', t);
+        a.speed01 = 1;
+      },
+    ],
+    cast('sword.basic1'),
+    cast('sword.basic2'),
+    cast('sword.basic3'),
+    cast('thunder.dashSlash'),
+    cast('thunder.heavenCall'),
+    cast('move.dodge'),
+    hit(0.3),
+    hold('idle', 0.8),
+  );
+  return (t, a, dt) => {
+    moves(t + offset, a, dt);
+    if (a.action === 'move') angle += (dt * dir * 6) / radius;
+    const root = visual().root;
+    root.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+    root.rotation.y = Math.atan2(-Math.sin(angle) * dir, Math.cos(angle) * dir);
+  };
+}
+
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const hud = document.getElementById('hud')!;
@@ -415,12 +447,20 @@ async function main(): Promise<void> {
     for (let i = 0; i < num('golems', 1); i++) add({ kind: 'stoneGolem', pos: new Vector3(4 * i, 0, -2), yaw: 0, label: '', script: idle });
   }
 
+  if (mode === 'crowd') {
+    const n = num('n', 30);
+    for (let i = 0; i < n; i++) {
+      let st: Station | null = null;
+      st = add({ kind: 'cultivator', pos: new Vector3(), yaw: 0, label: '', script: crowdScript(i, () => st!.visual) });
+    }
+  }
+
   const kind = q.get('kind');
   const focusY = { stoneGolem: 1.5, cultivator: 1.0 }[kind ?? ''] ?? 0.5;
   const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
   const pitch = (num('pitch', 40) * Math.PI) / 180;
   const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
-  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : mode === 'grip' ? 8 : 20);
+  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' || mode === 'crowd' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : mode === 'grip' ? 8 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
   buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);
@@ -454,6 +494,7 @@ async function main(): Promise<void> {
   let fpsFrames = 0;
   let fpsTime = 0;
   let fps = 0;
+  let updateMs = 0;
   const projected = new Vector3();
   gfx.renderer.setAnimationLoop((now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -466,7 +507,11 @@ async function main(): Promise<void> {
       fpsFrames = 0;
       fpsTime = 0;
     }
-    if (!freeze) step(dt);
+    if (!freeze) {
+      const t0 = performance.now();
+      step(dt);
+      updateMs += (performance.now() - t0 - updateMs) * 0.05;
+    }
     const measuring = measure && frame === measureFrame;
     if (measuring) for (const s of stations) s.visual.root.visible = false;
     gfx.render();
@@ -491,7 +536,8 @@ async function main(): Promise<void> {
       void loadCultivatorTemplate().then((tpl) => console.info(`[enemies-lab] skinned cultivator triangles=${tpl.triangles}`));
       const t0 = performance.now();
       for (let i = 0; i < 60; i++) step(1 / 60);
-      console.info(`[enemies-lab] update cost ${((performance.now() - t0) / 60 / Math.max(1, stations.length)).toFixed(3)} ms per creature`);
+      const perFrame = (performance.now() - t0) / 60;
+      console.info(`[enemies-lab] update cost ${perFrame.toFixed(2)} ms per frame, ${(perFrame / Math.max(1, stations.length)).toFixed(3)} ms per creature`);
     }
     if (showTags) {
       for (const s of stations) {
@@ -503,7 +549,7 @@ async function main(): Promise<void> {
     hud.textContent =
       `${gfx.backend} · ${quality.tier} · ${mode} · ${stations.length} enemies\n` +
       `draw calls ${info.drawCalls} (enemies ${enemyCalls}, ${stations.length ? (enemyCalls / stations.length).toFixed(2) : 0}/enemy)\n` +
-      `triangles ${info.triangles} · ${fps.toFixed(0)} fps`;
+      `triangles ${info.triangles} · ${fps.toFixed(0)} fps · update ${updateMs.toFixed(2)} ms`;
   });
 }
 

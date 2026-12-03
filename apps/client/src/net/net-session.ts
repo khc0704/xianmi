@@ -99,8 +99,6 @@ export class NetSession {
 
     this.client.on('welcome', (w) => this.onWelcome(w));
     this.client.on('snapshot', (s) => this.onSnapshot(s));
-    this.client.on('enter', (m) => this.remotes.enter(m.tick, m.ents));
-    this.client.on('leave', (m) => this.remotes.leave(m.tick, m.hs));
   }
 
   get online(): boolean {
@@ -217,6 +215,8 @@ export class NetSession {
     const p = this.prediction;
     if (!p || s.tick <= this.lastSnapshotTick) return;
     this.lastSnapshotTick = s.tick;
+    if (s.lv) this.remotes.leave(s.tick, s.lv);
+    if (s.en) this.remotes.enter(s.tick, s.en);
     const selfId = this.selfId!;
     const idOf = (h: number): EntityId => (h === this.selfHandle ? selfId : (this.remotes.idOf(h) ?? ''));
     const auto = this.trackAutoplay(s, selfId);

@@ -247,15 +247,20 @@ describe('JSON codec round trip', () => {
     { t: 'snap', tick: 1236, ack: 88, you, ents: [view, { ...view, h: 6, mode: 'landing' }], cs: [combat, golem], ev: events },
     { t: 'snap', tick: 1238, ack: -1, you: { ...you, state: createMovementState() }, ents: [], cs: [], ev: [] },
     {
-      t: 'enter',
-      tick: 1236,
-      ents: [
+      t: 'snap',
+      tick: 1240,
+      ack: 90,
+      you,
+      ents: [],
+      cs: [],
+      ev: [],
+      lv: [5, 6],
+      en: [
         { id: 'pl_X', kind: 'cultivator', team: 'player', name: '白鶴', view, combat },
         { id: 'zn_X:9', kind: 'stoneGolem', team: 'enemy', name: '', view: { ...view, h: 6 }, combat: golem },
         { id: 'pl_Z', kind: 'cultivator', team: 'player', name: 'z', faction: 'blue', view: { ...view, h: 7 }, combat: { ...combat, h: 7 } },
       ],
     },
-    { t: 'leave', tick: 1240, hs: [5, 6] },
     { t: 'pong', id: 9, ct: 100.5, st: 41200.25 },
     { t: 'error', code: 4001, msg: 'version mismatch' },
   ];

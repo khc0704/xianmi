@@ -7,7 +7,7 @@ import { loadSkyHdr, loadTextureSet } from './assets';
 import { applyWorldFog, createCloudSea, createMist, createPetals, type FogKnobs } from './atmosphere';
 import { focusPoint } from './context';
 import { createContactShadows } from './contact-shadows';
-import { buildCourtyard, planCourtyard, type Placement } from './courtyard';
+import { buildCourtyard, createGroundLitter, createIncenseSmoke, planCourtyard, type Placement } from './courtyard';
 import { buildProps, planProps } from './flora';
 import { createGrassField } from './grass';
 import { createLights } from './lighting';
@@ -37,10 +37,13 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
     ...layout.lanterns.map((l) => ({ ...l, radius: 1.5 })),
     ...layout.gates.map((g) => ({ ...g, radius: 4 })),
     ...layout.pavilions.map((p) => ({ ...p, radius: 4.5 })),
+    ...[...layout.steles, ...layout.flagpoles, ...layout.dings].map((p) => ({ ...p, radius: 1.5 })),
     { x: waterfallLip().at.x, z: waterfallLip().at.z, radius: 4 },
   ];
   const plan = planProps(keepout);
   const courtyard = buildCourtyard(layout);
+  const smoke = createIncenseSmoke(layout.dings);
+  const litter = createGroundLitter(tier === 'low' ? 140 : tier === 'medium' ? 300 : 420, plan.plum);
   const grass = createGrassField(tier);
   const toSpot = (p: Placement) => ({ x: p.x, z: p.z, yaw: p.yaw, size: p.scale ?? 1 });
   const rimProps = scatterRimProps(tier, keepout, { rocks: layout.boulders.map(toSpot), shrubs: layout.shrubs.map(toSpot) });
@@ -52,7 +55,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
   const waterfall = createWaterfall();
 
-  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, rimProps.group, cloudSea.mesh, petals.mesh, mist.mesh, ...waterfall.meshes];
+  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, smoke.mesh, litter.mesh, ...grass.meshes, rimProps.group, cloudSea.mesh, petals.mesh, mist.mesh, ...waterfall.meshes];
   const contact = createContactShadows(tier === 'low' ? 0.7 : 0.4, tier !== 'low', new Set(objects));
   objects.push(contact.mesh);
   for (const o of objects) scene.add(o);
@@ -71,9 +74,14 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       if (alive) terrain.useGroundMaps({ grass, leafy, dirt, rock, marble, flag }, tier !== 'low');
     })
     .catch(warn('ground textures'));
-  void Promise.all([loadTextureSet('grey_roof_tiles_02'), loadTextureSet('dark_wooden_planks'), loadTextureSet('japanese_stone_wall')])
-    .then(([roofMaps, woodMaps, stoneMaps]) => {
-      if (alive) courtyard.useTextures({ roof: roofMaps, wood: woodMaps, stone: stoneMaps }, tier !== 'low');
+  void Promise.all([
+    loadTextureSet('grey_roof_tiles_02'),
+    loadTextureSet('dark_wooden_planks'),
+    loadTextureSet('japanese_stone_wall'),
+    loadTextureSet('marble_01'),
+  ])
+    .then(([roofMaps, woodMaps, stoneMaps, marbleMaps]) => {
+      if (alive) courtyard.useTextures({ roof: roofMaps, wood: woodMaps, stone: stoneMaps, marble: marbleMaps }, tier !== 'low');
     })
     .catch(warn('courtyard textures'));
   void Promise.all([loadTextureSet('rock_face_03'), loadTextureSet('mossy_rock')])
@@ -107,6 +115,8 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       terrain.dispose();
       props.dispose();
       courtyard.dispose();
+      smoke.dispose();
+      litter.dispose();
       grass.dispose();
       rimProps.dispose();
       petals.dispose();

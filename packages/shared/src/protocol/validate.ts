@@ -370,20 +370,10 @@ function checkS2C(raw: unknown): S2CMessage {
         cs: arr(o.cs, LIMITS.maxEntitiesPerMessage, 'snap.cs').map((e, i) => checkCombatView(e, `snap.cs[${i}]`)),
         ev: arr(o.ev, LIMITS.maxEventsPerMessage, 'snap.ev').map((e, i) => checkEvent(e, tick, `snap.ev[${i}]`)),
         ...(o.rt === undefined ? {} : { rt: arr(o.rt, LIMITS.maxEntitiesPerMessage, 'snap.rt').map((r, i) => checkRate(r, `snap.rt[${i}]`)) }),
+        ...(o.lv === undefined ? {} : { lv: arr(o.lv, LIMITS.maxEntitiesPerMessage, 'snap.lv').map((h, i) => handle(h, `snap.lv[${i}]`)) }),
+        ...(o.en === undefined ? {} : { en: arr(o.en, LIMITS.maxEntitiesPerMessage, 'snap.en').map((e, i) => checkEnter(e, `snap.en[${i}]`)) }),
       };
     }
-    case 'enter':
-      return {
-        t: 'enter',
-        tick: int(o.tick, 0, MAX_TICK, 'enter.tick'),
-        ents: arr(o.ents, LIMITS.maxEntitiesPerMessage, 'enter.ents').map((e, i) => checkEnter(e, `enter.ents[${i}]`)),
-      };
-    case 'leave':
-      return {
-        t: 'leave',
-        tick: int(o.tick, 0, MAX_TICK, 'leave.tick'),
-        hs: arr(o.hs, LIMITS.maxEntitiesPerMessage, 'leave.hs').map((h, i) => handle(h, `leave.hs[${i}]`)),
-      };
     case 'pong':
       return {
         t: 'pong',
