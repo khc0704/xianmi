@@ -26,7 +26,7 @@ const ss = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-const NECK_Y = 1.49;
+export const NECK_Y = 1.49;
 const WAIST_Y = 1.075;
 
 export function lapel(p: Vector3, n: Vector3, base: Surface): Surface {

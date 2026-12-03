@@ -236,8 +236,8 @@ class Shader:
         self.albedo[s] = np.where(gold[:, None], hex_rgb('#D4AE57') * (0.85 + 0.3 * hash3(self.td['P'][s] * 900)[:, None]), self.color(ground) * (0.9 + 0.1 * self.albedo[s] / np.maximum(self.albedo[s].mean(1, keepdims=True), 1e-4)))
         self.metal[s] = np.where(gold, 0.85, 0.0)
         self.rough[s] = np.where(gold, 0.32, self.rough[s] * 0.9)
-        self.height[s] += np.where(gold, 0.0006, 0.0) + np.where(edge, 0.0002, 0.0)
-        self.fabric_n[s[gold]] = normalize(np.array([0.0, 0.25, 1.0]) * np.ones((gold.sum(), 1)) * np.array([1, np.sign(np.sin(t[inside][gold] * 3000)), 1]))
+        self.height[s] += np.where(gold, 0.0006 + 0.00012 * np.sin(t[inside] * 2500), 0.0) + np.where(edge, 0.0002, 0.0)
+        self.fabric_n[s[gold]] = (0.0, 0.0, 1.0)
 
     def piece_coat_skirt_f(self, sel, p):
         P = self.td['P'][sel]

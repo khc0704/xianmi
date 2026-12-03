@@ -10,7 +10,7 @@ import {
   type MeshStandardNodeMaterial,
   type Texture,
 } from 'three/webgpu';
-import { float, mix, smoothstep, step, texture, uv } from 'three/tsl';
+import { dot, float, mix, normalWorld, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -26,6 +26,7 @@ import {
   type Surface,
   type Vec3,
 } from './character-geometry';
+import { towardSun } from './context';
 import { THUNDER_GLOW, createCreatureMaterial, triplanar, type SurfaceInput, type SurfaceOut } from './character-material';
 import type { BoneDef } from './character-rig';
 
@@ -360,8 +361,15 @@ const CULTIVATOR_LOOK = {
   dissolveScale: 2,
 };
 
+const SKIN_SCATTER = vec3(0.95, 0.32, 0.18);
+
+interface SkinLayer {
+  rgb: SurfaceOut['albedo'];
+  rough: SurfaceOut['roughness'];
+}
+
 const cultivatorSurface =
-  (skin: SurfaceOut['albedo'] | null) =>
+  (skin: SkinLayer | null) =>
   (i: SurfaceInput, b: SurfaceOut): SurfaceOut => {
     const textured = skin ? step(1.5, i.surf.w) : float(0);
     const cloth = i.surf.w.clamp(0, 1).mul(float(1).sub(textured));
@@ -371,11 +379,19 @@ const cultivatorSurface =
     const shade = mix(float(1), mix(float(0.9), float(1.04), folds.g).mul(mix(float(0.97), float(1.02), weave.b)), cloth);
     const hemShade = mix(float(1), smoothstep(0.0, 0.35, i.p.y).mul(0.12).add(0.88), cloth);
     const albedo = b.albedo.mul(shade).mul(hemShade);
+    const roughness = b.roughness.add(weave.b.sub(0.5).mul(0.12).mul(cloth));
+    const emissive = b.emissive.mul(mix(float(1), i.glow.z, blade));
+    if (!skin) return { ...b, albedo, roughness, emissive };
+    const ndl = dot(normalWorld, towardSun);
+    const terminator = ndl.add(0.45).div(1.45).clamp(0, 1).sub(ndl.clamp(0, 1));
+    const scatter = skin.rgb.mul(SKIN_SCATTER).mul(terminator.mul(0.55).add(0.04)).mul(textured);
+    const catchlight = smoothstep(0.035, 0.015, skin.rough).mul(textured).mul(1.6);
     return {
       ...b,
-      albedo: skin ? mix(albedo, skin, textured) : albedo,
-      roughness: b.roughness.add(weave.b.sub(0.5).mul(0.12).mul(cloth)),
-      emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
+      albedo: mix(albedo, skin.rgb, textured),
+      roughness: mix(roughness, skin.rough.max(0.05), textured),
+      emissive: emissive.add(scatter).add(vec3(catchlight)),
+      rim: mix(float(1), float(0.15), textured),
     };
   };
 
@@ -384,5 +400,6 @@ export function createCultivatorMaterial(): MeshStandardNodeMaterial {
 }
 
 export function createHeroMaterial(map: Texture): MeshStandardNodeMaterial {
-  return createCreatureMaterial({ name: 'creature-hero', ...CULTIVATOR_LOOK, surface: cultivatorSurface(texture(map, uv()).rgb) });
+  const sample = texture(map, uv());
+  return createCreatureMaterial({ name: 'creature-hero', ...CULTIVATOR_LOOK, surface: cultivatorSurface({ rgb: sample.rgb, rough: sample.a }) });
 }

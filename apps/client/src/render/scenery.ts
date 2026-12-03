@@ -83,10 +83,10 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
     loadTextureSet('grey_roof_tiles_02'),
     loadTextureSet('dark_wooden_planks'),
     loadTextureSet('japanese_stone_wall'),
-    loadTextureSet('marble_01'),
+    loadTextureSet('rock_face_03'),
   ])
-    .then(([roofMaps, woodMaps, stoneMaps, marbleMaps]) => {
-      if (alive) courtyard.useTextures({ roof: roofMaps, wood: woodMaps, stone: stoneMaps, marble: marbleMaps }, tier !== 'low');
+    .then(([roofMaps, woodMaps, stoneMaps, rockMaps]) => {
+      if (alive) courtyard.useTextures({ roof: roofMaps, wood: woodMaps, stone: stoneMaps, rock: rockMaps }, tier !== 'low');
     })
     .catch(warn('courtyard textures'));
   void Promise.all([loadTextureSet('rock_face_03'), loadTextureSet('mossy_rock')])

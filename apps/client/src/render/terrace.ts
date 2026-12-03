@@ -2,7 +2,9 @@ import { BufferAttribute, BufferGeometry, Color, Mesh, Vector3 } from 'three/web
 import { dot, mix, normalWorld, normalize, positionWorld, smoothstep, vec2, vec3 } from 'three/tsl';
 import { PLATEAU_PROPS, TERRACE_LOBES, type PlateauProp } from '@xianmi/shared';
 import type { PbrMaps } from './assets';
-import { valueNoise3 } from './random';
+import { blob } from './flora';
+import { mergeGeometries, paint, place } from './geometry';
+import { lerp, rng, valueNoise3 } from './random';
 import { createSurfaceMaterial, pbrTriplanar, surfaceNoiseAt } from './surfaces';
 import type { FallSpec } from './waterfall';
 
@@ -11,6 +13,12 @@ const FALL_LOBE = 1;
 const FALL_DIRECTION = 1.35;
 const BASE_INSET = 0.35;
 const SEGMENTS = 40;
+const SCREE_ARC: readonly [number, number] = [0.15 * Math.PI, 0.85 * Math.PI];
+const SCREE_PER_LOBE = 10;
+const LEANING_SLABS: readonly (readonly [lobe: number, theta: number])[] = [
+  [0, 1.95],
+  [2, 1.15],
+];
 
 interface Column {
   x: number;
@@ -20,6 +28,7 @@ interface Column {
   seed: number;
   dome: number;
   flatTop: boolean;
+  lobe: number;
 }
 
 interface Ring {
@@ -43,7 +52,7 @@ function columnsOf(p: PlateauProp): Column[] {
     const z = p.z + (-l.x * s + l.z * c) * p.size;
     const radius = (l.r - BASE_INSET) * p.size;
     const height = (LOBE_HEIGHTS[i] ?? 5) * p.size;
-    cols.push({ x, z, radius, height, seed: i * 7.3 + 1.1, dome: i === FALL_LOBE ? 0.03 : 0.3, flatTop: i === FALL_LOBE });
+    cols.push({ x, z, radius, height, seed: i * 7.3 + 1.1, dome: i === FALL_LOBE ? 0.03 : 0.3, flatTop: i === FALL_LOBE, lobe: i });
     if (i === FALL_LOBE) return;
     for (const [a, size] of SHOULDERS) {
       const dir = a + p.yaw + i * 0.4;
@@ -57,6 +66,7 @@ function columnsOf(p: PlateauProp): Column[] {
         seed: i * 7.3 + a * 3.1 + 40,
         dome: 0.15,
         flatTop: false,
+        lobe: -1,
       });
     }
   });
@@ -145,6 +155,30 @@ function columnGeometry(cols: Column[]): BufferGeometry {
   return g;
 }
 
+function screeOf(cols: Column[]): BufferGeometry[] {
+  const pieces: BufferGeometry[] = [];
+  for (const col of cols.filter((c) => c.lobe >= 0)) {
+    const rand = rng(Math.round(col.seed * 1000));
+    for (let n = 0; n < SCREE_PER_LOBE; n++) {
+      const theta = lerp(SCREE_ARC[0], SCREE_ARC[1], rand());
+      const size = 0.1 + rand() ** 2 * 0.4;
+      const out = col.radius * wobble(col, theta, 0) + size * (0.1 + rand() * 0.9) - 0.04;
+      const spin: [number, number, number] = [(rand() - 0.5) * 0.6, rand() * Math.PI * 2, (rand() - 0.5) * 0.5];
+      if (col.flatTop && Math.abs(theta - FALL_DIRECTION) < 0.5) continue;
+      const rock = blob(size, [1.25, 0.55 + rand() * 0.35, 1], 0.55, col.seed + n * 3.7, 1);
+      pieces.push(place(rock, [col.x + Math.cos(theta) * out, size * 0.15, col.z + Math.sin(theta) * out], spin));
+    }
+  }
+  for (const [lobe, theta] of LEANING_SLABS) {
+    const col = cols.find((c) => c.lobe === lobe);
+    if (!col) continue;
+    const out = col.radius * wobble(col, theta, 0.6) + 0.28;
+    const slab = blob(1, [0.78, 0.13, 0.52], 0.3, col.seed * 2.1, 1);
+    pieces.push(place(slab, [col.x + Math.cos(theta) * out, 0.6, col.z + Math.sin(theta) * out], [0, Math.PI - theta, 1.13]));
+  }
+  return pieces;
+}
+
 function fallOf(col: Column): FallSpec {
   const rings = ringsOf(col);
   const edge = rings[rings.length - 2]!;
@@ -187,7 +221,7 @@ export function buildTerraces(): Terrace {
     return { mesh: null, falls: [], summits: [], footprints, useRockMaps: () => {}, dispose: () => {} };
   }
   const material = createSurfaceMaterial('rock', { name: 'terrace', scale: 0.6, moss: 0.7 });
-  const mesh = new Mesh(columnGeometry(cols), material);
+  const mesh = new Mesh(mergeGeometries([columnGeometry(cols), ...screeOf(cols)].map((g) => paint(g, 0))), material);
   mesh.name = 'terrace';
   mesh.castShadow = true;
   mesh.receiveShadow = true;

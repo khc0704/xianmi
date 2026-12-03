@@ -183,6 +183,7 @@ for (const prim of meshNode.getMesh().listPrimitives()) {
   prim.setAttribute('JOINTS_0', doc.createAccessor().setType('VEC4').setArray(array).setBuffer(buffer));
 }
 meshNode.setName('character');
+for (const m of root.listMaterials()) m.setAlphaMode('OPAQUE');
 
 await doc.transform(
   prune(),

@@ -87,6 +87,8 @@ const COLORS = {
   lacquer: new Color('#a3261d'),
   undercoat: new Color('#2b1a14'),
   incense: new Color('#e4e8ee'),
+  granite: new Color(0.36, 0.315, 0.225),
+  bluestone: new Color(0.09, 0.1, 0.105),
 };
 
 const CROSSING_U = -6;
@@ -187,7 +189,7 @@ export function plazaGround(ground: PbrLayer, { pave, marble: maps, dirt, waterD
   const hue = mix(vec3(1.05, 0.99, 0.9), vec3(0.91, 0.97, 1.05), pave.hue);
   const grime = smoothstep(0.42, 0.85, surfaceNoiseAt(p.mul(0.13), 'r')).mul(0.24);
   const edgeShade = mix(float(0.76), float(1), smoothstep(0.02, 0.24, pave.edge));
-  const stoneTone = marble.color.mul(mix(float(0.72), float(1.06), pave.tone)).mul(hue).mul(float(1).sub(grime)).mul(edgeShade);
+  const stoneTone = marble.color.mul(mix(float(0.61), float(0.9), pave.tone)).mul(hue).mul(float(1).sub(grime)).mul(edgeShade);
   const mossPatch = smoothstep(0.55, 0.85, surfaceNoiseAt(p.mul(0.37), 'g').mul(0.5).add(fringe.mul(0.5)).add(float(1).sub(edgeShade).mul(1.1))).mul(fringe);
   const mossColor = surfaceColor('moss').mul(surfaceNoiseAt(p.mul(1.9), 'b').mul(0.5).add(0.75));
   const paved = {
@@ -333,6 +335,82 @@ const bronze = (g: BufferGeometry) => paint(g, 0, 1);
 const GRANITE = 0.5;
 const BLUESTONE = 1;
 const dressed = (tone: number, ...parts: BufferGeometry[]) => parts.map((g) => paint(g, tone));
+const grounded = (tone: number, ...parts: BufferGeometry[]) =>
+  parts.map((g) => {
+    g.computeBoundingBox();
+    const base = g.boundingBox!.min.y;
+    return paintBy(g, (p) => [tone, 0, 1 + p.y - base]);
+  });
+
+function chamferedBox(w: number, h: number, d: number, c: number): BufferGeometry {
+  const half = [w / 2, h / 2, d / 2];
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const corner = (s: readonly number[], axis: number) => s.map((v, i) => v * (i === axis ? half[i]! : half[i]! - c));
+  const signed = (axis: number, s: number, b: number, sb: number, e: number, se: number) => {
+    const v = [0, 0, 0];
+    v[axis] = s;
+    v[b] = sb;
+    v[e] = se;
+    return v;
+  };
+  const u = new Vector3();
+  const v = new Vector3();
+  const n = new Vector3();
+  const mid = new Vector3();
+  const face = (pts: number[][]) => {
+    const [a, b, e] = pts as [number[], number[], number[]];
+    u.set(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
+    v.set(e[0]! - a[0]!, e[1]! - a[1]!, e[2]! - a[2]!);
+    n.crossVectors(u, v).normalize();
+    mid.set(0, 0, 0);
+    for (const p of pts) mid.add(u.set(p[0]!, p[1]!, p[2]!));
+    if (n.dot(mid) < 0) {
+      pts.reverse();
+      n.negate();
+    }
+    for (let i = 1; i < pts.length - 1; i++) {
+      for (const p of [pts[0]!, pts[i]!, pts[i + 1]!]) {
+        pos.push(p[0]!, p[1]!, p[2]!);
+        nrm.push(n.x, n.y, n.z);
+      }
+    }
+  };
+  for (let axis = 0; axis < 3; axis++) {
+    const b = (axis + 1) % 3;
+    const e = (axis + 2) % 3;
+    for (const s of [-1, 1]) {
+      face([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sb, se]) => corner(signed(axis, s, b, sb!, e, se!), axis)));
+      for (const sb of [-1, 1]) {
+        const at = (se: number, onto: number) => corner(signed(axis, s, b, sb, e, se), onto);
+        face([at(1, axis), at(-1, axis), at(-1, b), at(1, b)]);
+      }
+    }
+  }
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) face([0, 1, 2].map((axis) => corner([sx, sy, sz], axis)));
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(nrm), 3));
+  return g;
+}
+
+const block = (w: number, h: number, d: number, at: [number, number, number], c = 0.04) =>
+  paint(place(chamferedBox(w, h, d, c), at), 0);
+
+function plinthTier(radius: number, height: number, c: number, y: number): BufferGeometry {
+  const r = radius / Math.cos(Math.PI / 8);
+  const profile = [
+    [0.001, 0],
+    [r, 0],
+    [r * 0.985, height - c],
+    [r * 0.985 - c, height],
+    [0.001, height],
+  ].map(([x, h]) => new Vector2(x!, h!));
+  const g = new LatheGeometry(profile, 8, Math.PI / 8).toNonIndexed();
+  g.deleteAttribute('uv');
+  g.computeVertexNormals();
+  return paint(place(g, [0, y, 0]), 0);
+}
 
 function capGeometry(sides: number, radius: number, rise: number, upturn: number, thickness: number): BufferGeometry {
   const perSide = 8;
@@ -424,7 +502,6 @@ const kit = (): Kit => ({ stone: [], roof: [], lacquer: [], wood: [], metal: [],
 
 function lantern(): Kit {
   const k = kit();
-  k.stone.push(cyl(0.4, 0.46, 0.16, [0, 0.08, 0], 6), cyl(0.25, 0.33, 0.12, [0, 0.22, 0], 6));
   k.stone.push(cyl(0.1, 0.13, 0.5, [0, 0.53, 0], 6), cyl(0.3, 0.12, 0.16, [0, 0.86, 0], 6));
   k.stone.push(cyl(0.31, 0.31, 0.07, [0, 0.975, 0], 6));
   for (let i = 0; i < 6; i++) {
@@ -435,14 +512,14 @@ function lantern(): Kit {
   k.stone.push(cyl(0.25, 0.25, 0.05, [0, 1.37, 0], 6));
   k.stone.push(place(capGeometry(6, 0.48, 0.24, 0.1, 0.05), [0, 1.43, 0]));
   k.stone.push(cyl(0.025, 0.07, 0.12, [0, 1.72, 0], 6), ball(0.06, [0, 1.82, 0]));
-  k.stone = dressed(GRANITE, ...k.stone);
+  k.stone = [...dressed(GRANITE, ...k.stone), ...grounded(GRANITE, cyl(0.4, 0.46, 0.16, [0, 0.08, 0], 6), cyl(0.25, 0.33, 0.12, [0, 0.22, 0], 6))];
   return k;
 }
 
 function gate(): Kit {
   const k = kit();
   for (const x of [-GATE_PILLAR_OFFSET, GATE_PILLAR_OFFSET]) {
-    k.stone.push(box(0.8, 0.7, 0.8, [x, 0.35, 0]));
+    k.stone.push(...grounded(0, block(0.8, 0.7, 0.8, [x, 0.35, 0], 0.05)));
     k.stone.push(...dressed(GRANITE, cyl(0.32, 0.37, 0.14, [x, 0.77, 0], 16)));
     k.lacquer.push(cyl(0.2, 0.215, 3.46, [x, 2.57, 0], 16));
     k.metal.push(bronze(cyl(0.235, 0.24, 0.26, [x, 0.97, 0], 16)), bronze(cyl(0.225, 0.225, 0.07, [x, 1.13, 0], 16)));
@@ -483,7 +560,7 @@ function pavilion(): Kit {
 
 function stele(): Kit {
   const k = kit();
-  k.stone.push(...dressed(GRANITE, box(1.34, 0.3, 0.82, [0, 0.15, 0]), box(1.12, 0.22, 0.64, [0, 0.41, 0])));
+  k.stone.push(...grounded(GRANITE, block(1.34, 0.3, 0.82, [0, 0.15, 0], 0.05), block(1.12, 0.22, 0.64, [0, 0.41, 0])));
   const tablet = new BoxGeometry(0.9, 2.0, 0.24);
   paintBy(tablet, (_, i) => [BLUESTONE, i >= 16 ? 1 : 0, 0]);
   k.stone.push(place(tablet, [0, 1.52, 0]));
@@ -494,8 +571,8 @@ function stele(): Kit {
 
 function flagpole(tone: number): Kit {
   const k = kit();
-  k.stone.push(box(0.92, 0.22, 0.92, [0, 0.11, 0]), box(0.64, 0.2, 0.64, [0, 0.32, 0]));
-  k.stone.push(...dressed(GRANITE, box(0.15, 1.25, 0.56, [-0.16, 1.04, 0]), box(0.15, 1.25, 0.56, [0.16, 1.04, 0])));
+  k.stone.push(...grounded(0, block(0.92, 0.22, 0.92, [0, 0.11, 0], 0.05), block(0.64, 0.2, 0.64, [0, 0.32, 0])));
+  k.stone.push(...grounded(GRANITE, block(0.15, 1.25, 0.56, [-0.16, 1.045, 0], 0.03), block(0.15, 1.25, 0.56, [0.16, 1.045, 0], 0.03)));
   k.lacquer.push(cyl(0.06, 0.085, 7.3, [0, 3.65, 0], 10));
   k.metal.push(cyl(0.1, 0.1, 0.12, [0, 6.32, 0], 10), cyl(0.09, 0.09, 0.08, [0, 1.75, 0], 10));
   k.wood.push(box(1.32, 0.085, 0.085, [0.62, 6.3, 0]));
@@ -506,15 +583,7 @@ function flagpole(tone: number): Kit {
 
 function ding(): Kit {
   const k = kit();
-  k.stone.push(
-    ...dressed(
-      GRANITE,
-      cyl(1.16, 1.18, 0.12, [0, 0.06, 0], 12),
-      cyl(1.02, 1.16, 0.08, [0, 0.16, 0], 12),
-      cyl(0.86, 0.88, 0.12, [0, 0.26, 0], 12),
-      cyl(0.74, 0.86, 0.06, [0, 0.35, 0], 12),
-    ),
-  );
+  k.stone.push(...grounded(GRANITE, plinthTier(1.16, 0.14, 0.045, 0), plinthTier(0.98, 0.12, 0.04, 0.14), plinthTier(0.8, 0.12, 0.035, 0.26)));
   const legTop = 0.82;
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
@@ -864,20 +933,21 @@ export function createGroundLitter(count: number, peaches: readonly { x: number;
 
 export interface Courtyard {
   meshes: Mesh[];
-  useTextures(maps: { roof: PbrMaps; wood: PbrMaps; stone: PbrMaps; marble: PbrMaps }, normals: boolean): void;
+  useTextures(maps: { roof: PbrMaps; wood: PbrMaps; stone: PbrMaps; rock: PbrMaps }, normals: boolean): void;
   dispose(): void;
 }
 
 export function buildCourtyard(layout: CourtyardLayout): Courtyard {
   const stone = createSurfaceMaterial('templeStone', { name: 'temple-stone', scale: 2, moss: 0.3 });
-  const dressing = attribute<'vec3'>('ink', 'vec3').x;
-  const monolith = smoothstep(0.25, 0.3, dressing);
-  const tint = mix(vec3(0.86, 0.88, 0.9), vec3(0.27, 0.31, 0.34), smoothstep(0.75, 0.8, dressing));
+  const ink = attribute<'vec3'>('ink', 'vec3');
+  const monolith = smoothstep(0.25, 0.3, ink.x);
+  const bluestone = smoothstep(0.75, 0.8, ink.x);
+  const contact = mix(float(1), smoothstep(0, 0.16, ink.z.sub(1)).mul(0.42).add(0.58), step(0.5, ink.z));
   const letters = engraving();
   const inscribed = colorUniform(COLORS.gold).mul(0.8);
-  const finish = (masonry: Node<'vec3'>, smooth: Node<'vec3'>) => mix(mix(masonry, smooth.mul(tint), monolith), inscribed, letters);
+  const finish = (masonry: Node<'vec3'>, smooth: Node<'vec3'>) => mix(mix(masonry, smooth, monolith).mul(contact), inscribed, letters);
   const procedural = stone.colorNode as Node<'vec3'>;
-  stone.colorNode = finish(procedural, procedural);
+  stone.colorNode = finish(procedural, procedural.mul(mix(vec3(0.86, 0.88, 0.9), vec3(0.27, 0.31, 0.34), bluestone)));
   stone.metalnessNode = letters.mul(0.8);
   const roof = createSurfaceMaterial('roofTile', { name: 'roof-tile', scale: 2, side: DoubleSide });
   const lacquer = lacquerMaterial();
@@ -898,7 +968,7 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
   bake(parts, stele, layout.steles);
   bake(parts, (i) => flagpole(i % 2), layout.flagpoles);
   bake(parts, ding, layout.dings);
-  bake(parts, () => ({ ...kit(), stone: [box(0.84, 0.2, 0.52, [0, 0.06, 0])] }), layout.kerb);
+  bake(parts, () => ({ ...kit(), stone: grounded(0, block(0.84, 0.2, 0.52, [0, 0.06, 0], 0.035)) }), layout.kerb);
 
   const meshes: Mesh[] = [];
   for (const slot of SLOTS) {
@@ -926,10 +996,12 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
     meshes,
     useTextures: (maps, normals) => {
       const masonry = pbrTriplanar(maps.stone, 1.4, { tint: new Color(0.95, 0.97, 0.95), normals });
-      const polished = pbrTriplanar(maps.marble, 0.9, { normals: false });
-      stone.colorNode = finish(masonry.color.mul(masonry.ao), polished.color);
-      stone.roughnessNode = mix(mix(masonry.roughness, polished.roughness.mul(0.7), monolith), float(0.35), letters);
-      if (masonry.normal) stone.normalNode = mix(masonry.normal, normalView, monolith);
+      const hewn = pbrTriplanar(maps.rock, 0.9, { normals, normalScale: 0.65 });
+      const grain = mix(float(1), dot(hewn.color, vec3(0.3, 0.59, 0.11)).div(0.165), mix(float(0.55), float(0.3), bluestone));
+      const dressedStone = mix(colorUniform(COLORS.granite), colorUniform(COLORS.bluestone), bluestone).mul(grain).mul(hewn.ao);
+      stone.colorNode = finish(masonry.color.mul(masonry.ao), dressedStone);
+      stone.roughnessNode = mix(mix(masonry.roughness, mix(hewn.roughness.mul(0.9), float(0.42), bluestone), monolith), float(0.35), letters);
+      if (masonry.normal && hewn.normal) stone.normalNode = normalize(mix(masonry.normal, mix(hewn.normal, normalView, bluestone.mul(0.6)), monolith));
       stone.needsUpdate = true;
       const tiles = pbrTriplanar(maps.roof, 2.2, { normals });
       roof.colorNode = tiles.color.mul(tiles.ao);

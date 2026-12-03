@@ -1,4 +1,4 @@
-# 交接：線上模式接線、挂機按鈕、按下就播、連線提示（客戶端 #1，M2）
+# 交接：線上模式接線、挂機按鈕、按下就播、位移預測、連線提示、桌機技能列（客戶端 #1，M2）
 
 > 接手者先讀本檔，再讀 `docs/tech/netcode.md` §11–§18（後端的接線指南）、`docs/tech/client-loop.md`「線上模式」。
 
@@ -102,14 +102,18 @@
   `predicted-motion.test.ts`（新）7 項：`FakeServer` + `NetSession` 在 0 / 120 ms RTT 下每個快照 tick 畫面位置與權威位置差 < 1 cm、
   每幀位移 ≤ 1 m（衝刺速度，確認時不跳）、120 ms 時第 5 tick 已衝出 3 m（網路預測那時還不到 0.5 m）；伺服器在衝刺後推回 0.8 m 時
   每幀修正 < 0.3 m 並收斂；交還 / 收回 / 瞬移歸零的單元測試。
-- `pnpm test` 39 檔 453 項全過；`pnpm typecheck` 全綠；`pnpm build` 通過（03:2x UTC）。
+- `pnpm test` 39 檔 453 項全過；`pnpm typecheck` 全綠；`pnpm build` 通過（03:55 UTC，技能列接線之後重跑）。
 - 實機（凍結 Vite 5202 + `scratchpad/ce1/lag-proxy.mjs` 每向 +60 ms = 120 ms RTT；機器負載高，頁面約 0.7–1 fps）：
   - 衝刺（桌機 Q）：共用伺服器 7300 與無刷怪伺服器 7310 各跑一次 `scratchpad/ce1/round3-check.mjs dash`，6 項全過。
     本地位置第一個取樣就 2.0 m、下一個 5.6 m，原本的網路畫面同時還是 0；確認後兩者相差 0.000 m；predicted 1 / confirmed 1 / rejected 0。
   - 觸控冷卻（`round3-check.mjs touch`）：掃描與預測在同一幀出現、早於伺服器確認、從滿格（`--cd` 1.000）開始；觸控挂機鍵顯示「掛機」。
   - 觸控冷卻截圖要用 `scale: 'css'`：這種負載下全解析度截圖要 9–10 s，冷卻早就跑完了。
-- 截圖：`screenshots/ce-dash-online.png`（無刷怪伺服器，衝刺中）、`ce-dash-online-crowd.png`（共用伺服器，石魈旁衝刺）、
-  `ce-touch-cooldown.png`（線上觸控，天雷引冷卻 4 s、掛機鍵）、`ce-desktop-skillbar.png`（桌機技能列）。
+- 桌機技能列（`scratchpad/ce1/skillbar-check.mjs`，1280×720）：單機 9 項、線上（120 ms RTT）10 項全過。
+  技能列在血條下方（血條 bottom 610 px、技能列 top 640 px，血條由 CSS 自動抬高）、桌機沒有觸控層；Q 掃描從滿格開始並逐幀下降；
+  線上時掃描與預測出手同一幀出現，比伺服器回聲早 3 幀；E 顯示 10 秒；F 御劍後御劍格 `.is-airborne`、戰鬥格變暗，再按 F 落地後恢復。
+- 截圖：`screenshots/ce-desktop-skillbar.png`（桌機技能列，Q / E 冷卻中）、`ce-desktop-skillbar-flight.png`（御劍中）、
+  `ce-desktop-skillbar-online.png`（線上桌機）、`ce-dash-online.png`（無刷怪伺服器，衝刺中）、`ce-dash-online-crowd.png`（共用伺服器，石魈旁衝刺）、
+  `ce-touch-cooldown.png`（線上觸控，天雷引冷卻 4 s、掛機鍵）。
 
 ## 下一步
 

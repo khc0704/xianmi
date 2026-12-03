@@ -28,7 +28,6 @@
     "nose/nose-width1-decr": 0.2,
     "mouth/mouth-scale-horiz-decr": 0.1,
     "eyebrows/eyebrows-trans-down": 0.25,
-    "eyebrows/eyebrows-angle-up": 0.1,
     "neck/neck-scale-horiz-incr": 0.15,
     "measure/measure-hips-circ-decr": 0.25,
     "torso/torso-muscle-pectoral-incr": 0.35,
@@ -46,16 +45,25 @@
     "chin/chin-bones-incr": 0.3,
     "nose/nose-nostrils-width-decr": 0.35,
     "nose/nose-flaring-decr": 0.3,
-    "nose/nose-scale-depth-incr": 0.15,
+    "nose/nose-scale-depth-incr": 0.25,
     "nose/nose-volume-decr": 0.15,
-    "eyes/l-eye-scale-incr": 0.25,
-    "eyes/r-eye-scale-incr": 0.25,
-    "eyes/l-eye-height2-incr": 0.25,
-    "eyes/r-eye-height2-incr": 0.25,
+    "eyes/l-eye-scale-incr": 0.4,
+    "eyes/r-eye-scale-incr": 0.4,
+    "eyes/l-eye-height2-incr": 0.45,
+    "eyes/r-eye-height2-incr": 0.45,
     "eyes/l-eye-corner2-up": 0.25,
     "eyes/r-eye-corner2-up": 0.25,
-    "mouth/mouth-cupidsbow-incr": 0.2,
-    "head/head-invertedtriangular": 0.2
+    "mouth/mouth-cupidsbow-incr": 0.4,
+    "head/head-invertedtriangular": 0.2,
+    "nose/nose-hump-decr": 0.3,
+    "nose/nose-greek-incr": 0.3,
+    "nose/nose-width2-decr": 0.15,
+    "cheek/l-cheek-trans-up": 0.3,
+    "cheek/r-cheek-trans-up": 0.3,
+    "cheek/l-cheek-inner-decr": 0.25,
+    "cheek/r-cheek-inner-decr": 0.25,
+    "mouth/mouth-upperlip-height-incr": 0.15,
+    "mouth/mouth-philtrum-volume-incr": 0.25
   },
   "skin": {
     "tone": [0.88, 0.71, 0.58],
@@ -64,6 +72,10 @@
     "lips": [0.76, 0.48, 0.44],
     "brows": [0.08, 0.065, 0.055],
     "hair": [0.05, 0.045, 0.045],
-    "lashes": [0.12, 0.08, 0.06]
+    "lashes": [0.2, 0.14, 0.1],
+    "sclera": [0.93, 0.91, 0.88],
+    "iris": [0.2, 0.11, 0.06],
+    "iris_inner": [0.38, 0.23, 0.11],
+    "limbus": [0.07, 0.045, 0.035]
   }
 }

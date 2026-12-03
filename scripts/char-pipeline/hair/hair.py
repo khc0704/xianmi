@@ -41,7 +41,7 @@ class Head:
 
 def hairline(az):
     a = np.degrees(np.abs((az + np.pi) % (2 * np.pi) - np.pi))
-    keys = [(0, 33), (30, 26), (55, 13), (75, 6), (95, 2), (118, -18), (150, -38), (180, -44)]
+    keys = [(0, 39), (30, 32), (55, 17), (75, 7), (95, 2), (118, -18), (150, -38), (180, -44)]
     return np.radians(np.interp(a, [k for k, _ in keys], [v for _, v in keys]))
 
 
@@ -222,15 +222,16 @@ def side_locks(head):
         path = resample(np.array(pts), 8)
         T = normalize(np.gradient(path, axis=0))
         t = np.linspace(0, 1, len(path))
-        width = 0.011 * (1 - 0.6 * t) + 0.002
-        for k, ang in enumerate((0.0, np.pi / 2)):
+        width = 0.015 * (1 - 0.55 * t) + 0.002
+        for k, (ang, lift, scale) in enumerate(((0.0, 0.0, 1.0), (0.3, 0.004, 0.8))):
             rows = []
             out = normalize(path[0] - head.center)
             for p, tt, w in zip(path, T, width):
                 a = normalize(out - tt * (out @ tt))
                 b = np.cross(tt, a)
                 d = np.cos(ang) * b + np.sin(ang) * a
-                rows.append([p - d * w, p + d * w])
+                q = p + a * lift
+                rows.append([q - d * w * scale, q + d * w * scale])
             c = grid(f'hair_lock_{"l" if sgn > 0 else "r"}{k}', np.array(rows), 'hair_card')
             grid_uv(c, 'lock', len(path), 2)
             c.bind[:] = HEAD

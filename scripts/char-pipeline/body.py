@@ -166,46 +166,107 @@ def noise(x, y, z, k):
     return np.modf(np.abs(np.sin(x * 12.9898 * k + y * 78.233 * k + z * 37.719 * k) * 43758.5453))[0]
 
 
+def face_frame(marks):
+    eye_l, eye_r = marks['eye_l'], marks['eye_r']
+    return (eye_l[1] + eye_r[1]) / 2, (eye_l[2] + eye_r[2]) / 2
+
+
+def hair_cover(x, y, z, marks):
+    ey, ez = face_frame(marks)
+    neck = marks['neck'][1]
+    turn = np.abs(np.arctan2(x, z - (ez - 0.085))) / np.pi
+    line = ey + 0.068 - 0.006 * ss(0.03, 0.055, np.abs(x)) - 0.04 * ss(0.3, 0.48, turn)
+    line = line + (neck + 0.03 - (ey + 0.028)) * ss(0.62, 0.85, turn)
+    return ss(line - 0.006, line + 0.008, y) * (y > neck)
+
+
 def skin_texture(size, tri_uv, tri_p, marks, skin):
     P, mask = rasterize(size, tri_uv, tri_p)
     x, y, z = P[..., 0], P[..., 1], P[..., 2]
     eye_l, eye_r, mouth, neck = (marks[k] for k in ('eye_l', 'eye_r', 'mouth', 'neck'))
-    ey, ez = (eye_l[1] + eye_r[1]) / 2, (eye_l[2] + eye_r[2]) / 2
+    ey, ez = face_frame(marks)
     on_head = y > neck[1]
     front = ss(ez - 0.06, ez - 0.03, z) * on_head
 
     mottle = np.sin(x * 37 + y * 11) * np.sin(y * 29 - z * 17)
     col = np.asarray(skin['tone'], np.float32) * (1 + 0.012 * mottle[..., None])
     col = paint(col, 0.06 * ss(0.5, 0.0, y), skin['shade'])
+    rough = np.full(x.shape, 0.55, np.float32)
+
+    nose = ss(1.0, 0.0, np.hypot(x / 0.016, (y - ey + 0.045) / 0.014)) * ss(ez + 0.0, ez + 0.02, z)
+    col = paint(col, 0.14 * nose, skin['blush'])
+    ears = ss(0.064, 0.072, np.abs(x)) * ss(ez - 0.15, ez - 0.12, z) * ss(ez - 0.04, ez - 0.07, z)
+    ears = ears * ss(ey - 0.06, ey - 0.04, y) * ss(ey + 0.04, ey + 0.02, y)
+    col = paint(col, 0.16 * ears, skin['blush'])
+    tzone = np.maximum(ss(1.0, 0.0, np.hypot(x / 0.028, (y - ey - 0.045) / 0.025)), ss(1.0, 0.0, np.hypot(x / 0.013, (y - ey + 0.025) / 0.03)))
+    rough -= 0.17 * tzone * front
 
     for e, side in ((eye_l, 1), (eye_r, -1)):
         u = (x - e[0]) * side
-        cheek = ss(1.0, 0.0, np.hypot((u - 0.01) / 0.028, (y - ey + 0.042) / 0.02)) * front
-        col = paint(col, 0.06 * cheek, skin['blush'])
+        cheek = ss(1.0, 0.0, np.hypot((u - 0.012) / 0.03, (y - ey + 0.038) / 0.02)) * front
+        col = paint(col, 0.1 * cheek, skin['blush'])
         socket = ss(1.0, 0.2, np.hypot(u / 0.022, (y - ey - 0.002) / 0.013)) * front
-        col = paint(col, 0.07 * socket, skin['shade'])
-        t = np.clip((u + 0.017) / 0.05, 0, 1)
-        centre = ey + 0.019 + 0.007 * t - 0.003 * t * t
-        half = 0.0056 - 0.0036 * t
-        brow = ss(half * 1.1, half * 0.2, np.abs(y - centre)) * ss(-0.019, -0.013, u) * ss(0.036, 0.028, u)
-        strands = 0.75 + 0.25 * noise(x, y, z, 900.0)
-        col = paint(col, 0.9 * brow * strands * front, skin['brows'])
+        col = paint(col, 0.04 * socket, skin['shade'])
+        t = np.clip((u + 0.016) / 0.05, 0, 1)
+        centre = ey + 0.021 + 0.007 * t - 0.005 * t * t
+        half = 0.0042 - 0.0024 * t
+        brow = ss(half * 1.2, half * 0.25, np.abs(y - centre)) * ss(-0.018, -0.011, u) * ss(0.036, 0.027, u)
+        strands = 0.78 + 0.22 * noise(x, y, z, 900.0)
+        col = paint(col, 0.85 * brow * strands * front, skin['brows'])
 
     lips = ss(1.0, 0.65, np.hypot((x - mouth[0]) / 0.021, (y - mouth[1] - 0.0015) / 0.0085))
     lips = lips * ss(mouth[2] - 0.012, mouth[2] - 0.004, z)
     col = paint(col, 0.6 * lips, skin['lips'])
+    rough -= 0.2 * lips
 
-    side = np.abs(x)
-    turn = np.abs(np.arctan2(x, z - (ez - 0.085))) / np.pi
-    line = ey + 0.068 - 0.006 * ss(0.03, 0.055, side) - 0.04 * ss(0.3, 0.48, turn)
-    line = line + (neck[1] + 0.03 - (ey + 0.026)) * ss(0.62, 0.85, turn)
-    hair = ss(line - 0.003, line + 0.006, y) * on_head
+    hair = hair_cover(x, y, z, marks)
     col = paint(col, hair * (0.9 + 0.1 * noise(x, y, z, 600.0)), skin['hair'])
+    rough += (0.48 - rough) * hair
 
-    rgba = np.concatenate([np.clip(col, 0, 1), np.ones((size, size, 1), np.float32)], axis=2)
+    rgba = np.concatenate([np.clip(col, 0, 1), np.clip(rough, 0, 1)[..., None]], axis=2)
     rgba = dilate(rgba, mask)
     s = int(LASH_UV[0] * size) - 3
-    rgba[s:, s:, :3] = skin['lashes']
+    rgba[s:, s:] = [*skin['lashes'], 0.6]
+    return rgba
+
+
+def eye_texture(src, skin):
+    n = src.shape[0]
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    dark = (src[..., :3].mean(-1) < 0.3) & (src[..., 3] > 0.5)
+    ys, xs = np.nonzero(dark)
+    out = np.empty((n, n, 4), np.float32)
+    out[..., :3] = skin['sclera']
+    out[..., 3] = 0.06
+    for half in (xs < n / 2, xs >= n / 2):
+        cx, cy = xs[half].mean(), ys[half].mean()
+        R = np.sqrt(half.sum() / np.pi) * 1.1
+        r = np.hypot(xx - cx, yy - cy) / R
+        ang = np.arctan2(yy - cy, xx - cx)
+        streaks = 0.85 + 0.15 * np.sin(ang * 37) * np.sin(ang * 11 + r * 9)
+        iris = np.asarray(skin['iris'], np.float32) * streaks[..., None]
+        iris = paint(iris, ss(0.65, 0.4, r) * 0.5, skin['iris_inner'])
+        iris = paint(iris, ss(0.82, 1.0, r), skin['limbus'])
+        iris = paint(iris, ss(0.4, 0.34, r), (0.015, 0.012, 0.01))
+        inside = r < 1.06
+        edge = ss(1.06, 0.98, r)[..., None]
+        out[..., :3] = np.where(inside[..., None], iris * edge + out[..., :3] * (1 - edge), out[..., :3])
+    out[..., :3] *= (0.94 + 0.06 * ss(1.0, 0.0, np.hypot(xx / n - 0.5, yy / n - 0.5) * 1.6))[..., None]
+    return out
+
+
+def catchlights(rgba, eye_points, eye_uvs, marks, size):
+    for e, side in (('eye_l', 1), ('eye_r', -1)):
+        c = np.asarray(marks[e])
+        d = eye_points - c
+        near = np.linalg.norm(d, axis=1) < 0.02
+        radius = np.linalg.norm(d[near], axis=1).max()
+        target = c + radius * np.array([-0.3, 0.38, 0.87])
+        i = np.argmin(np.linalg.norm(eye_points - target, axis=1))
+        u, v = eye_uvs[i]
+        yy, xx = np.mgrid[0:size, 0:size]
+        dot = np.hypot(xx - u * size, yy - v * size) < 0.0032 * size
+        rgba[dot] = [1.0, 1.0, 1.0, 0.02]
     return rgba
 
 
@@ -249,6 +310,25 @@ def material(name, img, roughness):
     mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = roughness
     return mat
+
+
+def keep_alpha(mat):
+    nodes = mat.node_tree.nodes
+    mat.node_tree.links.new(nodes['Image Texture'].outputs['Alpha'], nodes['Principled BSDF'].inputs['Alpha'])
+
+
+def hairline(placed, rest, marks, count=48):
+    h = hair_cover(placed[:, 0], placed[:, 1], placed[:, 2], marks)
+    edge = np.nonzero((h > 0.3) & (h < 0.7))[0]
+    _, ez = face_frame(marks)
+    turn = np.arctan2(placed[edge, 0], placed[edge, 2] - (ez - 0.085))
+    bins = np.digitize(turn, np.linspace(-np.pi, np.pi, count + 1))
+    out = []
+    for b in range(1, count + 1):
+        pick = edge[bins == b]
+        if len(pick):
+            out.append([round(float(c), 4) for c in rest[pick].mean(0)])
+    return out
 
 
 def cloth_joints(verts, J):
@@ -331,11 +411,16 @@ def main():
             tri_uv.append(VT[[ti[0], ti[j], ti[j + 1]]])
             tri_p.append(place(V[[vi[0], vi[j], vi[j + 1]]]))
     rgba = skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin'])
-    lashes = rgba[-8:, -8:].copy()
     n = int(EYE_RECT[2] * a.texture)
     eyes_img.scale(n, n)
     u0, v0 = int(EYE_RECT[0] * a.texture), int(EYE_RECT[1] * a.texture)
-    rgba[v0:v0 + n, u0:u0 + n, :3] = np.array(eyes_img.pixels[:], np.float32).reshape(n, n, 4)[..., :3]
+    rgba[v0:v0 + n, u0:u0 + n] = eye_texture(np.array(eyes_img.pixels[:], np.float32).reshape(n, n, 4), design['skin'])
+    eye_uv = np.zeros((len(eye_ids), 2))
+    for vi, ti, _ in efaces:
+        for i, t in zip(vi, ti):
+            eye_uv[eye_remap[i] - eye0] = (EYE_RECT[0] + EYE_RECT[2] * eVT[t][0], EYE_RECT[1] + EYE_RECT[2] * eVT[t][1])
+    rgba = catchlights(rgba, verts[eye0:], eye_uv, marks, a.texture)
+    keep = {'eyes': rgba[v0:v0 + n, u0:u0 + n].copy(), 'lashes': rgba[-8:, -8:].copy()}
     skin = image(f"{design['name']}-skin", rgba)
     me.materials.append(material('skin', skin, 0.5))
 
@@ -359,9 +444,11 @@ def main():
         ao = bake_ao(obj, a.texture // 2, 0.12, 24)
         occlusion = np.kron(ao, np.ones((2, 2), np.float32))[..., None]
         rgba[..., :3] *= 1 - a.ao * (1 - occlusion)
-        rgba[-8:, -8:] = lashes
+        rgba[v0:v0 + n, u0:u0 + n] = keep['eyes']
+        rgba[-8:, -8:] = keep['lashes']
         skin.pixels.foreach_set(rgba.astype(np.float32).ravel())
         skin.pack()
+    keep_alpha(me.materials[0])
     export_glb([obj, arm], a.out)
     report = {
         'design': design['name'],
@@ -372,6 +459,7 @@ def main():
         'triangles': sum(len(p.vertices) - 2 for p in obj.data.polygons),
         'joints': joints,
         'cloth': cloth_joints(rest_verts, joints),
+        'hairline': hairline(verts[:eye0], rest_verts[:eye0], marks),
     }
     with open(a.joints, 'w') as f:
         json.dump(report, f, indent=1)

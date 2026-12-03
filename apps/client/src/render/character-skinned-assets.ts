@@ -21,7 +21,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeParts, paintBy, type Vec3 } from './character-geometry';
 import { createFxGeometry, createFxMaterial, type CreatureFxOptions } from './character-material';
 import { CULTIVATOR_PALETTE, createCultivatorMaterial, createHeroMaterial } from './character-model';
-import { BACK_HILT, bodyInflation, bodySurface, dressParts, type DressRig } from './character-skinned-dress';
+import { BACK_HILT, NECK_Y, bodyInflation, bodySurface, dressParts, type DressRig } from './character-skinned-dress';
 
 export const CLIPS = [
   'Idle_Loop',
@@ -369,6 +369,9 @@ function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig, shift: Shift
   }
 }
 
+const COLLAR_BONES = new Set(['spine_03', 'clavicle_l', 'clavicle_r']);
+const underCollar = (bone: string, q: Vector3) => COLLAR_BONES.has(bone) && q.y > NECK_Y - 0.03 && Math.abs(q.x) < 0.1;
+
 function heroBody(hero: Rig, mannequin: Rig, shift: Shift): BufferGeometry {
   const src = hero.meshes[0]!.geometry;
   const pos = src.getAttribute('position');
@@ -408,7 +411,7 @@ function heroBody(hero: Rig, mannequin: Rig, shift: Shift): BufferGeometry {
     const bone = hero.bones[best]!.name;
     n.fromBufferAttribute(nrm, v).normalize();
     const s = bodySurface(bone, q, n);
-    const skin = bone === 'Head' || bone === 'neck_01' || s === CULTIVATOR_PALETTE.skin;
+    const skin = bone === 'Head' || bone === 'neck_01' || s === CULTIVATOR_PALETTE.skin || underCollar(bone, q);
     surfaces[v] = skin ? HERO_SKIN : s;
     if (!skin) p.addScaledVector(n, bodyInflation(bone, q));
     position.set([p.x, p.y, p.z], v * 3);

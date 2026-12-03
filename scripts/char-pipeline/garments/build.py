@@ -1,7 +1,9 @@
 import argparse
+import copy
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -9,71 +11,235 @@ sys.path.insert(0, os.path.join(HERE, '..', 'hair'))
 
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
 import accessories  # noqa: E402
+import atlas  # noqa: E402
 import hair  # noqa: E402
 import outfit  # noqa: E402
 import preview  # noqa: E402
-from fitting import Body  # noqa: E402
+from fitting import Body, Surface, normalize  # noqa: E402
 from piece import SURFACES, mirror_x  # noqa: E402
+from shading import Library, Shader, hex_rgb, linear_to_srgb  # noqa: E402
 
 PALETTE = json.load(open(os.path.join(HERE, 'palette.json')))
+OUTFIT_REGION = (0.0, 0.0, 1.0, 1.0)
+START = time.time()
 
 
-def srgb_to_linear(c):
-    c = np.asarray(c, float)
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+def log(msg):
+    print(f'[{time.time() - START:6.1f}s] {msg}', flush=True)
 
 
-def hex_rgb(h):
-    return srgb_to_linear([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+def finish_geometry(pieces):
+    out = []
+    for p in pieces:
+        n_half = len(p.V)
+        if getattr(p, 'mirror_half', False):
+            full = mirror_x(p)
+            for key, value in vars(p).items():
+                if key not in ('V', 'F', 'uv', 'surf', 'bind', 'ramp', 'seams', 'mirror'):
+                    setattr(full, key, value)
+            full.half_faces = len(p.F)
+            p = full
+        else:
+            p.half_faces = len(p.F)
+        p.V_tex = p.V[:n_half].copy()
+        if getattr(p, 'post', None):
+            p.post(p)
+        out.append(p)
+    return out
 
 
-def surface_materials():
-    mats = []
+def texture_view(p):
+    view = copy.copy(p)
+    view.V = p.V_tex
+    view.V_final = p.V[:len(p.V_tex)]
+    view.F = p.F[:p.half_faces]
+    view.uv = p.uv[:p.half_faces]
+    view.surf = p.surf[:p.half_faces]
+    return view
+
+
+def occluders(body, pieces):
+    V, T, off = [body.V], [body.T], len(body.V)
+    for p in pieces:
+        V.append(p.V)
+        T.append(np.array([[f[0], f[i], f[i + 1]] for f in p.F for i in range(1, len(f) - 1)]) + off)
+        off += len(p.V)
+    return Surface(np.concatenate(V), np.concatenate(T))
+
+
+def bake_ao(td, scene, step, rays=16, reach=0.2):
+    sel = np.nonzero((td['x'] % step == 0) & (td['y'] % step == 0))[0]
+    rng = np.random.default_rng(5)
+    u1, u2 = (np.arange(rays) + rng.random(rays)) / rays, rng.random(rays)
+    local = np.stack([np.sqrt(u1) * np.cos(2 * np.pi * u2), np.sqrt(u1) * np.sin(2 * np.pi * u2), np.sqrt(1 - u1)], 1)
+    P, N = td['P_final'][sel], td['N_final'][sel]
+    helper = np.where(np.abs(N[:, 2:3]) < 0.9, [[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])
+    A = normalize(np.cross(N, helper))
+    B = np.cross(N, A)
+    open_sky = np.ones(len(sel))
+    for k in range(len(sel)):
+        o = Vector(P[k] + N[k] * 0.003)
+        blocked = 0.0
+        for d in local[:, :1] * A[k] + local[:, 1:2] * B[k] + local[:, 2:] * N[k]:
+            hit = scene.bvh.ray_cast(o, Vector(d), reach)
+            if hit[0] is not None:
+                blocked += 1.0 - 0.6 * (hit[3] / reach) ** 2
+        open_sky[k] = 1.0 - blocked / rays
+    low = td['size'] // step
+    img = np.zeros((low, low, 1), np.float32)
+    mask = np.zeros((low, low), bool)
+    img[td['y'][sel] // step, td['x'][sel] // step, 0] = open_sky
+    mask[td['y'][sel] // step, td['x'][sel] // step] = True
+    img = atlas.dilate(img, mask, 4)[0][..., 0]
+    fx = (td['x'] + 0.5) / step - 0.5
+    fy = (td['y'] + 0.5) / step - 0.5
+    x0 = np.clip(np.floor(fx).astype(int), 0, low - 1)
+    y0 = np.clip(np.floor(fy).astype(int), 0, low - 1)
+    x1, y1 = np.minimum(x0 + 1, low - 1), np.minimum(y0 + 1, low - 1)
+    ax, ay = np.clip(fx - x0, 0, 1), np.clip(fy - y0, 0, 1)
+    return img[y0, x0] * (1 - ax) * (1 - ay) + img[y0, x1] * ax * (1 - ay) + img[y1, x0] * (1 - ax) * ay + img[y1, x1] * ax * ay
+
+
+def outfit_textures(pieces, body, lm, tex_dir, out_dir, size, ao_step):
+    views = [texture_view(p) for p in pieces if p.mat == 'outfit']
+    hi = size * 2
+    td = atlas.texel_data(views, hi)
+    log(f'rasterized {len(td["x"])} texels at {hi}')
+    shader = Shader(td, views, Library(tex_dir), PALETTE, lm)
+    shader.run()
+    log('shaded')
+    ao = bake_ao(td, occluders(body, [p for p in pieces if p.mat == 'outfit' or p.name == 'hair_cap']), ao_step)
+    shader.ao *= np.clip(ao, 0.15, 1.0) ** 1.2
+    shader.albedo *= (0.6 + 0.4 * np.clip(ao, 0, 1) ** 0.7)[:, None]
+    log('ao baked')
+    albedo, nrm, orm, mask = shader.maps(hi)
+    albedo, lo_mask = atlas.downsample_covered(albedo, mask)
+    nrm = normalize(atlas.downsample_covered(nrm, mask)[0])
+    orm = atlas.downsample_covered(orm, mask)[0]
+    albedo = atlas.dilate(albedo, lo_mask, 8)[0]
+    orm = atlas.dilate(orm, lo_mask, 8)[0]
+    nrm, grown = atlas.dilate(nrm, lo_mask, 8)
+    nrm[~grown] = (0.0, 0.0, 1.0)
+    orm[~grown] = (1.0, 0.8, 0.0)
+    paths = {k: os.path.join(out_dir, f'lead_outfit_{k}.png') for k in ('basecolor', 'normal', 'orm')}
+    atlas.save_png(paths['basecolor'], linear_to_srgb(albedo), srgb=True)
+    atlas.save_png(paths['normal'], normalize(nrm) * 0.5 + 0.5, srgb=False)
+    atlas.save_png(paths['orm'], orm, srgb=False)
+    coverage = float(lo_mask.mean())
+    return paths, coverage
+
+
+def hair_texture(out_dir, size):
+    surfaces = PALETTE['surfaces']
+    img = hair.texture(size, {'hair': hex_rgb(surfaces['hair_card']['color']), 'tassel': hex_rgb(surfaces['tassel']['color'])})
+    img[..., :3] = linear_to_srgb(img[..., :3])
+    path = os.path.join(out_dir, 'lead_hair_basecolor.png')
+    atlas.save_png(path, img, srgb=True)
+    return path
+
+
+def image_node(nodes, path, colorspace):
+    node = nodes.new('ShaderNodeTexImage')
+    node.image = bpy.data.images.load(path)
+    node.image.colorspace_settings.name = colorspace
+    return node
+
+
+def gltf_output_group():
+    group = bpy.data.node_groups.get('glTF Material Output')
+    if group is None:
+        group = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+        group.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+    return group
+
+
+def outfit_material(paths):
+    m = bpy.data.materials.new('outfit')
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    bsdf = nodes['Principled BSDF']
+    links.new(image_node(nodes, paths['basecolor'], 'sRGB').outputs['Color'], bsdf.inputs['Base Color'])
+    sep = nodes.new('ShaderNodeSeparateColor')
+    links.new(image_node(nodes, paths['orm'], 'Non-Color').outputs['Color'], sep.inputs['Color'])
+    links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
+    links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+    nmap = nodes.new('ShaderNodeNormalMap')
+    links.new(image_node(nodes, paths['normal'], 'Non-Color').outputs['Color'], nmap.inputs['Color'])
+    links.new(nmap.outputs['Normal'], bsdf.inputs['Normal'])
+    out = nodes.new('ShaderNodeGroup')
+    out.node_tree = gltf_output_group()
+    links.new(sep.outputs['Red'], out.inputs['Occlusion'])
+    m.use_backface_culling = False
+    return m
+
+
+def hair_material(path):
+    m = bpy.data.materials.new('hair')
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    bsdf = nodes['Principled BSDF']
+    tex = image_node(nodes, path, 'sRGB')
+    links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+    clip = nodes.new('ShaderNodeMath')
+    clip.operation = 'ROUND'
+    links.new(tex.outputs['Alpha'], clip.inputs[0])
+    links.new(clip.outputs[0], bsdf.inputs['Alpha'])
+    bsdf.inputs['Roughness'].default_value = 0.42
+    m.use_backface_culling = False
+    return m
+
+
+def preview_materials():
+    mats = {}
     for name in SURFACES:
         spec = PALETTE['surfaces'][name]
         m = bpy.data.materials.new(name)
-        m.use_nodes = True
         bsdf = m.node_tree.nodes['Principled BSDF']
-        rgb = hex_rgb(spec['color'])
-        bsdf.inputs['Base Color'].default_value = (*rgb, 1)
+        bsdf.inputs['Base Color'].default_value = (*hex_rgb(spec['color']), 1)
         bsdf.inputs['Roughness'].default_value = spec.get('roughness', 0.7)
         bsdf.inputs['Metallic'].default_value = spec.get('metallic', 0.0)
-        m.diffuse_color = (*rgb, 1)
-        mats.append(m)
+        mats[name] = m
     return mats
 
 
-def to_object(p, mats=None):
+def to_object(p, mats, textured):
     me = bpy.data.meshes.new(p.name)
     me.from_pydata(p.V.tolist(), [], p.F)
     if p.uv is not None:
         layer = me.uv_layers.new(name='UVMap')
-        flat = [uv for face in p.uv for uv in face]
-        layer.data.foreach_set('uv', np.array(flat, float).ravel())
+        layer.data.foreach_set('uv', np.array([c for f in p.uv for c in f], float).ravel())
     for poly in me.polygons:
         poly.use_smooth = True
-    if mats is not None:
-        for m in mats:
-            me.materials.append(m)
+    if textured:
+        me.materials.append(mats[p.mat])
+    else:
+        for name in SURFACES:
+            me.materials.append(mats[name])
         me.polygons.foreach_set('material_index', p.surf.astype(int))
+    for name, values in (('_XM_BIND', p.bind), ('_XM_RAMP', p.ramp)):
+        me.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set('value', np.asarray(values, np.float32))
     obj = bpy.data.objects.new(p.name, me)
     bpy.context.scene.collection.objects.link(obj)
     return obj
 
 
-def finish_geometry(pieces, lm):
-    out = []
-    for p in pieces:
-        if getattr(p, 'mirror_half', False):
-            half = p
-            p = mirror_x(half)
-            p.source = half
-        if getattr(p, 'post', None):
-            p.post(p)
-        out.append(p)
-    return out
+def export(path, objs):
+    for o in bpy.context.scene.objects:
+        o.select_set(o in objs)
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_attributes=True, export_yup=True,
+                              export_animations=False, export_skins=False, export_morph=False, export_tangents=False)
+
+
+def render_preview(a, body):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=a.body)
+    for o in set(bpy.data.objects) - before:
+        if o.type == 'ARMATURE':
+            o.data.pose_position = 'REST'
+        if o.type == 'MESH' and len(o.data.vertices) < 200:
+            bpy.data.objects.remove(o)
+    preview.render(a.preview, body.H, a.views.split(','), 'CYCLES', a.samples, tuple(int(v) for v in a.res.split('x')))
 
 
 def main():
@@ -81,12 +247,15 @@ def main():
     ap = argparse.ArgumentParser(description='Build the lead outfit (garments, accessories, hair) around a body in the UAL rest pose.')
     ap.add_argument('body', help='body GLB in the UAL rest pose (glTF axes)')
     ap.add_argument('joints', help='body joints JSON')
-    ap.add_argument('out', help='output GLB')
-    ap.add_argument('--preview', help='render preview PNGs with this path prefix')
+    ap.add_argument('out', help='output GLB; textures are written next to it')
+    ap.add_argument('--textures', help='Poly Haven cache from fetch-textures.mjs; without it only flat-colour previews are made')
+    ap.add_argument('--size', type=int, default=1024, help='atlas size')
+    ap.add_argument('--ao-step', type=int, default=4, help='AO is ray cast every N texels of the supersampled atlas')
+    ap.add_argument('--preview', help='render Cycles previews with this path prefix')
     ap.add_argument('--samples', type=int, default=12)
     ap.add_argument('--res', default='420x700')
     ap.add_argument('--views', default='front,three_quarter,back,closeup')
-    ap.add_argument('--only', help='comma-separated piece names to keep (previews)')
+    ap.add_argument('--only', help='comma-separated piece names to keep')
     a = ap.parse_args(argv)
 
     body = Body(a.body, a.joints)
@@ -94,25 +263,42 @@ def main():
     coat = next(p for p in pieces if p.name == 'coat_torso')
     pieces += accessories.build(body, lm, sk, coat)
     pieces += hair.build(body)
-    pieces = finish_geometry(pieces, lm)
+    log('geometry built')
+
+    textured = bool(a.textures)
+    if textured:
+        src = [p for p in pieces if p.mat == 'outfit']
+        for p in src:
+            if p.uv is None:
+                atlas.unwrap(p)
+        atlas.pack(src, OUTFIT_REGION)
+        log('uv packed')
+    pieces = finish_geometry(pieces)
     if a.only:
         pieces = [p for p in pieces if p.name in a.only.split(',')]
-    report = {p.name: p.tris() for p in pieces}
-    report['total'] = sum(report.values())
-    print(json.dumps(report))
+    report = {
+        'pieces': {p.name: p.tris() for p in pieces},
+        'garments': sum(p.tris() for p in pieces if p.mat == 'outfit' and p.bind[0] not in (5, 6)),
+        'head_gear': sum(p.tris() for p in pieces if p.mat == 'outfit' and p.bind[0] in (5, 6)),
+        'hair': sum(p.tris() for p in pieces if p.mat == 'hair'),
+    }
 
-    mats = surface_materials()
-    for p in pieces:
-        to_object(p, mats)
+    if textured:
+        out_dir = os.path.dirname(os.path.abspath(a.out))
+        paths, coverage = outfit_textures(pieces, body, lm, a.textures, out_dir, a.size, a.ao_step)
+        report['atlas_coverage'] = round(coverage, 3)
+        mats = {'outfit': outfit_material(paths), 'hair': hair_material(hair_texture(out_dir, a.size))}
+        log('textures written')
+    else:
+        mats = preview_materials()
+    objs = [to_object(p, mats, textured) for p in pieces]
+    print(json.dumps(report))
+    if textured:
+        export(a.out, objs)
+        log(f'exported {a.out}')
     if a.preview:
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=a.body)
-        for o in set(bpy.data.objects) - before:
-            if o.type == 'ARMATURE':
-                o.data.pose_position = 'REST'
-            if o.type == 'MESH' and len(o.data.vertices) < 200:
-                bpy.data.objects.remove(o)
-        preview.render(a.preview, body.H, a.views.split(','), 'CYCLES', a.samples, tuple(int(v) for v in a.res.split('x')))
+        render_preview(a, body)
+        log('previews rendered')
 
 
 main()

@@ -177,9 +177,11 @@ def rasterize(pieces, size):
     return pid, tid, bary, tables
 
 
-def vertex_normals(p):
-    n = np.zeros_like(p.V)
-    for f, fn in zip(p.F, p.face_normals()):
+def vertex_normals_of(V, F):
+    n = np.zeros_like(V)
+    for f in F:
+        q = V[f]
+        fn = sum(np.cross(q[i], q[(i + 1) % len(f)]) for i in range(len(f)))
         n[f] += fn
     return normalize(n)
 
@@ -187,11 +189,11 @@ def vertex_normals(p):
 def texel_data(pieces, size):
     pid, tid, bary, tables = rasterize(pieces, size)
     ys, xs = np.nonzero(pid >= 0)
-    P = np.zeros((len(xs), 3))
-    N = np.zeros((len(xs), 3))
-    surf = np.zeros(len(xs), np.int32)
-    face = np.zeros(len(xs), np.int32)
-    mpt = np.zeros(len(xs))
+    n = len(xs)
+    P, N, P_final, N_final = (np.zeros((n, 3)) for _ in range(4))
+    surf = np.zeros(n, np.int32)
+    face = np.zeros(n, np.int32)
+    mpt = np.zeros(n)
     pidx = pid[ys, xs]
     for pi, p in enumerate(pieces):
         sel = np.nonzero(pidx == pi)[0]
@@ -199,13 +201,14 @@ def texel_data(pieces, size):
             continue
         t = tables[pi][tid[ys[sel], xs[sel]]]
         b = bary[ys[sel], xs[sel]]
-        Vn = vertex_normals(p)
-        P[sel] = sum(p.V[t[:, 1 + k]] * b[:, k:k + 1] for k in range(3))
-        N[sel] = normalize(sum(Vn[t[:, 1 + k]] * b[:, k:k + 1] for k in range(3)))
+        for V, outP, outN in ((p.V, P, N), (getattr(p, 'V_final', p.V), P_final, N_final)):
+            Vn = vertex_normals_of(V, p.F)
+            outP[sel] = sum(V[t[:, 1 + k]] * b[:, k:k + 1] for k in range(3))
+            outN[sel] = normalize(sum(Vn[t[:, 1 + k]] * b[:, k:k + 1] for k in range(3)))
         surf[sel] = p.surf[t[:, 0]]
         face[sel] = t[:, 0]
         mpt[sel] = 1.0 / (p.uv_scale * size)
-    return dict(x=xs, y=ys, P=P, N=N, surf=surf, piece=pidx, face=face, mpt=mpt, size=size)
+    return dict(x=xs, y=ys, P=P, N=N, P_final=P_final, N_final=N_final, surf=surf, piece=pidx, face=face, mpt=mpt, size=size)
 
 
 def dilate(img, mask, passes=6):
@@ -227,6 +230,13 @@ def dilate(img, mask, passes=6):
 def downsample(img):
     h, w = img.shape[:2]
     return img.reshape(h // 2, 2, w // 2, 2, -1).mean((1, 3))
+
+
+def downsample_covered(img, mask):
+    w = mask[..., None].astype(np.float32)
+    num = downsample(img * w)
+    den = downsample(w)
+    return num / np.maximum(den, 1e-6), den[..., 0] > 0
 
 
 def save_png(path, rgba, srgb=True):

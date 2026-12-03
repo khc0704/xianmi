@@ -205,6 +205,7 @@ export interface SurfaceOut {
   metalness: FloatNode;
   emissive: Vec3Node;
   height: FloatNode | null;
+  rim?: FloatNode;
 }
 
 export interface CreatureMaterialOptions {
@@ -266,7 +267,7 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
   m.metalnessNode = s.metalness;
   m.emissiveNode = s.emissive
     .mul(glow.x)
-    .add(vcol(o.rimColor).mul(rim))
+    .add(vcol(o.rimColor).mul(s.rim ? rim.mul(s.rim) : rim))
     .add(vec3(1, 0.95, 0.86).mul(flash.mul(1.4)))
     .add(vcol(o.emberColor).mul(edge.mul(2.5)));
   if (s.height && o.bump) m.normalNode = bumpedNormal(s.height, o.bump);
