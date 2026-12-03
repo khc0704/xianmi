@@ -10,9 +10,12 @@ import {
   MeshStandardNodeMaterial,
   PerspectiveCamera,
   PlaneGeometry,
+  RenderTarget,
   Scene,
   SphereGeometry,
+  UnsignedByteType,
   Vector3,
+  type WebGPURenderer,
   type Object3D,
 } from 'three/webgpu';
 import {
@@ -201,6 +204,20 @@ function burst(s: Script, t: number, attacker: EntityId, target: EntityId): void
   });
 }
 
+function detonate(s: Script, t: number, skillId: SkillId, target: EntityId): void {
+  const delay = (getSkill(skillId)?.hitboxes[0]?.fromTick ?? 0) / TICK_RATE;
+  s.at(t, () => castSkill('p1', skillId, facingTo('p1', target)));
+  s.at(t + delay, () => {
+    hit('p1', target, skillId, { weight: 'burst', crit: true, knockback: 0 });
+    const p = actor(target).pos;
+    emit({ type: 'thunderMark', tick, target, stacks: 3 });
+    emit({ type: 'thunderBurst', tick, target, attacker: 'p1', damage: 300, x: p.x, z: p.z });
+    emit({ type: 'thunderMark', tick, target, stacks: 0 });
+    emit({ type: 'poiseBreak', tick, target });
+    emit({ type: 'stun', tick, target, duration: 1.4 });
+  });
+}
+
 function kill(s: Script, t: number, target: EntityId): void {
   s.at(t, () => {
     const a = actor(target);
@@ -316,6 +333,20 @@ const SCENARIOS: Record<string, ScenarioDef> = {
     build: (s, t) => {
       mark(s, t + 0.1, 'e1', 3);
       burst(s, t + 0.5, 'p1', 'e1');
+    },
+  },
+  'golem-burst': {
+    length: 2,
+    build: (s, t) => {
+      mark(s, t + 0.05, 'g1', 2);
+      detonate(s, t + 0.1, 'sword.basic3', 'g1');
+    },
+  },
+  'golem-heaven': {
+    length: 2.4,
+    build: (s, t) => {
+      mark(s, t + 0.05, 'g1', 2);
+      detonate(s, t + 0.1, 'thunder.heavenCall', 'g1');
     },
   },
   stun: {
@@ -467,6 +498,87 @@ function buildPlainScene(scene: Scene, shadows: boolean): Scenery {
   };
 }
 
+const CHECK_DEFAULT = Object.keys(SCENARIOS).filter((n) => n !== 'all' && n !== 'stress');
+const CHECK_SIZE = { w: 128, h: 72 };
+const WHITE_LUMA = 242;
+const CHECK_LIMITS = {
+  whiteShare: Number(params.get('maxWhite') ?? 0.06),
+  lift: Number(params.get('maxLift') ?? 28),
+};
+
+interface CheckHooks {
+  scene: Scene;
+  renderer: WebGPURenderer;
+  render(): void;
+  select(name: string): void;
+  step(dt: number): void;
+  settle(): void;
+  length(): number;
+}
+
+interface FrameLuma {
+  mean: number;
+  white: Uint8Array;
+}
+
+async function renderLuma(hooks: CheckHooks, target: RenderTarget): Promise<FrameLuma> {
+  const { w, h } = CHECK_SIZE;
+  hooks.renderer.setRenderTarget(target);
+  hooks.render();
+  hooks.renderer.setRenderTarget(null);
+  const px = (await hooks.renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h)) as Uint8Array;
+  const white = new Uint8Array(w * h);
+  let sum = 0;
+  for (let i = 0; i < w * h; i++) {
+    const y = 0.2126 * px[i * 4]! + 0.7152 * px[i * 4 + 1]! + 0.0722 * px[i * 4 + 2]!;
+    sum += y;
+    white[i] = y >= WHITE_LUMA ? 1 : 0;
+  }
+  return { mean: sum / (w * h), white };
+}
+
+async function runCheck(list: readonly string[], hooks: CheckHooks): Promise<void> {
+  const target = new RenderTarget(CHECK_SIZE.w, CHECK_SIZE.h, { type: UnsignedByteType });
+  const fxLayers = hooks.scene.children.filter((o) => o.name.startsWith('vfx-'));
+  const sampleDt = Number(params.get('checkDt') ?? 1 / 30);
+  let failed = 0;
+  for (const name of list) {
+    hooks.settle();
+    hooks.select(name);
+    let worstWhite = { share: 0, t: 0 };
+    let worstLift = { lift: 0, t: 0 };
+    let baseMean = 0;
+    let t = 0;
+    while (t < hooks.length()) {
+      const n = Math.max(1, Math.round(sampleDt / FIXED_DT));
+      for (let i = 0; i < n; i++) hooks.step(FIXED_DT);
+      t += n * FIXED_DT;
+      const shown = fxLayers.map((o) => o.visible);
+      for (const o of fxLayers) o.visible = false;
+      const base = await renderLuma(hooks, target);
+      fxLayers.forEach((o, i) => (o.visible = shown[i]!));
+      const fx = await renderLuma(hooks, target);
+      let added = 0;
+      for (let i = 0; i < fx.white.length; i++) added += fx.white[i]! & (1 - base.white[i]!);
+      const share = added / fx.white.length;
+      const lift = fx.mean - base.mean;
+      baseMean = base.mean;
+      if (share > worstWhite.share) worstWhite = { share, t };
+      if (lift > worstLift.lift) worstLift = { lift, t };
+    }
+    const ok = worstWhite.share <= CHECK_LIMITS.whiteShare && worstLift.lift <= CHECK_LIMITS.lift;
+    if (!ok) failed++;
+    console.log(
+      `[vfx-check] ${ok ? 'ok  ' : 'FAIL'} fx=${name} white=${(worstWhite.share * 100).toFixed(1)}%@${worstWhite.t.toFixed(2)}s ` +
+        `lift=${worstLift.lift.toFixed(1)}@${worstLift.t.toFixed(2)}s (scene mean ${baseMean.toFixed(0)})`,
+    );
+  }
+  target.dispose();
+  console.log(
+    `[vfx-check] done ${list.length - failed}/${list.length} ok (limits: white ≤ ${(CHECK_LIMITS.whiteShare * 100).toFixed(0)}% of the screen, mean lift ≤ ${CHECK_LIMITS.lift})`,
+  );
+}
+
 async function boot(): Promise<void> {
   const container = document.getElementById('app');
   const hud = document.getElementById('hud');
@@ -475,12 +587,12 @@ async function boot(): Promise<void> {
 
   const quality = detectQuality();
   const scene = new Scene();
-  const camera = new PerspectiveCamera(Number(params.get('fov') ?? 40), container.clientWidth / container.clientHeight, 0.5, 600);
+  const camera = new PerspectiveCamera(Number(params.get('fov') ?? 38), container.clientWidth / container.clientHeight, 0.5, 600);
   const gfx = await createRenderer({ container, quality, scene, camera });
   gfx.renderer.info.autoReset = false;
 
-  const [cx, cz] = (params.get('at') ?? '0,-15').split(',').map(Number);
-  const centre = new Vector3(cx ?? 0, 0, cz ?? -15);
+  const [cx, cz] = (params.get('at') ?? '0,0').split(',').map(Number);
+  const centre = new Vector3(cx ?? 0, 0, cz ?? 0);
   let scenery: Scenery;
   if (params.get('scene') === 'plain') scenery = buildPlainScene(scene, quality.tier !== 'low');
   else {
@@ -492,8 +604,8 @@ async function boot(): Promise<void> {
     }
   }
 
-  const pitch = (Number(params.get('pitch') ?? 50) * Math.PI) / 180;
-  const distance = Number(params.get('dist') ?? 20);
+  const pitch = (Number(params.get('pitch') ?? 40) * Math.PI) / 180;
+  const distance = Number(params.get('dist') ?? 15.5);
   const target = centre.clone().add(new Vector3(0, 1.1, -1.4));
   camera.position.copy(target).add(new Vector3(0, Math.sin(pitch) * distance, Math.cos(pitch) * distance));
   camera.lookAt(target);
@@ -589,6 +701,19 @@ async function boot(): Promise<void> {
   }
 
   restart();
+  if (params.get('check') === '1') {
+    const list = (params.get('fx') ?? '').split(',').filter((n) => names.includes(n));
+    await runCheck(list.length > 0 ? list : CHECK_DEFAULT, {
+      scene,
+      renderer: gfx.renderer,
+      render: () => gfx.render(),
+      select,
+      step,
+      settle: () => vfx?.update(4, ctx),
+      length: () => script.length,
+    });
+    return;
+  }
   if (freezeAt !== null) {
     while (time + FIXED_DT * 0.5 < freezeAt) step(FIXED_DT);
     frozen = true;

@@ -75,7 +75,7 @@ interface Vfx {
 - 每層一個 `InstancedInterleavedBuffer`（Float32Array），以 `instancedDynamicBufferAttribute` 拆成數個 vec4。
 - `alloc(now, life)`：環形游標往前掃最多 24 格找已過期的格子，找不到就覆蓋最舊的。**事件處理中不配置任何物件**：每層有一個可重用的 `spec`，recipe 填好後 `emit`。
 - 每格第 4 個 float 是出生時間；初始為 -1e6（已過期）。
-- `flush`：只上傳本幀寫過的範圍（`buffer.updateRanges` 裡預先配置好的一個 range 物件），所以一般只傳幾百 bytes。
+- `flush`：只上傳本幀寫過的範圍（`buffer.updateRanges` 裡預先配置好的一個 range 物件），所以一般只傳幾百 bytes。上次的範圍若還沒被渲染器上傳（該層當幀隱藏，或兩次渲染之間 `update` 了多次，例如實驗台的檢查模式），會與這次的範圍合併，不會遺失。
 - 跟隨實體（雷印、暈眩火花）用固定 96 格的 attachment 表，每幀把該格的原點改成實體位置（同樣只上傳該格）。
 
 ### 特效時鐘與解析運動
@@ -157,13 +157,13 @@ a   = alpha
 
 | 參數 | 說明 |
 |---|---|
-| `fx=<名稱>` | 效果腳本：`basic`、`basic3`、`hit-light`、`hit-medium`、`hit-heavy`、`hit-burst`、`hit-crit`、`hit-enemy`、`hit-earth`、`hits`、`dash`、`heaven`、`mark`、`burst`、`stun`、`poise`、`tg-circle`、`tg-arc`、`tg-rect`、`death`、`evade`、`spawn`、`all`（預設，全部依序）、`stress`（混戰） |
+| `fx=<名稱>` | 效果腳本：`basic`、`basic3`、`hit-light`、`hit-medium`、`hit-heavy`、`hit-burst`、`hit-crit`、`hit-enemy`、`hit-earth`、`hits`、`dash`、`heaven`、`mark`、`burst`、`stun`、`poise`、`tg-circle`、`tg-arc`、`tg-rect`、`death`、`evade`、`spawn`、`golem-burst`（三連斬引爆石魈雷印＋破防＋暈眩）、`golem-heaven`（天雷引引爆，同上）、`all`（預設，全部依序）、`stress`（混戰） |
 | `t=<秒>` | **定格**：以固定 1/60 s 步長跑到腳本時間 t 後停住，結果可重現（截圖用）。定格後在 console 印出 `[vfx-lab] … draws=…` |
 | `loop=0` | 不重播 |
 | `vfx=0` | 不建立特效（量 draw call 基準） |
 | `scene=plain` | 自帶的平面草地場景 |
-| `at=x,z` | 實驗台中心（預設 0,-15） |
-| `dist`、`pitch`、`fov` | 相機（預設 20 m、50°、40°，與遊戲相同；特寫用 `dist=14`） |
+| `at=x,z` | 實驗台中心（預設 0,0，遊戲出生點的石廣場） |
+| `dist`、`pitch`、`fov` | 相機（預設 15.5 m、40°、38°，與遊戲 1280×720 戰鬥鏡頭相同；特寫用 `dist=10`） |
 | `hud=0` | 隱藏 HUD |
 | `quality=low\|medium\|high` | 畫質（`detectQuality` 的覆寫） |
 
@@ -172,8 +172,20 @@ a   = alpha
 截圖範例：
 
 ```bash
-node scripts/screenshot.mjs "http://localhost:5173/lab/vfx.html?backend=webgl2&fx=heaven&t=0.5&dist=14" screenshots/heaven.png
+node scripts/screenshot.mjs "http://localhost:5173/lab/vfx.html?backend=webgl2&fx=heaven&t=0.5&dist=10" screenshots/heaven.png
 ```
+
+### 亮度檢查（`check=1`）
+
+`/lab/vfx.html?backend=webgl2&check=1[&fx=a,b]` 不開互動，逐一跑效果腳本（預設：除 `all`、`stress` 以外全部），每 `checkDt`（預設 1/30 s）取樣一次：同一幀先隱藏 `vfx-*` 各層渲染一次當基準，再顯示特效渲染一次，兩張都經完整後處理（bloom、ACES、調色），以 `renderer.readRenderTargetPixelsAsync` 讀回 128×72。
+
+- `white`：特效讓多少比例的畫面**新變成**近白（亮度 ≥ 242）。上限 `maxWhite`（預設 0.06 = 6 %）。
+- `lift`：整個畫面平均亮度被特效抬高多少（0–255）。上限 `maxLift`（預設 28）。
+- console 每個效果印一行 `[vfx-check] ok|FAIL fx=… white=…%@t lift=…@t (scene mean …)`，最後 `[vfx-check] done N/M ok`。
+
+用途：新效果或調亮度後跑一次，確認沒有效果會把大片畫面推成白。實驗台的角色是佔位幾何體，**不含**角色材質、雷印（`RuneOrbit`）與角色發光；那些要在遊戲裡驗（見 §11）。
+
+不要在頁面裡用 `drawImage(canvas)` 讀 WebGPURenderer（WebGL2 後端）的畫布：常拿到上一幀或舊的內容。讀回請渲染進 `RenderTarget`（`RenderPipeline` 會畫進目前的 render target）。
 
 ## 10. 成本
 
@@ -185,6 +197,8 @@ node scripts/screenshot.mjs "http://localhost:5173/lab/vfx.html?backend=webgl2&f
 ## 11. 坑
 
 - **著色器裡的 NaN 會讓整個畫面變白**（bloom 會把 NaN／Inf 擴散到全螢幕）。已踩過：`pow(負數, y)`（GLSL / WGSL 都未定義；平方用 `x·x`）、`smoothstep(a, a, x)`（兩個邊界相等會除以 0）、`sin(π)` 微小負值再 `pow`。寫新形狀時要特別注意，`select` 也擋不住另一分支的 NaN。
+- **整片白不一定是特效**：任何材質、任何 uniform 的 NaN／Inf／極大值進了 bloom 都會這樣。特徵是 bloom 低解析 mip 的方格（1280 寬時約 16 px 一格）、圓角白塊。二分法：遊戲 `?backend=webgl2`，Playwright 以假的 `requestAnimationFrame` 時間停在出事那幀，逐一把場景頂層物件的 `visible` 鎖成 false（`Object.defineProperty`，因為池每幀會改回來）再截圖比較方格分數。2026-12 的「戰鬥中整片白」就是這樣找到是石魈的雷印（`RuneOrbit` 彈簧在幀時間 ≥ 1/15 s 時發散），不是特效。
+- 以幀時間 dt 積分的彈簧（顯式／半隱式 Euler）在低幀率會發散：`k` 大時一定要分步（每步 ≤ 1/60 s）或用封閉解。遊戲的幀 dt 最大 0.25 s（`SimClock.maxFrameDt`）。
 - 地面四邊形捲繞朝下，材質一定要雙面。
 - r187 的 WebGPURenderer 在有色調映射時先畫進 HalfFloat 目標，加法 HDR 會正確累加。
 - 雲端容器的無頭 Chromium 只能跑 WebGL2；WebGPU 路徑只在真機驗證（程式碼是同一份 TSL）。

@@ -22,7 +22,10 @@
 
 ## 進行中
 
-- 無。
+- **戰鬥中整個畫面發白**（監製回報，`screenshots/creatures-toon/game-sheet.png` 第 5 格）：正在無頭重現與二分。
+  - 重現法：遊戲 `?backend=webgl2`、掛機，Playwright 以假的 `requestAnimationFrame` 時間（先 100 ms/幀快轉，石魈帶 2 層雷印後改 1/60 s）跑到 `thunderBurst`，再逐幀截圖；隱藏 `vfx-*` 各層比對。
+  - 已見：天雷引引爆雷印那一幀，畫面右半出現 16 px 格狀的白霧（bloom 低解析 mip 的格子），推測 bloom 輸入有 NaN／極大值。
+  - 實驗台新增 `fx=golem-burst`、`fx=golem-heaven`（石魈被引爆＋破防＋暈眩）與 `check=1` 亮度檢查（§9）；相機預設改成遊戲鏡頭。
 
 ## 下一步（建議）
 
