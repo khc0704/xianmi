@@ -130,10 +130,10 @@ def robe_skirt(body, lm, sk, flare=ROBE_FLARE, binds=(SIDE_L, SIDE_L)):
     return pieces
 
 
-def robe_vent_linings(body, lm, sk, flare=ROBE_FLARE):
+def robe_vent_linings(body, lm, sk, flare=ROBE_FLARE, binds=(PANEL_F, PANEL_B)):
     width = np.radians(12)
     pieces = []
-    for name, lo, hi, bind in (('robe_lining_f', 0.0, width, PANEL_F), ('robe_lining_b', np.pi - width, np.pi, PANEL_B)):
+    for name, lo, hi, bind in (('robe_lining_f', 0.0, width, binds[0]), ('robe_lining_b', np.pi - width, np.pi, binds[1])):
         P, T = sk.surface(lm.hip, lm.ankle + 0.07, lm.ankle + 0.025, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, 3), (0.003, 0.012), flare, 9)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         rectify_uv(p)
@@ -144,12 +144,12 @@ def robe_vent_linings(body, lm, sk, flare=ROBE_FLARE):
     return pieces
 
 
-def coat_skirt(body, lm, sk):
+def coat_skirt(body, lm, sk, back_bind=SIDE_L):
     theta_s = np.radians(93)
     pieces = []
     for name, lo_fn, hi, bind in (
         ('coat_skirt_f', lambda s: np.radians(9 + 13 * s), theta_s, SIDE_L),
-        ('coat_skirt_b', lambda s: theta_s, np.pi - VENT, SIDE_L),
+        ('coat_skirt_b', lambda s: theta_s, np.pi - VENT, back_bind),
     ):
         cols = 11
         hem = lm.knee - 0.12
@@ -448,13 +448,13 @@ def bracers(body, lm):
     return [p]
 
 
-def build(body, sleeve_volume=1.0, robe_flare=ROBE_FLARE, robe_binds=(SIDE_L, SIDE_L)):
+def build(body, sleeve_volume=1.0, robe_flare=ROBE_FLARE, robe_binds=(SIDE_L, SIDE_L), lining_binds=(PANEL_F, PANEL_B), coat_back_bind=SIDE_L):
     lm = Landmarks(body)
     sk = Skirt(body, lm)
     pieces = []
     pieces += robe_skirt(body, lm, sk, robe_flare, robe_binds)
-    pieces += robe_vent_linings(body, lm, sk, robe_flare)
-    pieces += coat_skirt(body, lm, sk)
+    pieces += robe_vent_linings(body, lm, sk, robe_flare, lining_binds)
+    pieces += coat_skirt(body, lm, sk, coat_back_bind)
     pieces += sash(body, lm, sk)
     pieces += trousers(body, lm)
     pieces += leg_wraps(body, lm)

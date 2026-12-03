@@ -25,7 +25,7 @@ SURFACES = (
 )
 SURF = {name: i for i, name in enumerate(SURFACES)}
 
-FOLLOW, PANEL_F, PANEL_B, SIDE_L, SIDE_R, HAIR, HEAD, RIGID = range(8)
+FOLLOW, PANEL_F, PANEL_B, SIDE_L, SIDE_R, HAIR, HEAD, RIGID, SKIRT_BLEND = range(9)
 
 
 class Piece:

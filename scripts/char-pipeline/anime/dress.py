@@ -18,7 +18,7 @@ import paint  # noqa: E402
 import toon  # noqa: E402
 import tresses  # noqa: E402
 from fitting import Body, smoothstep, to_gltf  # noqa: E402
-from piece import PANEL_B, PANEL_F, SIDE_L  # noqa: E402
+import piece  # noqa: E402
 from shading import hex_rgb, linear_to_srgb  # noqa: E402
 
 MATERIALS = ('toon_hair', *toon.GROUPS)
@@ -114,8 +114,9 @@ def main():
     info = json.load(open(a.joints))
     body = Body(a.body, a.joints)
     robe = design['robe']
-    binds = (PANEL_F, PANEL_B) if robe['panels'] else (SIDE_L, SIDE_L)
-    lm, sk, pieces = outfit.build(body, design['sleeve_volume'], tuple(robe['flare']), binds)
+    bind = lambda key: getattr(piece, robe['binds'][key])
+    lm, sk, pieces = outfit.build(body, design['sleeve_volume'], tuple(robe['flare']), (bind('front'), bind('back')),
+                                  (bind('lining_front'), bind('lining_back')), bind('coat_back'))
     coat = next(p for p in pieces if p.name == 'coat_torso')
     sleeve = next(p for p in pieces if p.name == 'sleeve')
     pieces += accessories.build(body, lm, sk, coat, sleeve, pauldron_lames(lm))

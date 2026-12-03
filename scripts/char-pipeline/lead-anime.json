@@ -94,7 +94,13 @@
       0.07,
       0.08
     ],
-    "panels": true
+    "binds": {
+      "front": "SKIRT_BLEND",
+      "back": "PANEL_B",
+      "lining_front": "SKIRT_BLEND",
+      "lining_back": "PANEL_B",
+      "coat_back": "SKIRT_BLEND"
+    }
   },
   "hair_shell": [
     0.02,

@@ -14,7 +14,8 @@ from ual import CLOTH_PARENT, UAL_DEFORM, apply_modifier, export_glb, to_blender
 
 BONES = list(UAL_DEFORM) + list(CLOTH_PARENT)
 PANEL = {1: 'robe_f', 2: 'robe_b', 3: 'skirt_l', 4: 'skirt_r'}
-HAIR, HEAD, RIGID = 5, 6, 7
+HAIR, HEAD, RIGID, SKIRT_BLEND = 5, 6, 7, 8
+BLEND_WIDTH = 0.07
 LEG_SPREAD = (0.0, 0.11)
 LEG_SHARE = 0.9
 OCCLUDER_MATERIAL = 'outfit'
@@ -88,6 +89,12 @@ def garment_weights(obj, body):
         W[rows] *= (1 - ramp[rows])[:, None]
         W[rows, col[bone]] += ramp[rows] * (1 - share)
         W[rows, skirt[rows]] += ramp[rows] * share
+    rows = np.nonzero(bind == SKIRT_BLEND)[0]
+    left = np.clip((x[rows] + BLEND_WIDTH) / (2 * BLEND_WIDTH), 0, 1)
+    left = left * left * (3 - 2 * left)
+    W[rows] *= (1 - ramp[rows])[:, None]
+    W[rows, col['skirt_l']] += ramp[rows] * left
+    W[rows, col['skirt_r']] += ramp[rows] * (1 - left)
     rows = bind == HAIR
     W[rows] = 0
     W[rows, col['Head']] = 1 - ramp[rows]
