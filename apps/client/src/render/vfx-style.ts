@@ -8,7 +8,7 @@ import {
   OneMinusSrcAlphaFactor,
   type Node,
 } from 'three/webgpu';
-import { clamp, max, vec3 } from 'three/tsl';
+import { clamp, vec3 } from 'three/tsl';
 import type { ElementKind } from '@xianmi/shared';
 import { applyGlowMRT } from './materials';
 
@@ -70,6 +70,7 @@ export function createVfxMaterial(name: string): MeshBasicNodeMaterial {
 }
 
 const EMISSION_GAIN = 0.55;
+const GLOW_CAP = 16;
 
 export function setOverAdd(
   m: MeshBasicNodeMaterial,
@@ -78,7 +79,7 @@ export function setOverAdd(
   emission: Node<'vec3'>,
 ): void {
   const a = clamp(alpha, 0, 1);
-  const glow = max(emission.mul(EMISSION_GAIN), vec3(0));
+  const glow = clamp(emission.mul(EMISSION_GAIN), vec3(0), vec3(GLOW_CAP));
   m.colorNode = matter.mul(a).add(glow);
   m.opacityNode = a;
   applyGlowMRT(m, glow, a);

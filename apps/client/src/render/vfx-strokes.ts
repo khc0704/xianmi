@@ -143,7 +143,7 @@ export function createStrokeMaterial(layer: StrokeLayer, clock: VfxClock): MeshB
   const u = positionGeometry.x.add(0.5);
   const alongV = mix(halfMax.negate(), lenV.add(halfMax), u);
   const pos = a.add(dir.mul(alongV));
-  const sideCam = normalize(cross(dir, cameraPosition.sub(pos)));
+  const sideCam = normalize(cross(dir, cameraPosition.sub(pos)).add(vec3(0, 1e-5, 0)));
   const sideFlat = normalize(cross(dir, vec3(0, 1, 0)).add(vec3(1e-5, 0, 0)));
   const side = mix(sideCam, sideFlat, s3.x);
   const widthV = mix(s2.x, s2.y, clamp(alongV.div(lenV), 0, 1));

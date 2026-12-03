@@ -128,6 +128,8 @@
 
 一個透明 `MeshBasicNodeMaterial`、一次 draw：一個接地的柔和影子方塊＋三個雷印方塊（vertex node 在 view space 展開成 billboard）。雷印貼圖是 CPU 產生的 SDF：圓相環＋☳（震卦），R 筆畫、G 深色描邊（亮地面上也看得清）、B 雷色光暈。新增雷印時彈簧彈出並閃光，數量改變時重新均分角度。
 
+彈出彈簧（`RuneOrbit`，k = 420、阻尼 16）以 ≤ 1/60 s 分步積分，縮放夾在 [0, 1.6]。2026-12-03 曾在戰鬥中整片白：原本直接用幀 dt 做半隱式 Euler，dt ≥ 1/15 s（低幀率、無頭截圖、卡頓一幀；遊戲幀 dt 最多 0.25 s）就發散，雷印方塊變成蓋滿螢幕的發光片，再溢位成 Inf/NaN，bloom 擴散成全白。測試：`character-rig.test.ts`。
+
 ## 5. 主角修士（`character-model.ts`、`characters.ts`）
 
 > 目前遊戲裡有三種修士外觀，由載入情況決定：
@@ -238,6 +240,7 @@
 - `userData(key, 'vec4')` 讀的是正在畫的物件的 `userData[key]`；物件第一次被畫之前一定要先設好。
 - SkinnedMesh 要手動給 `boundingSphere`，否則第一次剔除會用 CPU 蒙皮整個網格。建 Skeleton 前先 `updateMatrixWorld(true)`，在單位姿勢下 bind。
 - TSL 的 `pow(x, 2)` 在 GLSL 中 x < 0 時是未定義（NaN）；NaN 進到 bloom 會擴散成整個畫面發白。平方請用 `x.mul(x)`。
+- 用幀 dt 積分的彈簧／阻尼一定要分步（每步 ≤ 1/60 s）或用封閉解（`damp`、相機的 `Spring`）；幀 dt 最大 0.25 s，顯式積分在低幀率會發散（雷印就踩過，見 §4）。
 - `MeshBasicNodeMaterial` 執行時支援 `emissiveNode`（`NodeMaterial.setupLighting`），但型別定義沒有，需要型別斷言。
 - 無頭瀏覽器在多個平行截圖時很慢，畫面可能還沒開始渲染（整片背景色、HUD 空白）。一次最多跑兩張，`--wait` 給 5 s 以上。
 - 卡通材質的 `mrtNode` 一律經 `toonMRT()`：沒有後處理（low、`bloom=0`）時材質自帶的 MRT 會取代整個片段輸出，WebGL2 報

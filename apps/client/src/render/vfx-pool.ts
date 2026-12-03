@@ -147,6 +147,11 @@ export class InstancePool {
   flush(now: number): void {
     if (this.dirtyHi < this.dirtyLo) return;
     if (this.mesh) this.mesh.visible = now < this.lastDeath;
+    if (this.buffer.updateRanges.length > 0) {
+      const pendingLo = this.range.start / this.stride;
+      this.dirtyLo = Math.min(this.dirtyLo, pendingLo);
+      this.dirtyHi = Math.max(this.dirtyHi, pendingLo + this.range.count / this.stride - 1);
+    }
     this.range.start = this.dirtyLo * this.stride;
     this.range.count = (this.dirtyHi - this.dirtyLo + 1) * this.stride;
     this.buffer.updateRanges.length = 0;

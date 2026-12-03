@@ -199,6 +199,9 @@ export const newProgress = (): SkillProgress => ({
   timing: { windup: 0.3, active: 0.1, recovery: 0.3 },
 });
 
+const RUNE_SPRING_STEP = 1 / 60;
+const RUNE_MAX_SCALE = 1.6;
+
 /** Writes `scales` (runes 0..2, w = shadow alpha set by the caller) and `angles` (orbit angles, w = glow pulse). */
 export class RuneOrbit {
   readonly scales = new Vector4();
@@ -217,21 +220,28 @@ export class RuneOrbit {
     this.spin = phase;
   }
 
-  update(dt: number, marks: number): void {
+  update(frameDt: number, marks: number): void {
+    const dt = Number.isFinite(frameDt) && frameDt > 0 ? frameDt : 0;
     if (marks > this.lastMarks) this.glow = 1;
     this.lastMarks = marks;
     this.spin += dt * this.speed;
     this.glow = Math.max(0, this.glow - dt * 2.2);
     const count = Math.max(1, marks);
+    const steps = Math.max(1, Math.ceil(dt / RUNE_SPRING_STEP - 1e-6));
+    const h = dt / steps;
     for (let i = 0; i < 3; i++) {
       const on = i < marks ? 1 : 0;
       if (on) {
-        this.v[i]! += ((1 - this.s[i]!) * 420 - this.v[i]! * 16) * dt;
-        this.s[i]! += this.v[i]! * dt;
+        for (let k = 0; k < steps; k++) {
+          this.v[i]! += ((1 - this.s[i]!) * 420 - this.v[i]! * 16) * h;
+          this.s[i]! += this.v[i]! * h;
+        }
       } else {
         this.v[i] = 0;
-        this.s[i] = Math.max(0, this.s[i]! - dt * 7);
+        this.s[i] = this.s[i]! - dt * 7;
       }
+      const s = this.s[i]!;
+      this.s[i] = s > 0 ? Math.min(s, RUNE_MAX_SCALE) : 0;
       const goal = (i / count) * Math.PI * 2;
       this.offset[i] = this.s[i]! < 0.02 ? goal : damp(this.offset[i]!, goal, 8, dt);
     }
