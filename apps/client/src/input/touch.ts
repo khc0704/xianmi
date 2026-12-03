@@ -12,6 +12,7 @@ export interface TouchControls {
   setFlightActive(active: boolean): void;
   setCombatEnabled(enabled: boolean): void;
   setCooldowns(cooldowns: Partial<Record<CombatButton, number>> | undefined): void;
+  setAutoplay(on: boolean): void;
   reset(): void;
   dispose(): void;
 }
@@ -66,6 +67,12 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     'flightButton',
     `<span class="xm-seal">${glyphs('flightButton')}</span>`,
   );
+  const autoEl = makeButton(
+    'xm-auto-btn',
+    'autoplayButton',
+    `<span class="xm-seal">${glyphs('autoplayButton')}</span>`,
+  );
+  autoEl.setAttribute('aria-pressed', 'false');
 
   const slotEls = {} as Record<CombatButton, HTMLDivElement>;
   const cdText = {} as Record<CombatButton, HTMLSpanElement>;
@@ -184,6 +191,7 @@ export function createTouchControls(container: HTMLElement): TouchControls {
   zone.addEventListener('lostpointercapture', onStickUp);
 
   let flightPresses = 0;
+  let autoplayPresses = 0;
   let presses: ButtonCounts = {};
   const attackRepeat = new HoldRepeat();
   const buttons: PressButton[] = [];
@@ -221,6 +229,16 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     },
     () => {},
   );
+  bindButton(
+    autoEl,
+    () => {
+      autoplayPresses++;
+      buzz(12);
+    },
+    () => {},
+  );
+  const isolate = (e: Event) => e.stopPropagation();
+  for (const type of ['pointerdown', 'pointerup', 'click'] as const) autoEl.addEventListener(type, isolate);
   bindButton(
     slotEls.attack,
     () => {
@@ -302,8 +320,9 @@ export function createTouchControls(container: HTMLElement): TouchControls {
     sample: () => {
       const n = attackRepeat.take(nowSec());
       if (n > 0) presses.attack = (presses.attack ?? 0) + n;
-      const s: DeviceSample = { moveX: outX, moveY: outY, flightPresses, presses };
+      const s: DeviceSample = { moveX: outX, moveY: outY, flightPresses, autoplayPresses, presses };
       flightPresses = 0;
+      autoplayPresses = 0;
       presses = {};
       return s;
     },
@@ -314,6 +333,10 @@ export function createTouchControls(container: HTMLElement): TouchControls {
       actions.classList.toggle('is-combat-disabled', !enabled);
     },
     setCooldowns,
+    setAutoplay: (on) => {
+      autoEl.classList.toggle('is-on', on);
+      autoEl.setAttribute('aria-pressed', String(on));
+    },
     reset,
     dispose: () => {
       window.removeEventListener('blur', reset);

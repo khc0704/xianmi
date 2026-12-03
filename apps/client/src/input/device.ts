@@ -11,6 +11,7 @@ export interface DeviceSample {
   moveX: number;
   moveY: number;
   flightPresses: number;
+  autoplayPresses?: number;
   presses?: ButtonCounts;
   aim?: AimIntent;
   zoom?: number;

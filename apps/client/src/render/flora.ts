@@ -17,22 +17,30 @@ import {
   type Side,
 } from 'three/webgpu';
 import {
+  and,
   attribute,
   cameraPosition,
+  cameraViewMatrix,
   dot,
   float,
   length,
+  max,
   mix,
+  normalize,
+  normalViewGeometry,
   positionLocal,
   positionWorld,
   screenCoordinate,
   sin,
   smoothstep,
   step,
+  texture,
   time,
+  uv,
   vec3,
+  vec4,
 } from 'three/tsl';
-import { focusPoint, windVector } from './context';
+import { focusPoint, towardSun, windVector } from './context';
 import { hash12 } from './tsl-utils';
 import {
   applySurface,
@@ -44,7 +52,8 @@ import {
   surfaceNoiseAt,
   type SurfaceNodes,
 } from './surfaces';
-import { mergeGeometries, paintBy, tube } from './geometry';
+import { paintBy } from './geometry';
+import { bambooGeometry, foliageAtlas, peachGeometry, pineGeometry } from './trees';
 import {
   CLEAR_RADIUS,
   PLATEAU_PROPS,
@@ -79,172 +88,6 @@ export function blob(
   g.deleteAttribute('uv');
   g.computeVertexNormals();
   return g;
-}
-
-const swayBy = (height: number, power = 2) => (p: Vector3) =>
-  Math.pow(Math.max(0, p.y) / height, power);
-
-function needlePad(
-  at: Vector3,
-  ang: number,
-  scale: number,
-  seed: number,
-  sway: (p: Vector3) => number,
-): BufferGeometry[] {
-  const r = rng(Math.floor(seed * 1000));
-  const out: BufferGeometry[] = [];
-  const n = 3 + Math.floor(r() * 2);
-  for (let i = 0; i < n; i++) {
-    const a = ang + (i - (n - 1) / 2) * 0.7 + (r() - 0.5) * 0.3;
-    const d = (0.5 + r() * 0.6) * scale;
-    const c = new Vector3(at.x + Math.cos(a) * d, at.y + (r() - 0.3) * 0.25 * scale, at.z + Math.sin(a) * d);
-    const s = scale * (0.7 + r() * 0.4);
-    const pad = blob(1, [1.25 * s, 0.38 * s, 0.95 * s], 0.7, seed + i * 1.7);
-    pad.rotateY(-a);
-    pad.translate(c.x, c.y, c.z);
-    paintBy(pad, (p) => [0.24 + Math.max(-0.2, Math.min(0.06, (p.y - c.y) * 0.25)), 0.1, sway(p)]);
-    out.push(pad);
-  }
-  return out;
-}
-
-function pineGeometry(seed: number): BufferGeometry {
-  const r = rng(seed);
-  const H = 7 + r() * 3;
-  const parts: BufferGeometry[] = [];
-  const lean = (r() - 0.5) * 1.6;
-  const trunkPts: Vector3[] = [];
-  for (let i = 0; i <= 5; i++) {
-    const t = i / 5;
-    trunkPts.push(
-      new Vector3(
-        Math.sin(t * 2.6 + seed) * 0.6 * t + lean * t * t,
-        t * H,
-        Math.cos(t * 2.1 + seed * 0.7) * 0.35 * t,
-      ),
-    );
-  }
-  const sway = swayBy(H, 2);
-  parts.push(tube(trunkPts, 0.38, 0.1, (t) => 0.42 - 0.12 * t, sway, 7, 12));
-  const trunk = new CatmullRomCurve3(trunkPts);
-  const tiers = 4 + Math.floor(r() * 2);
-  for (let i = 0; i < tiers; i++) {
-    const t = 0.42 + (i / tiers) * 0.55;
-    const base = trunk.getPointAt(t);
-    const ang = r() * Math.PI * 2;
-    const len = (1 - t) * 4.2 + 1.2 + r() * 1.2;
-    const dir = new Vector3(Math.cos(ang), 0.18 + r() * 0.2, Math.sin(ang));
-    const end = base.clone().addScaledVector(dir, len);
-    const mid = base.clone().lerp(end, 0.5).add(new Vector3(0, -0.25 + r() * 0.3, 0));
-    parts.push(tube([base, mid, end], 0.12, 0.04, () => 0.3, sway, 5, 5));
-    const padScale = 0.75 + (1 - t) * 0.8;
-    parts.push(...needlePad(end, ang, padScale, seed + i * 3.3, sway));
-  }
-  const top = trunk.getPointAt(1);
-  parts.push(...needlePad(top.clone().add(new Vector3(0, 0.1, 0)), r() * 6.28, 1.25, seed + 99, sway));
-  return mergeGeometries(parts);
-}
-
-function bambooGeometry(seed: number): BufferGeometry {
-  const r = rng(seed);
-  const parts: BufferGeometry[] = [];
-  const culms = 6 + Math.floor(r() * 4);
-  for (let c = 0; c < culms; c++) {
-    const ox = (r() - 0.5) * 1.4;
-    const oz = (r() - 0.5) * 1.4;
-    const H = 5.5 + r() * 3.5;
-    const bend = new Vector3((r() - 0.5) * 1.2, 0, (r() - 0.5) * 1.2);
-    const pts = [0, 0.33, 0.66, 1].map(
-      (t) => new Vector3(ox + bend.x * t * t, t * H, oz + bend.z * t * t),
-    );
-    const sway = swayBy(H, 1.6);
-    const nodes = Math.round(H / 0.55);
-    parts.push(
-      tube(
-        pts,
-        0.06,
-        0.035,
-        (t) => {
-          const f = (t * nodes) % 1;
-          return f < 0.1 ? 0.18 : 0.5 - t * 0.08;
-        },
-        sway,
-        5,
-        nodes * 2,
-      ),
-    );
-    const curve = new CatmullRomCurve3(pts);
-    const leaves = 26 + Math.floor(r() * 14);
-    for (let l = 0; l < leaves; l++) {
-      const t = 0.45 + r() * 0.55;
-      const at = curve.getPointAt(t);
-      const ang = r() * Math.PI * 2;
-      const len = 0.32 + r() * 0.2;
-      const droop = -0.5 - r() * 0.6;
-      const leaf = leafBlade(len, 0.045);
-      leaf.rotateZ(droop);
-      leaf.rotateY(ang);
-      leaf.translate(at.x, at.y, at.z);
-      paintBy(leaf, (p) => [0.12 + r() * 0.1, 0.25, sway(p) * 1.3]);
-      parts.push(leaf);
-    }
-  }
-  return mergeGeometries(parts);
-}
-
-function leafBlade(len: number, w: number): BufferGeometry {
-  const pos = new Float32Array([0, 0, 0, len * 0.35, 0.01, w, len * 0.35, 0.01, -w, len, -0.02, 0]);
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(pos, 3));
-  g.setAttribute('normal', new BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
-  g.setIndex([0, 2, 1, 1, 2, 3]);
-  return g;
-}
-
-function plumGeometry(seed: number): BufferGeometry {
-  const r = rng(seed);
-  const parts: BufferGeometry[] = [];
-  const H = 4.2;
-  const sway = swayBy(H + 1, 2);
-  const trunkPts = [
-    new Vector3(0, 0, 0),
-    new Vector3(0.5, 1.2, 0.1),
-    new Vector3(-0.2, 2.2, 0.3),
-    new Vector3(0.4, 3.3, -0.1),
-    new Vector3(1.0, H, 0.2),
-  ];
-  parts.push(tube(trunkPts, 0.3, 0.08, (t) => 0.3 - 0.1 * t, sway, 7, 12));
-  const trunk = new CatmullRomCurve3(trunkPts);
-  const blossomAt = (p: Vector3) => {
-    const bl = blob(0.09 + r() * 0.05, [1, 0.7, 1], 0.6, r() * 50, 0);
-    bl.translate(p.x, p.y, p.z);
-    paintBy(bl, (q) => [0.86 + r() * 0.08, 0.75 + r() * 0.25, sway(q)]);
-    parts.push(bl);
-  };
-  const branch = (from: Vector3, dir: Vector3, len: number, depth: number) => {
-    const p1 = from.clone().addScaledVector(dir, len * 0.5);
-    p1.x += (r() - 0.5) * 0.4;
-    p1.y += (r() - 0.5) * 0.3;
-    const dir2 = dir.clone().add(new Vector3((r() - 0.5) * 0.9, (r() - 0.3) * 0.5, (r() - 0.5) * 0.9)).normalize();
-    const p2 = p1.clone().addScaledVector(dir2, len * 0.5);
-    parts.push(tube([from, p1, p2], 0.07 * (depth + 1), 0.025, () => 0.24, sway, 4, 4));
-    const nb = 3 + Math.floor(r() * 4);
-    for (let i = 0; i < nb; i++) blossomAt(p1.clone().lerp(p2, r()).add(new Vector3((r() - 0.5) * 0.3, r() * 0.15, (r() - 0.5) * 0.3)));
-    blossomAt(p2);
-    if (depth > 0) {
-      for (let i = 0; i < 2; i++) {
-        const d = dir2.clone().add(new Vector3((r() - 0.5) * 1.4, r() * 0.4, (r() - 0.5) * 1.4)).normalize();
-        branch(p2, d, len * 0.6, depth - 1);
-      }
-    }
-  };
-  for (let i = 0; i < 5; i++) {
-    const t = 0.35 + i * 0.14;
-    const from = trunk.getPointAt(Math.min(1, t));
-    const ang = (i / 5) * Math.PI * 2 + r();
-    branch(from, new Vector3(Math.cos(ang), 0.45 + r() * 0.3, Math.sin(ang)).normalize(), 1.8 + r() * 0.8, 1);
-  }
-  return mergeGeometries(parts);
 }
 
 function rockGeometry(seed: number, flat: boolean): BufferGeometry {
@@ -366,22 +209,27 @@ export interface Props {
 
 const inkAttr = () => attribute<'vec3'>('ink', 'vec3');
 
-function twoPartMaterial(
-  name: string,
-  wood: SurfaceNodes,
-  crown: SurfaceNodes,
-  crownBump: number,
-  positionNode: Node<'vec3'>,
-  side: Side = FrontSide,
-): MeshStandardNodeMaterial {
+function treeMaterial(name: string, bark: SurfaceNodes, positionNode: Node<'vec3'>, tint: Node<'vec3'>): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial();
   m.name = name;
-  m.side = side;
+  m.side = DoubleSide;
   m.positionNode = positionNode;
-  const isCrown = smoothstep(0.04, 0.07, inkAttr().y);
-  applySurface(m, mixSurfaces(wood, crown, isCrown), 0);
-  m.normalNode = bumpNormal(mix(wood.height, crown.height, isCrown), mix(float(0.04), float(crownBump), isCrown));
-  m.maskNode = revealFocus();
+  const ink = inkAttr();
+  const isCard = step(0.5, ink.y);
+  const leaf = texture(foliageAtlas(), uv());
+  const variation = mix(float(0.82), float(1.12), surfaceNoiseAt(positionWorld.xz.mul(0.07), 'r'));
+  const toSun = max(dot(normalize(positionWorld.sub(cameraPosition)), towardSun), 0);
+  const glow = toSun.mul(toSun).mul(toSun).mul(0.55).add(1);
+  const leafColor = leaf.rgb.mul(tint).mul(mix(float(0.5), float(1.15), ink.x)).mul(variation).mul(glow);
+  m.colorNode = mix(bark.color.mul(1.45), leafColor, isCard);
+  m.roughnessNode = mix(bark.roughness, float(0.7), isCard);
+  m.metalnessNode = float(0);
+  const sunView = cameraViewMatrix.mul(vec4(towardSun, 0)).xyz;
+  const leafNormal = normalize(normalViewGeometry.add(sunView.mul(0.35)));
+  m.normalNode = mix(bumpNormal(bark.height, 0.04), leafNormal, isCard);
+  const solid = leaf.a.greaterThan(mix(float(0.2), float(0.55), hash12(screenCoordinate.xy.floor()))).or(isCard.lessThan(0.5));
+  m.maskNode = and(solid, revealFocus());
+  m.maskShadowNode = leaf.a.greaterThan(0.4).or(isCard.lessThan(0.5));
   return m;
 }
 
@@ -398,35 +246,16 @@ function revealFocus(): Node<'bool'> {
 }
 
 export function buildProps(plan: PropPlan): Props {
-  const pineMat = twoPartMaterial(
-    'pine',
-    surfaceNodes('bark', { scale: 1.6, moss: 0.3 }),
-    surfaceNodes('needles', { scale: 1.2 }),
-    0.05,
-    windSway(0.25, 0.9),
-  );
-  const bambooMat = twoPartMaterial(
-    'bamboo',
-    surfaceNodes('bamboo', { scale: 2 }),
-    surfaceNodes('foliage', { scale: 2 }),
-    0.01,
-    windSway(0.45, 1.4),
-    DoubleSide,
-  );
-  const peachMat = twoPartMaterial(
-    'peach',
-    surfaceNodes('bark', { scale: 2, moss: 0.15 }),
-    surfaceNodes('blossom', { scale: 2 }),
-    0.01,
-    windSway(0.12, 1.1),
-  );
+  const pineMat = treeMaterial('pine', surfaceNodes('bark', { scale: 1.6, moss: 0.3 }), windSway(0.22, 0.9), vec3(1, 1, 1));
+  const bambooMat = treeMaterial('bamboo', surfaceNodes('bamboo', { scale: 2 }), windSway(0.45, 1.4), vec3(1, 1.02, 0.95));
+  const peachMat = treeMaterial('peach', surfaceNodes('bark', { scale: 2, moss: 0.15 }), windSway(0.12, 1.1), vec3(1, 1, 1));
   const rockMat = createSurfaceMaterial('rock', { name: 'rocks', scale: 1.1, moss: 0.75 });
 
   const meshes = [
     instanced(pineGeometry(11), pineMat, plan.pinesA, 'pines-a'),
     instanced(pineGeometry(23), pineMat, plan.pinesB, 'pines-b'),
     instanced(bambooGeometry(5), bambooMat, plan.bamboo, 'bamboo'),
-    instanced(plumGeometry(7), peachMat, plan.plum, 'peach'),
+    instanced(peachGeometry(7), peachMat, plan.plum, 'peach'),
     instanced(rockGeometry(3, false), rockMat, plan.rocksTall, 'rocks-tall'),
     instanced(rockGeometry(9, true), rockMat, plan.rocksFlat, 'rocks-flat'),
   ].filter((m): m is InstancedMesh => m !== null);

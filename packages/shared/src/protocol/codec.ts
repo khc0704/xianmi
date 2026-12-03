@@ -266,6 +266,10 @@ function unpackEvent(raw: unknown, snapTick: unknown): unknown {
   return out;
 }
 
+function unpackRate(raw: unknown): unknown {
+  return Array.isArray(raw) && raw.length === 2 ? { h: raw[0], every: raw[1] } : raw;
+}
+
 export const jsonCodec: Codec = {
   name: 'json',
   frame: 'text',
@@ -278,7 +282,8 @@ export const jsonCodec: Codec = {
           `"you":${JSON.stringify(packSelf(msg.you))},` +
           `"ents":[${msg.ents.map((v) => cachedJson(v, packView)).join(',')}],` +
           `"cs":[${msg.cs.map((c) => cachedJson(c, packCombat)).join(',')}],` +
-          `"ev":[${msg.ev.map((e) => eventJson(e, msg.tick)).join(',')}]}`
+          `"ev":[${msg.ev.map((e) => eventJson(e, msg.tick)).join(',')}]` +
+          (msg.rt && msg.rt.length > 0 ? `,"rt":${JSON.stringify(msg.rt.map((r) => [r.h, r.every]))}}` : '}')
         );
       case 'enter':
         return `{"t":"enter","tick":${JSON.stringify(msg.tick)},"ents":${JSON.stringify(msg.ents.map(packEnter))}}`;
@@ -302,6 +307,7 @@ export const jsonCodec: Codec = {
       if (Array.isArray(raw.cs)) raw.cs = raw.cs.map(unpackCombat);
       const tick = raw.tick;
       if (Array.isArray(raw.ev)) raw.ev = raw.ev.map((e: unknown) => unpackEvent(e, tick));
+      if (Array.isArray(raw.rt)) raw.rt = raw.rt.map(unpackRate);
     } else if (raw.t === 'enter' && Array.isArray(raw.ents)) {
       raw.ents = raw.ents.map(unpackEnter);
     }

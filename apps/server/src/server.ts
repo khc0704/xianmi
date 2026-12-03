@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { jsonCodec, type Codec } from '@xianmi/shared/protocol';
+import { binaryCodec, jsonCodec, type Codec } from '@xianmi/shared/protocol';
 import type { ServerConfig } from './config';
 import { Gateway } from './gateway';
 import { createLogger, type Logger } from './log';
@@ -50,7 +50,7 @@ export interface MetricsReport {
 
 export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): Promise<RunningServer> {
   const log = opts.log ?? createLogger({ level: cfg.logLevel, base: { srv: cfg.serverId } });
-  const codec = opts.codec ?? jsonCodec;
+  const codecs = opts.codec ? [opts.codec] : cfg.wireCodecs.map((name) => (name === 'binary' ? binaryCodec : jsonCodec));
   const metrics = new Metrics();
   const recentTickMs = new SampleWindow(4096);
   const world = new World(cfg, log, metrics, opts.random);
@@ -72,7 +72,7 @@ export async function startServer(cfg: ServerConfig, opts: StartOptions = {}): P
     },
   });
 
-  const gateway = new Gateway({ cfg, world, log, metrics, codec, serverTimeMs: () => ticker.nowMs() });
+  const gateway = new Gateway({ cfg, world, log, metrics, codecs, serverTimeMs: () => ticker.nowMs() });
 
   const report = (): MetricsReport => {
     const w = metrics.window();

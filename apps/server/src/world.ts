@@ -64,6 +64,7 @@ export class World {
       aoiEnterRadius: c.aoiEnterRadius,
       aoiLeaveRadius: c.aoiLeaveRadius,
       aoiMaxEntities: c.aoiMaxEntities,
+      updateRates: { nearRadius: c.aoiNearRadius, midRadius: c.aoiMidRadius, midEvery: c.aoiMidEvery, farEvery: c.aoiFarEvery },
       inputQueue: {
         max: c.inputQueueMax,
         starveDecay: c.starveDecay,

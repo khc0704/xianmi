@@ -14,12 +14,21 @@ const RIGHT = ['KeyD', 'ArrowRight'];
 const UP = ['KeyW', 'ArrowUp'];
 const DOWN = ['KeyS', 'ArrowDown'];
 const FLIGHT = 'KeyF';
+const AUTOPLAY = 'KeyT';
 const COMBAT_KEYS: Record<string, CombatButton> = {
   KeyQ: 'skill1',
   KeyE: 'skill2',
   Space: 'dodge',
 };
-const GAME_KEYS = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN, FLIGHT, ...Object.keys(COMBAT_KEYS)]);
+const GAME_KEYS = new Set([
+  ...LEFT,
+  ...RIGHT,
+  ...UP,
+  ...DOWN,
+  FLIGHT,
+  AUTOPLAY,
+  ...Object.keys(COMBAT_KEYS),
+]);
 
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -35,12 +44,14 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
   const held = new Map<string, number>();
   let order = 0;
   let flightPresses = 0;
+  let autoplayPresses = 0;
   let presses: ButtonCounts = {};
 
   const onDown = (e: KeyboardEvent) => {
     if (isTextEntry(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (GAME_KEYS.has(e.code)) e.preventDefault();
     if (e.code === FLIGHT && !e.repeat) flightPresses++;
+    if (e.code === AUTOPLAY && !e.repeat) autoplayPresses++;
     const button = COMBAT_KEYS[e.code];
     if (button && !e.repeat) presses[button] = (presses[button] ?? 0) + 1;
     if (!held.has(e.code)) held.set(e.code, ++order);
@@ -72,8 +83,9 @@ export function createKeyboard(target: Window = window): KeyboardDevice {
         x *= Math.SQRT1_2;
         y *= Math.SQRT1_2;
       }
-      const s: DeviceSample = { moveX: x, moveY: y, flightPresses, presses };
+      const s: DeviceSample = { moveX: x, moveY: y, flightPresses, autoplayPresses, presses };
       flightPresses = 0;
+      autoplayPresses = 0;
       presses = {};
       return s;
     },

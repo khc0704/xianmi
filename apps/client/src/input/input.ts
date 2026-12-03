@@ -14,6 +14,7 @@ export interface InputFrame {
   moveX: number;
   moveY: number;
   toggleFlight: boolean;
+  toggleAutoplay?: boolean;
   device?: InputDevice;
   combat?: ButtonCounts;
   aim?: AimIntent;
@@ -25,6 +26,7 @@ export interface InputSource {
   setFlightActive?(active: boolean): void;
   setCombatEnabled?(enabled: boolean): void;
   setCooldowns?(cooldowns: Partial<Record<CombatButton, number>> | undefined): void;
+  setAutoplay?(on: boolean): void;
   dispose(): void;
 }
 
@@ -48,11 +50,13 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
       let best = 0;
       let device: InputDevice | undefined;
       let flightPresses = 0;
+      let autoplayPresses = 0;
       const combat: ButtonCounts = {};
       let aim: AimIntent | undefined;
       let zoom = 0;
       for (const [name, s] of samples) {
         flightPresses += s.flightPresses;
+        autoplayPresses += s.autoplayPresses ?? 0;
         addCounts(combat, s.presses);
         if (s.zoom) zoom += s.zoom;
         if (s.aim && (!aim || s.aim.kind === 'stick')) aim = s.aim;
@@ -74,6 +78,7 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
         moveX,
         moveY,
         toggleFlight: flightPresses > 0,
+        toggleAutoplay: autoplayPresses > 0 || undefined,
         device,
         combat,
         aim,
@@ -83,6 +88,7 @@ export function createInput(container: HTMLElement, quality: QualitySettings): I
     setFlightActive: (active) => touch?.setFlightActive(active),
     setCombatEnabled: (enabled) => touch?.setCombatEnabled(enabled),
     setCooldowns: (cooldowns) => touch?.setCooldowns(cooldowns),
+    setAutoplay: (on) => touch?.setAutoplay(on),
     dispose: () => {
       keyboard.dispose();
       mouse.dispose();

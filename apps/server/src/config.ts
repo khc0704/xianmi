@@ -1,4 +1,5 @@
 import { MOVEMENT, type PvpMode } from '@xianmi/shared';
+import { LIMITS } from '@xianmi/shared/protocol';
 import type { SpawnRegionConfig } from './spawner';
 
 export interface ServerConfig {
@@ -34,6 +35,11 @@ export interface ServerConfig {
   aoiEnterRadius: number;
   aoiLeaveRadius: number;
   aoiMaxEntities: number;
+  aoiNearRadius: number;
+  aoiMidRadius: number;
+  aoiMidEvery: number;
+  aoiFarEvery: number;
+  wireCodecs: WireCodecName[];
   inputQueueMax: number;
   starveDecay: number;
   starveMaxRepeatTicks: number;
@@ -56,6 +62,7 @@ export interface ServerConfig {
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
+export type WireCodecName = 'binary' | 'json';
 
 export const DEFAULT_CONFIG: ServerConfig = {
   serverId: 's1',
@@ -90,6 +97,11 @@ export const DEFAULT_CONFIG: ServerConfig = {
   aoiEnterRadius: 60,
   aoiLeaveRadius: 70,
   aoiMaxEntities: 96,
+  aoiNearRadius: 20,
+  aoiMidRadius: 40,
+  aoiMidEvery: 2,
+  aoiFarEvery: 3,
+  wireCodecs: ['binary', 'json'],
   inputQueueMax: 8,
   starveDecay: 0.7,
   starveMaxRepeatTicks: 4,
@@ -145,6 +157,11 @@ export function loadConfig(env: Env = process.env, overrides: Partial<ServerConf
     aoiEnterRadius: num(env, 'AOI_ENTER_RADIUS', d.aoiEnterRadius, 1, 10_000),
     aoiLeaveRadius: num(env, 'AOI_LEAVE_RADIUS', d.aoiLeaveRadius, 1, 10_000),
     aoiMaxEntities: int(env, 'AOI_MAX_ENTITIES', d.aoiMaxEntities, 1, 1000),
+    aoiNearRadius: num(env, 'AOI_NEAR_RADIUS', d.aoiNearRadius, 0, 10_000),
+    aoiMidRadius: num(env, 'AOI_MID_RADIUS', d.aoiMidRadius, 0, 10_000),
+    aoiMidEvery: int(env, 'AOI_MID_EVERY', d.aoiMidEvery, 1, LIMITS.maxUpdateEvery),
+    aoiFarEvery: int(env, 'AOI_FAR_EVERY', d.aoiFarEvery, 1, LIMITS.maxUpdateEvery),
+    wireCodecs: wireCodecs(env, 'WIRE_CODECS', d.wireCodecs),
     inputQueueMax: int(env, 'INPUT_QUEUE_MAX', d.inputQueueMax, 1, 120),
     starveDecay: num(env, 'STARVE_DECAY', d.starveDecay, 0, 1),
     starveMaxRepeatTicks: int(env, 'STARVE_MAX_REPEAT_TICKS', d.starveMaxRepeatTicks, 0, 30),
@@ -168,6 +185,9 @@ export function loadConfig(env: Env = process.env, overrides: Partial<ServerConf
   };
   if (cfg.tickRate % cfg.snapshotRate !== 0) {
     throw new Error(`config: SNAPSHOT_RATE (${cfg.snapshotRate}) must divide the tick rate (${cfg.tickRate})`);
+  }
+  if (cfg.aoiMidRadius < cfg.aoiNearRadius) {
+    throw new Error('config: AOI_MID_RADIUS must be >= AOI_NEAR_RADIUS');
   }
   if (cfg.aoiLeaveRadius < cfg.aoiEnterRadius) {
     throw new Error('config: AOI_LEAVE_RADIUS must be >= AOI_ENTER_RADIUS');
@@ -221,6 +241,15 @@ function list(env: Env, key: string): string[] {
 
 function optionalInt(env: Env, key: string, min: number, max: number): number | undefined {
   return raw(env, key) === undefined ? undefined : int(env, key, 0, min, max);
+}
+
+function wireCodecs(env: Env, key: string, def: WireCodecName[]): WireCodecName[] {
+  const names = list(env, key);
+  if (names.length === 0) return def;
+  for (const n of names) {
+    if (n !== 'binary' && n !== 'json') throw new Error(`config: ${key} accepts binary and json, got ${JSON.stringify(n)}`);
+  }
+  return [...new Set(names as WireCodecName[])];
 }
 
 function pvpMode(env: Env, key: string): PvpMode | undefined {

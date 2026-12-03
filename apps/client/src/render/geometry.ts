@@ -98,6 +98,20 @@ export function mergeGeometries(geos: BufferGeometry[]): BufferGeometry {
     }
     vo += c;
   }
+  if (geos.some((g) => g.getAttribute('uv'))) {
+    const uv = new Float32Array(vCount * 2);
+    let off = 0;
+    for (const g of geos) {
+      const a = g.getAttribute('uv');
+      const c = g.getAttribute('position').count;
+      if (a) for (let i = 0; i < c; i++) {
+        uv[(off + i) * 2] = a.getX(i);
+        uv[(off + i) * 2 + 1] = a.getY(i);
+      }
+      off += c;
+    }
+    out.setAttribute('uv', new BufferAttribute(uv, 2));
+  }
   out.setIndex(new BufferAttribute(index, 1));
   out.computeBoundingSphere();
   out.computeBoundingBox();

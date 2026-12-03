@@ -11,17 +11,18 @@ const STICK_DEADZONE = 0.18;
 const STICK_SATURATION = 0.95;
 const AIM_THRESHOLD = 0.35;
 
-const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7 } as const;
+const BTN = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8 } as const;
 const DPAD_UP = 12;
 const DPAD_DOWN = 13;
 const DPAD_LEFT = 14;
 const DPAD_RIGHT = 15;
 
-const EDGE_BUTTONS: ReadonlyArray<[CombatButton | 'flight', readonly number[]]> = [
+const EDGE_BUTTONS: ReadonlyArray<[CombatButton | 'flight' | 'autoplay', readonly number[]]> = [
   ['dodge', [BTN.A]],
   ['skill1', [BTN.B, BTN.LB]],
   ['skill2', [BTN.RB, BTN.RT]],
   ['flight', [BTN.Y]],
+  ['autoplay', [BTN.BACK]],
 ];
 
 export function shapeStick(x: number, y: number, dead = STICK_DEADZONE, sat = STICK_SATURATION) {
@@ -56,6 +57,7 @@ export function createGamepad(): GamepadDevice {
       let aim: DeviceSample['aim'];
       let aimLen = 0;
       let flightPresses = 0;
+      let autoplayPresses = 0;
       const presses: ButtonCounts = {};
       let anyAttack = false;
 
@@ -85,6 +87,7 @@ export function createGamepad(): GamepadDevice {
           const down = indices.some((i) => pressed(pad, i));
           if (down && !wasDown.get(key)) {
             if (slot === 'flight') flightPresses++;
+            else if (slot === 'autoplay') autoplayPresses++;
             else presses[slot] = (presses[slot] ?? 0) + 1;
           }
           wasDown.set(key, down);
@@ -98,7 +101,7 @@ export function createGamepad(): GamepadDevice {
       const n = attack.take(now);
       if (n > 0) presses.attack = n;
 
-      return { moveX: best.x, moveY: best.y, flightPresses, presses, aim };
+      return { moveX: best.x, moveY: best.y, flightPresses, autoplayPresses, presses, aim };
     },
     reset: () => {
       wasDown.clear();

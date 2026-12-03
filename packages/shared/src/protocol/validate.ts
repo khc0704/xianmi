@@ -23,6 +23,7 @@ import {
   type NetEvent,
   type S2CMessage,
   type SelfView,
+  type UpdateRate,
   type WelcomeMsg,
 } from './messages';
 import { knownSkill } from './replication';
@@ -327,6 +328,12 @@ function checkEvent(raw: unknown, snapTick: number, what: string): NetEvent {
   }
 }
 
+function checkRate(raw: unknown, what: string): UpdateRate {
+  const o = obj(raw, what);
+  exactKeys(o, ['h', 'every'], [], what);
+  return { h: handle(o.h, `${what}.h`), every: int(o.every, 1, LIMITS.maxUpdateEvery, `${what}.every`) };
+}
+
 function checkWelcome(o: Obj): WelcomeMsg {
   const msg: WelcomeMsg = {
     t: 'welcome',
@@ -362,6 +369,7 @@ function checkS2C(raw: unknown): S2CMessage {
         ents: arr(o.ents, LIMITS.maxEntitiesPerMessage, 'snap.ents').map((e, i) => checkView(e, `snap.ents[${i}]`)),
         cs: arr(o.cs, LIMITS.maxEntitiesPerMessage, 'snap.cs').map((e, i) => checkCombatView(e, `snap.cs[${i}]`)),
         ev: arr(o.ev, LIMITS.maxEventsPerMessage, 'snap.ev').map((e, i) => checkEvent(e, tick, `snap.ev[${i}]`)),
+        ...(o.rt === undefined ? {} : { rt: arr(o.rt, LIMITS.maxEntitiesPerMessage, 'snap.rt').map((r, i) => checkRate(r, `snap.rt[${i}]`)) }),
       };
     }
     case 'enter':

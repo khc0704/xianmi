@@ -23,7 +23,7 @@ export interface GatewayDeps {
   world: World;
   log: Logger;
   metrics: Metrics;
-  codec: Codec;
+  codecs: readonly Codec[];
   serverTimeMs: () => number;
   now?: () => number;
 }
@@ -218,6 +218,7 @@ export class Connection implements ClientSink {
   private readonly strikes: DecayingScore;
   private strikeCount = 0;
   private rttProbeSent = -1;
+  private codec: Codec;
   rttMs: number | undefined;
   jitterMs = 0;
   private readonly helloTimer: ReturnType<typeof setTimeout>;
@@ -230,6 +231,7 @@ export class Connection implements ClientSink {
     const { cfg } = gw.deps;
     const now = gw.now();
     this.lastRecv = now;
+    this.codec = gw.deps.codecs[0]!;
     this.bucket = new TokenBucket(cfg.msgRate, cfg.msgBurst, now);
     this.rateScore = new DecayingScore(cfg.msgRate, cfg.rateKickThreshold, now);
     this.strikes = new DecayingScore(1000 / cfg.strikeDecayMs, cfg.strikeLimit, now);
@@ -251,9 +253,9 @@ export class Connection implements ClientSink {
 
   send(msg: S2CMessage): void {
     if (this.phase === 'closed' || this.ws.readyState !== WebSocket.OPEN) return;
-    const data = this.gw.deps.codec.encode(msg);
+    const data = this.codec.encode(msg);
     const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
-    this.ws.send(buf, { binary: this.gw.deps.codec.frame === 'binary' });
+    this.ws.send(buf, { binary: this.codec.frame === 'binary' });
     const c = this.gw.deps.metrics.counters;
     const bytes = serverFrameBytes(buf.length);
     c.inc('net.out.msgs');
@@ -267,7 +269,7 @@ export class Connection implements ClientSink {
 
   private onMessage(data: RawData, isBinary: boolean): void {
     if (this.phase === 'closed') return;
-    const { metrics, codec } = this.gw.deps;
+    const { metrics } = this.gw.deps;
     const now = this.gw.now();
     this.lastRecv = now;
     const buf = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
@@ -279,12 +281,24 @@ export class Connection implements ClientSink {
       if (this.rateScore.add(now)) this.kick(CloseCode.RateLimited, 'rate limit');
       return;
     }
-    if (isBinary !== (codec.frame === 'binary')) return this.strike('wrong frame type');
-    const decoded = codec.decode(isBinary ? new Uint8Array(buf) : buf.toString('utf8'));
+    if (this.phase === 'handshake' && !this.chooseCodec(isBinary)) return;
+    if (isBinary !== (this.codec.frame === 'binary')) return this.strike('wrong frame type');
+    const decoded = this.codec.decode(isBinary ? new Uint8Array(buf) : buf.toString('utf8'));
     if (decoded === undefined) return this.strike('undecodable frame');
     const r = validateC2S(decoded);
     if (!r.ok) return this.strike(r.reason);
     this.dispatch(r.msg);
+  }
+
+  private chooseCodec(isBinary: boolean): boolean {
+    const codec = this.gw.deps.codecs.find((c) => (c.frame === 'binary') === isBinary);
+    if (!codec) {
+      this.kick(CloseCode.PolicyViolation, `${isBinary ? 'binary' : 'text'} frames not accepted`);
+      return false;
+    }
+    this.codec = codec;
+    this.gw.deps.metrics.counters.inc(`conn.codec.${codec.name}`);
+    return true;
   }
 
   private dispatch(msg: C2SMessage): void {

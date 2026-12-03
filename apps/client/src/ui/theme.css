@@ -1,7 +1,8 @@
 @import './fonts.css';
 
 :root {
-  --xm-font-kai: 'LXGW WenKai TC', 'Kaiti TC', 'BiauKai', 'STKaiti', 'KaiTi', 'DFKai-SB', serif;
+  --xm-font-kai:
+    'Xianmi HUD Kai', 'LXGW WenKai TC', 'Kaiti TC', 'BiauKai', 'STKaiti', 'KaiTi', 'DFKai-SB', serif;
   --xm-font-serif: 'Noto Serif TC', 'Noto Serif', 'Songti TC', Georgia, serif;
   --xm-font-ui: 'Noto Serif TC', var(--xm-font-kai);
   --xm-font-title: var(--xm-font-ui);

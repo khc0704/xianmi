@@ -1,5 +1,5 @@
 import { COMBAT, PLATEAU_WALKABLE, keepOnWalkable } from '@xianmi/shared';
-import { NetSession } from '../net';
+import { NetSession, type NetStatus } from '../net';
 import { t } from '../ui/strings';
 
 const MAX_NAME_LENGTH = 16;
@@ -14,4 +14,19 @@ export function createNetSessionFromUrl(search = location.search): NetSession | 
     name,
     constrain: (from, to) => keepOnWalkable(PLATEAU_WALKABLE, from, to, COMBAT.walkableEdgeMargin),
   });
+}
+
+export type LinkState = 'connecting' | 'reconnecting' | 'online' | 'offline';
+
+export const OFFLINE_FALLBACK_SECONDS = 6;
+
+export function linkState(
+  status: NetStatus,
+  online: boolean,
+  everOnline: boolean,
+  downSeconds: number,
+): LinkState {
+  if (online) return 'online';
+  if (status === 'closed' || downSeconds >= OFFLINE_FALLBACK_SECONDS) return 'offline';
+  return everOnline || status === 'reconnecting' ? 'reconnecting' : 'connecting';
 }

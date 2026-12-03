@@ -14,6 +14,7 @@ import { createLights } from './lighting';
 import { scatterRimProps } from './rim-props';
 import { createSkyEnvironment } from './sky';
 import { CLOUD_SEA_LEVEL, buildTerrain } from './terrain';
+import { createWaterfall } from './waterfall';
 
 export interface Scenery {
   /** Per-frame update for ambient animation. `focus` is the point the camera follows. */
@@ -22,7 +23,7 @@ export interface Scenery {
   dispose?(): void;
 }
 
-/** Playable area is the flat XZ plane at y = 0; set dressing is visual only (no collision). */
+/** Playable area is the flat XZ plane at y = 0; solid set dressing collides only via `PLATEAU_OBSTACLES` (shared). */
 export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const fog = applyWorldFog(scene);
   const tier = quality.tier;
@@ -48,8 +49,9 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
   const petals = createPetals(petalCount);
   const mist = createMist(tier === 'low' ? 10 : 18);
   const cloudSea = createCloudSea(CLOUD_SEA_LEVEL);
+  const waterfall = createWaterfall();
 
-  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, rimProps.group, cloudSea.mesh, petals.mesh, mist.mesh];
+  const objects = [...terrain.meshes, ...props.meshes, ...courtyard.meshes, ...grass.meshes, rimProps.group, cloudSea.mesh, petals.mesh, mist.mesh, ...waterfall.meshes];
   const contact = createContactShadows(tier === 'low' ? 0.7 : 0.4, tier !== 'low', new Set(objects));
   objects.push(contact.mesh);
   for (const o of objects) scene.add(o);
@@ -68,16 +70,16 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       if (alive) terrain.useGroundMaps({ grass, leafy, dirt, rock, marble, flag }, tier !== 'low');
     })
     .catch(warn('ground textures'));
-  void Promise.all([loadTextureSet('grey_roof_tiles_02'), loadTextureSet('dark_wooden_planks')])
-    .then(([roofMaps, woodMaps]) => {
-      if (alive) courtyard.useTextures(roofMaps, woodMaps, tier !== 'low');
+  void Promise.all([loadTextureSet('grey_roof_tiles_02'), loadTextureSet('dark_wooden_planks'), loadTextureSet('japanese_stone_wall')])
+    .then(([roofMaps, woodMaps, stoneMaps]) => {
+      if (alive) courtyard.useTextures({ roof: roofMaps, wood: woodMaps, stone: stoneMaps }, tier !== 'low');
     })
-    .catch((err: unknown) => console.warn('[scenery] courtyard textures unavailable', err));
+    .catch(warn('courtyard textures'));
   void Promise.all([loadTextureSet('rock_face_03'), loadTextureSet('mossy_rock')])
     .then(([face, moss]) => {
       if (alive) terrain.useRockMaps(face, moss, tier !== 'low');
     })
-    .catch((err: unknown) => console.warn('[scenery] rock textures unavailable', err));
+    .catch(warn('rock textures'));
   void loadSkyHdr()
     .then((hdr) => {
       if (!alive) return;
@@ -109,6 +111,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       petals.dispose();
       mist.dispose();
       cloudSea.dispose();
+      waterfall.dispose();
       contact.dispose();
     },
   };

@@ -3,10 +3,12 @@ import { WebSocket } from 'ws';
 import {
   CloseCode,
   PROTOCOL_VERSION,
+  binaryCodec,
   encodeInput,
   encodeMovementInput,
   jsonCodec,
   validateS2C,
+  type Codec,
   type NetEvent,
   type S2CMessage,
   type WelcomeMsg,
@@ -35,9 +37,16 @@ class TestClient {
   closed?: { code: number; reason: string };
   private waiters: Array<() => void> = [];
 
-  constructor(readonly ws: WebSocket) {
-    ws.on('message', (data) => {
-      const r = validateS2C(jsonCodec.decode(data.toString()));
+  readonly frameTypes = new Set<'binary' | 'text'>();
+
+  constructor(
+    readonly ws: WebSocket,
+    readonly codec: Codec = jsonCodec,
+  ) {
+    ws.on('message', (data, isBinary) => {
+      this.frameTypes.add(isBinary ? 'binary' : 'text');
+      const buf = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+      const r = validateS2C(codec.decode(isBinary ? new Uint8Array(buf) : buf.toString('utf8')));
       if (r.ok) this.messages.push(r.msg);
       else this.invalid.push(r.reason);
       this.notify();
@@ -49,9 +58,9 @@ class TestClient {
     ws.on('error', () => this.notify());
   }
 
-  static async connect(url: string): Promise<TestClient> {
+  static async connect(url: string, codec: Codec = jsonCodec): Promise<TestClient> {
     const ws = new WebSocket(url);
-    const c = new TestClient(ws);
+    const c = new TestClient(ws, codec);
     clients.push(c);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
@@ -60,15 +69,16 @@ class TestClient {
     return c;
   }
 
-  static async join(url: string, name: string, resume?: string): Promise<{ c: TestClient; welcome: WelcomeMsg }> {
-    const c = await TestClient.connect(url);
+  static async join(url: string, name: string, resume?: string, codec?: Codec): Promise<{ c: TestClient; welcome: WelcomeMsg }> {
+    const c = await TestClient.connect(url, codec);
     c.send({ t: 'hello', v: PROTOCOL_VERSION, name, ...(resume ? { resume } : {}) });
     const welcome = await c.waitFor((m) => (m.t === 'welcome' ? m : undefined));
     return { c, welcome };
   }
 
   send(msg: unknown): void {
-    this.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    if (typeof msg === 'string' || msg instanceof Uint8Array) this.ws.send(msg);
+    else this.ws.send(this.codec.encode(msg as Parameters<Codec['encode']>[0]));
   }
 
   private notify(): void {
@@ -263,6 +273,32 @@ describe('server integration', () => {
     c.send(JSON.stringify({ t: 'auto', on: false }));
     await expect.poll(() => server.world.lines[0]!.get(welcome.id)?.autoplay).toBeUndefined();
     expect(c.invalid).toEqual([]);
+  });
+
+  it('a binary client gets binary frames; a JSON client on the same server keeps JSON', async () => {
+    const server = await boot();
+    const bin = await TestClient.join(server.url, '二', undefined, binaryCodec);
+    const text = await TestClient.join(server.url, '文');
+    bin.c.send(encodeInput(0, { move: { moveX: 1, moveZ: 0, toggleFlight: false }, aimX: 1, aimZ: 0, pressed: { attack: true } }));
+    await bin.c.waitFor((m) => (m.t === 'snap' && m.ack === 0 ? m : undefined));
+    await text.c.waitFor((m) => (m.t === 'enter' && m.ents.some((e) => e.id === bin.welcome.id) ? m : undefined));
+    await bin.c.waitFor((m) => (m.t === 'enter' && m.ents.some((e) => e.id === text.welcome.id) ? m : undefined));
+    expect([...bin.c.frameTypes]).toEqual(['binary']);
+    expect([...text.c.frameTypes]).toEqual(['text']);
+    expect(bin.c.invalid).toEqual([]);
+    expect(server.metrics.counters.get('conn.codec.binary')).toBe(1);
+    expect(server.metrics.counters.get('conn.codec.json')).toBe(1);
+  });
+
+  it('WIRE_CODECS restricts the accepted frame types; malformed binary frames strike', async () => {
+    const server = await boot({ wireCodecs: ['binary'], strikeLimit: 3 });
+    const text = await TestClient.connect(server.url);
+    text.send({ t: 'hello', v: PROTOCOL_VERSION, name: 'x' });
+    expect((await text.waitClose()).code).toBe(CloseCode.PolicyViolation);
+
+    const { c } = await TestClient.join(server.url, 'y', undefined, binaryCodec);
+    for (const junk of [Uint8Array.of(2, 0xff), Uint8Array.of(99), Uint8Array.of(2, 0, 1, 0, 0, 7), Uint8Array.of(4, 9)]) c.send(junk);
+    expect((await c.waitClose()).code).toBe(CloseCode.PolicyViolation);
   });
 
   it('announces the PvP mode in the welcome', async () => {

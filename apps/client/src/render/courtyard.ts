@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  Color,
   CylinderGeometry,
   DoubleSide,
   Euler,
@@ -314,7 +315,7 @@ function instancedKit(parts: BufferGeometry[], material: Material, list: Placeme
 
 export interface Courtyard {
   meshes: InstancedMesh[];
-  useTextures(roofMaps: PbrMaps, woodMaps: PbrMaps, normals: boolean): void;
+  useTextures(maps: { roof: PbrMaps; wood: PbrMaps; stone: PbrMaps }, normals: boolean): void;
   dispose(): void;
 }
 
@@ -364,13 +365,18 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
 
   return {
     meshes,
-    useTextures: (roofMaps, woodMaps, normals) => {
-      const tiles = pbrTriplanar(roofMaps, 2.2, { normals });
+    useTextures: (maps, normals) => {
+      const masonry = pbrTriplanar(maps.stone, 1.4, { tint: new Color(0.95, 0.97, 0.95), normals });
+      stone.colorNode = masonry.color.mul(masonry.ao);
+      stone.roughnessNode = masonry.roughness;
+      if (masonry.normal) stone.normalNode = masonry.normal;
+      stone.needsUpdate = true;
+      const tiles = pbrTriplanar(maps.roof, 2.2, { normals });
       roof.colorNode = tiles.color.mul(tiles.ao);
       roof.roughnessNode = tiles.roughness;
       if (tiles.normal) roof.normalNode = tiles.normal;
       roof.needsUpdate = true;
-      const planks = pbrTriplanar(woodMaps, 1.6, { normals });
+      const planks = pbrTriplanar(maps.wood, 1.6, { normals });
       wood.colorNode = planks.color.mul(planks.ao);
       wood.roughnessNode = planks.roughness;
       if (planks.normal) wood.normalNode = planks.normal;

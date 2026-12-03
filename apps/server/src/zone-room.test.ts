@@ -14,9 +14,12 @@ import {
   type MovementState,
 } from '@xianmi/shared';
 import {
+  binaryCodec,
   encodeInput,
   encodeMovementInput,
+  isUpdateDue,
   wireMovementInput,
+  type EntityView,
   type InputMsg,
   type NetEvent,
 } from '@xianmi/shared/protocol';
@@ -733,6 +736,89 @@ describe('snapshots', () => {
     expect(new Set(ev).size).toBe(ev.length);
     const snaps = a.sink.of('snap');
     for (const s of snaps) for (const e of s.ev) expect(e.tick).toBeGreaterThan(s.tick - 2);
+  });
+});
+
+describe('distance-based update rates', () => {
+  const RATES = { nearRadius: 10, midRadius: 20, midEvery: 2, farEvery: 3 };
+
+  function scenario(ticks: number) {
+    const room = new ZoneRoom(roomOptions({ updateRates: RATES, aoiEnterRadius: 45, aoiLeaveRadius: 50 }));
+    const observer = joinAt(room, 'pl_obs', 0, 0);
+    const movers = [
+      { id: 'pl_near', at: [4, 0], radius: 4 },
+      { id: 'pl_mid', at: [15, 0], radius: 15 },
+      { id: 'pl_far', at: [30, 0], radius: 30 },
+      { id: 'pl_cross', at: [5, 5], radius: 0 },
+    ].map((m) => ({ ...m, p: joinAt(room, m.id, m.at[0]!, m.at[1]!).p }));
+    const drivers = movers.map((m) => new Driver(room, m.p));
+    const truth = new Map<number, Map<number, EntityView>>();
+    for (let t = 0; t < ticks; t++) {
+      movers.forEach((m, i) => {
+        const { x, z } = m.p.state;
+        if (m.radius === 0) {
+          const out = Math.floor(t / 150) % 2 === 0 ? 1 : -1;
+          const d = Math.hypot(x, z) || 1;
+          drivers[i]!.send({ moveX: (out * x) / d, moveZ: (out * z) / d, toggleFlight: false });
+        } else {
+          drivers[i]!.send({ moveX: -z / m.radius, moveZ: x / m.radius, toggleFlight: false });
+        }
+      });
+      room.step();
+      truth.set(room.tick, new Map(movers.map((m) => [m.p.handle, m.p.view])));
+    }
+    return { room, observer, movers, truth };
+  }
+
+  it('far entities are sent less often, and every sample the client keeps is the true state at that tick', () => {
+    const { room, observer, movers, truth } = scenario(600);
+    const tps = room.opts.ticksPerSnapshot;
+    const known = new Map<number, { view: EntityView; every: number; samples: number; rates: Set<number> }>();
+    let snaps = 0;
+    for (const m of observer.sink.messages) {
+      if (m.t === 'enter') for (const e of m.ents) known.set(e.view.h, { view: e.view, every: 1, samples: 0, rates: new Set([1]) });
+      if (m.t !== 'snap') continue;
+      snaps++;
+      for (const r of m.rt ?? []) {
+        known.get(r.h)!.every = r.every;
+        known.get(r.h)!.rates.add(r.every);
+      }
+      const sent = new Map(m.ents.map((v) => [v.h, v]));
+      for (const [h, k] of known) {
+        const v = sent.get(h);
+        if (v) k.view = v;
+        else if (!isUpdateDue(m.tick, tps, h, k.every)) continue;
+        k.samples++;
+        const real = truth.get(m.tick)?.get(h);
+        if (real) expect({ x: k.view.x, z: k.view.z, facing: k.view.facing }, `h${h} @${m.tick}`).toEqual({ x: real.x, z: real.z, facing: real.facing });
+      }
+      expect(m.ents.map((v) => v.h)).toEqual([...m.ents.map((v) => v.h)].sort((a, b) => a - b));
+    }
+    const of = (id: string) => known.get(movers.find((m) => m.id === id)!.p.handle)!;
+    expect(of('pl_near').samples).toBeGreaterThan(snaps * 0.95);
+    expect(of('pl_mid').samples / snaps).toBeCloseTo(1 / 2, 1);
+    expect(of('pl_far').samples / snaps).toBeCloseTo(1 / 3, 1);
+    expect([...of('pl_cross').rates].sort()).toEqual([1, 2, 3]);
+  });
+
+  it('cuts the snapshot bytes of a crowd roughly by the average rate', () => {
+    const bytes = (rates: boolean) => {
+      const room = new ZoneRoom(roomOptions({ ...(rates ? { updateRates: RATES } : {}), aoiEnterRadius: 45, aoiLeaveRadius: 50 }));
+      const observer = joinAt(room, 'pl_obs', 0, 0);
+      const crowd = Array.from({ length: 30 }, (_, i) => {
+        const a = i * 2.4;
+        const r = 3 + i;
+        return new Driver(room, joinAt(room, `pl_${i}`, Math.cos(a) * r, Math.sin(a) * r).p);
+      });
+      for (let t = 0; t < 300; t++) {
+        crowd.forEach((d, i) => d.send({ moveX: Math.cos(t / 20 + i), moveZ: Math.sin(t / 20 + i), toggleFlight: false }));
+        room.step();
+      }
+      return observer.sink.of('snap').reduce((n, m) => n + (binaryCodec.encode(m) as Uint8Array).length, 0);
+    };
+    const ratio = bytes(true) / bytes(false);
+    expect(ratio).toBeLessThan(0.7);
+    expect(ratio).toBeGreaterThan(0.3);
   });
 });
 

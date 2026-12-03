@@ -31,6 +31,7 @@ import {
   combatViewsEqual,
   cooldownTicks,
   decodeInput,
+  isUpdateDue,
   netEventHandles,
   netEventPosition,
   pressedFromBits,
@@ -44,6 +45,7 @@ import {
   type InputMsg,
   type NetEvent,
   type S2CMessage,
+  type UpdateRate,
 } from '@xianmi/shared/protocol';
 import { SpatialGrid, selectNearest, type GridItem } from './aoi';
 import { EventLog, type Routed } from './event-log';
@@ -63,6 +65,18 @@ export interface LagCompOptions {
   toleranceMs: number;
 }
 
+export interface UpdateRateOptions {
+  nearRadius: number;
+  midRadius: number;
+  midEvery: number;
+  farEvery: number;
+}
+
+interface VisibleRate {
+  every: number;
+  sentTick: number;
+}
+
 export interface ZoneRoomOptions {
   zoneId: string;
   line: number;
@@ -73,6 +87,7 @@ export interface ZoneRoomOptions {
   aoiEnterRadius: number;
   aoiLeaveRadius: number;
   aoiMaxEntities: number;
+  updateRates?: UpdateRateOptions;
   inputQueue: InputQueueOptions;
   spawn: { x: number; z: number; radius: number };
   seed: number;
@@ -106,6 +121,7 @@ const VIEW_STRIKE_INTERVAL_TICKS = TICK_RATE;
 const RATE_WINDOW_TICKS = 3 * TICK_RATE;
 const RATE_WINDOW_ALLOWANCE = RATE_WINDOW_TICKS * 1.25 + 20;
 const NO_PRESS: Partial<Record<CombatButton, boolean>> = Object.freeze({});
+const RATE_HYSTERESIS_M = 2;
 const AUTOPLAY_TOGGLE_WINDOW_TICKS = 3 * TICK_RATE;
 const AUTOPLAY_TOGGLES_PER_WINDOW = 6;
 
@@ -154,6 +170,7 @@ export class Replica implements GridItem {
 export class Player extends Replica {
   queue: InputQueue;
   visible = new Set<Replica>();
+  readonly rates = new Map<Replica, VisibleRate>();
   lastSnapTick: number;
   lastEventTick: number;
   removed = false;
@@ -194,6 +211,7 @@ export class Player extends Replica {
     this.sink = sink;
     this.queue = new InputQueue(this.queueOpts);
     this.visible = new Set();
+    this.rates.clear();
     this.lastSnapTick = tick;
     this.lastEventTick = tick;
     this.rttMs = undefined;
@@ -376,6 +394,7 @@ export class ZoneRoom {
     removeEntity(this.world, id);
     p.removed = true;
     p.visible.clear();
+    p.rates.clear();
     p.sink = undefined;
     if (this.players.size === 0) this.emptySinceTick = this.tick;
     return p;
@@ -672,18 +691,39 @@ export class ZoneRoom {
 
     const next = new Set<Replica>(cand);
     const left: number[] = [];
-    for (const e of o.visible) if (!next.has(e)) left.push(e.handle);
+    for (const e of o.visible) {
+      if (next.has(e)) continue;
+      left.push(e.handle);
+      o.rates.delete(e);
+    }
     const entered: EntityEnter[] = [];
     const changed: EntityView[] = [];
     const changedCombat: CombatView[] = [];
-    for (const e of cand) {
-      if (!o.visible.has(e)) {
-        entered.push(e.enterInfo());
-        continue;
+    const rateChanges: UpdateRate[] = [];
+    const tps = this.opts.ticksPerSnapshot;
+    for (let i = 0; i < cand.length; i++) {
+      const e = cand[i]!;
+      let rate = o.rates.get(e);
+      const isNew = !o.visible.has(e);
+      if (isNew || !rate) {
+        if (isNew) entered.push(e.enterInfo());
+        rate = { every: 1, sentTick: tick };
+        o.rates.set(e, rate);
       }
-      if (e.viewTick > o.lastSnapTick) changed.push(e.view);
+      const every = this.updateEvery(dist[i]!, rate.every);
+      if (every !== rate.every) {
+        rate.every = every;
+        rateChanges.push({ h: e.handle, every });
+      }
+      if (isNew) continue;
+      if (e.viewTick > rate.sentTick && isUpdateDue(tick, tps, e.handle, every)) {
+        changed.push(e.view);
+        rate.sentTick = tick;
+      }
       if (e.combatTick > o.lastSnapTick) changedCombat.push(e.combat);
     }
+    changed.sort(byHandle);
+    rateChanges.sort(byHandle);
     const prev = o.visible;
     const enter2 = this.enter2;
     const ev = this.events.collect(
@@ -714,6 +754,7 @@ export class ZoneRoom {
       ents: changed,
       cs: changedCombat,
       ev,
+      ...(rateChanges.length > 0 ? { rt: rateChanges } : {}),
     });
     counters?.inc('snap.sent');
     counters?.inc('snap.entities', changed.length);
@@ -721,6 +762,17 @@ export class ZoneRoom {
     if (ev.length) counters?.inc('snap.events', ev.length);
     if (entered.length) counters?.inc('aoi.enter', entered.length);
     if (left.length) counters?.inc('aoi.leave', left.length);
+  }
+
+  private updateEvery(d2: number, current: number): number {
+    const r = this.opts.updateRates;
+    if (!r) return 1;
+    const slack = (every: number) => (current <= every ? RATE_HYSTERESIS_M : 0);
+    const near = r.nearRadius + slack(1);
+    if (d2 <= near * near) return 1;
+    const mid = r.midRadius + slack(r.midEvery);
+    if (d2 <= mid * mid) return r.midEvery;
+    return r.farEvery;
   }
 
   private nearestDistance(x: number, z: number, within: number, team: Team): number {
@@ -760,4 +812,8 @@ export class ZoneRoom {
 
 function isManualControl(d: DecodedInput): boolean {
   return d.move.moveX !== 0 || d.move.moveZ !== 0 || d.move.toggleFlight || d.buttons !== NO_BUTTONS;
+}
+
+function byHandle(a: { h: number }, b: { h: number }): number {
+  return a.h - b.h;
 }

@@ -26,10 +26,24 @@ export interface PlayerBarInfo {
 
 export type BannerTone = 'wave' | 'defeat';
 
+export type NetStatusTone = 'connecting' | 'reconnecting' | 'online' | 'offline';
+
+export interface NetStatusInfo {
+  tone: NetStatusTone;
+  text: string;
+}
+
+export interface AutoplayBadgeInfo {
+  on: boolean;
+  hint: string;
+}
+
 export interface CombatHud {
   update(dt: number, player: PlayerBarInfo | undefined, enemies: readonly EnemyBarInfo[]): void;
   banner(text: string, seconds?: number, tone?: BannerTone): void;
   toast(text: string): void;
+  setAutoplay(info: AutoplayBadgeInfo): void;
+  setNetStatus(info: NetStatusInfo | undefined): void;
   dispose(): void;
 }
 
@@ -37,6 +51,7 @@ const CHIP_HOLD = 0.4;
 const CHIP_RATE = 0.6;
 const ENEMY_POOL = 24;
 const LOW_HP = 0.3;
+const NET_ONLINE_SECONDS = 1.6;
 const ENERGY_ZIGZAG =
   '0,6 14,2 22,9 36,3 44,10 58,2 68,9 82,3 90,10 104,2 114,9 128,3 136,10 150,2 160,9 174,3 182,10 200,5';
 
@@ -166,6 +181,30 @@ export function createCombatHud(container: HTMLElement): CombatHud {
   root.appendChild(toastEl);
   let toastLeft = 0;
 
+  const autoBadge = document.createElement('div');
+  autoBadge.className = 'xm-auto-badge';
+  autoBadge.setAttribute('role', 'status');
+  const autoLabel = document.createElement('span');
+  autoLabel.className = 'xm-auto-badge-label xm-title';
+  autoLabel.textContent = t('autoplayOn');
+  autoLabel.lang = LANG;
+  const autoHint = document.createElement('span');
+  autoHint.className = 'xm-auto-badge-hint';
+  autoHint.lang = LANG;
+  autoBadge.append(autoLabel, autoHint);
+  autoBadge.hidden = true;
+  root.appendChild(autoBadge);
+  let autoKey = '';
+
+  const netEl = document.createElement('div');
+  netEl.className = 'xm-net-status';
+  netEl.setAttribute('role', 'status');
+  netEl.lang = LANG;
+  netEl.hidden = true;
+  root.appendChild(netEl);
+  let netKey = '';
+  let netOnlineLeft = 0;
+
   const updatePlayer = (dt: number, player: PlayerBarInfo | undefined) => {
     if (!player || !(player.maxHp > 0)) return;
     const hp01 = clamp01(player.hp / player.maxHp);
@@ -250,6 +289,10 @@ export function createCombatHud(container: HTMLElement): CombatHud {
         toastLeft -= dt;
         if (toastLeft <= 0) toastEl.classList.remove('is-visible');
       }
+      if (netOnlineLeft > 0) {
+        netOnlineLeft -= dt;
+        if (netOnlineLeft <= 0) netEl.hidden = true;
+      }
     },
     banner: (text, seconds = 2, tone = 'wave') => {
       bannerText.textContent = text;
@@ -262,6 +305,34 @@ export function createCombatHud(container: HTMLElement): CombatHud {
       toastEl.textContent = text;
       toastEl.classList.add('is-visible');
       toastLeft = 1.4;
+    },
+    setAutoplay: ({ on, hint }) => {
+      const key = `${on}|${hint}`;
+      if (key === autoKey) return;
+      autoKey = key;
+      autoBadge.hidden = !on;
+      autoBadge.classList.toggle('is-on', on);
+      autoHint.textContent = hint;
+    },
+    setNetStatus: (info) => {
+      const key = info ? `${info.tone}|${info.text}` : '';
+      if (key === netKey) return;
+      const wasShown = netKey !== '';
+      netKey = key;
+      if (!info) {
+        netEl.hidden = true;
+        netOnlineLeft = 0;
+        return;
+      }
+      netEl.className = `xm-net-status is-${info.tone}`;
+      netEl.textContent = info.text;
+      if (info.tone === 'online') {
+        netEl.hidden = !wasShown;
+        netOnlineLeft = wasShown ? NET_ONLINE_SECONDS : 0;
+      } else {
+        netEl.hidden = false;
+        netOnlineLeft = 0;
+      }
     },
     dispose: () => root.remove(),
   };

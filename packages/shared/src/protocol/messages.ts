@@ -13,7 +13,7 @@ import type {
 } from '../combat';
 import { sanitizeMovementInput, type MovementInput, type MovementState } from '../movement';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const LIMITS = {
   maxClientMessageBytes: 512,
@@ -30,6 +30,7 @@ export const LIMITS = {
   maxEventsPerMessage: 4096,
   maxTick: Number.MAX_SAFE_INTEGER,
   maxFactionLength: 32,
+  maxUpdateEvery: 8,
 } as const;
 
 export const CloseCode = {
@@ -249,6 +250,11 @@ export interface WelcomeMsg {
   faction?: string;
 }
 
+export interface UpdateRate {
+  readonly h: number;
+  readonly every: number;
+}
+
 export interface SnapshotMsg {
   t: 'snap';
   tick: number;
@@ -257,6 +263,11 @@ export interface SnapshotMsg {
   ents: EntityView[];
   cs: CombatView[];
   ev: NetEvent[];
+  rt?: UpdateRate[];
+}
+
+export function isUpdateDue(snapshotTick: number, ticksPerSnapshot: number, h: number, every: number): boolean {
+  return every <= 1 || (Math.floor(snapshotTick / ticksPerSnapshot) + h) % every === 0;
 }
 
 export interface EnterMsg {
