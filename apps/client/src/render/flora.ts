@@ -393,7 +393,7 @@ function revealFocus(): Node<'bool'> {
   const closest = cameraPosition.add(ray.div(len).mul(along));
   const off = length(positionWorld.sub(closest));
   const inFront = step(along, len.sub(0.8));
-  const fade = smoothstep(3.2, 1.4, off).mul(inFront).mul(0.88);
+  const fade = float(1).sub(smoothstep(0.7, 1.5, off)).mul(inFront).mul(0.9);
   return hash12(screenCoordinate.xy.floor()).greaterThan(fade);
 }
 

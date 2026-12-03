@@ -14,7 +14,7 @@ import {
   type Material,
   type Node,
 } from 'three/webgpu';
-import { abs, atan, float, floor, fract, length, max, min, mix, mod, select, sin, smoothstep, step, vec2 } from 'three/tsl';
+import { abs, atan, float, floor, fract, length, max, min, mix, mod, positionWorld, select, sin, smoothstep, step, vec2 } from 'three/tsl';
 import {
   GATE_PILLAR_OFFSET,
   PLATEAU_PROPS,
@@ -27,7 +27,8 @@ import {
 import { mergeGeometries, paint, place } from './geometry';
 import { colorUniform } from './materials';
 import { worldColor } from './palette';
-import { createSurfaceMaterial, surfaceNoiseAt } from './surfaces';
+import type { PbrMaps } from './assets';
+import { createSurfaceMaterial, pbrTriplanar, surfaceNoiseAt } from './surfaces';
 import { hash12 } from './tsl-utils';
 import { blob } from './flora';
 
@@ -174,11 +175,12 @@ interface Kit {
   stone: BufferGeometry[];
   roof: BufferGeometry[];
   lacquer: BufferGeometry[];
+  wood: BufferGeometry[];
   gold: BufferGeometry[];
   glow: BufferGeometry[];
 }
 
-const kit = (): Kit => ({ stone: [], roof: [], lacquer: [], gold: [], glow: [] });
+const kit = (): Kit => ({ stone: [], roof: [], lacquer: [], wood: [], gold: [], glow: [] });
 
 function lantern(): Kit {
   const k = kit();
@@ -198,10 +200,10 @@ function gate(): Kit {
   const k = kit();
   for (const x of [-GATE_PILLAR_OFFSET, GATE_PILLAR_OFFSET]) {
     k.stone.push(box(0.8, 0.7, 0.8, [x, 0.35, 0]));
-    k.stone.push(box(0.42, 4.2, 0.42, [x, 2.1, 0]));
+    k.lacquer.push(box(0.42, 3.6, 0.42, [x, 2.5, 0]));
   }
-  k.lacquer.push(box(5.3, 0.34, 0.36, [0, 3.85, 0]));
-  k.lacquer.push(box(4.4, 0.28, 0.3, [0, 3.05, 0]));
+  k.wood.push(box(5.3, 0.34, 0.36, [0, 3.85, 0]));
+  k.wood.push(box(4.4, 0.28, 0.3, [0, 3.05, 0]));
   k.lacquer.push(box(1.3, 0.5, 0.14, [0, 3.45, 0]));
   k.gold.push(box(1.45, 0.62, 0.1, [0, 3.45, 0]));
   k.roof.push(place(roofGeometry(3.3, 0.95, 2.4, 0.75, 0.35), [0, 4.0, 0]));
@@ -221,8 +223,8 @@ function pavilion(): Kit {
     const rot = (i * Math.PI) / 2;
     const dx = Math.sin(rot) * 1.95;
     const dz = Math.cos(rot) * 1.95;
-    k.lacquer.push(box(4.2, 0.26, 0.2, [dx, 3.42, dz], rot));
-    if (i !== 0) k.lacquer.push(box(3.6, 0.1, 0.08, [dx, 1.25, dz], rot), box(3.6, 0.06, 0.06, [dx, 0.85, dz], rot));
+    k.wood.push(box(4.2, 0.26, 0.2, [dx, 3.42, dz], rot));
+    if (i !== 0) k.wood.push(box(3.6, 0.1, 0.08, [dx, 1.25, dz], rot), box(3.6, 0.06, 0.06, [dx, 0.85, dz], rot));
   }
   k.roof.push(place(roofGeometry(3.0, 3.0, 0, 1.9, 0.5), [0, 3.5, 0]));
   k.gold.push(cyl(0.04, 0.14, 0.4, [0, 5.55, 0], 8), ball(0.13, [0, 5.85, 0]));
@@ -312,6 +314,7 @@ function instancedKit(parts: BufferGeometry[], material: Material, list: Placeme
 
 export interface Courtyard {
   meshes: InstancedMesh[];
+  useTextures(roofMaps: PbrMaps, woodMaps: PbrMaps, normals: boolean): void;
   dispose(): void;
 }
 
@@ -319,6 +322,9 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
   const stone = createSurfaceMaterial('templeStone', { name: 'temple-stone', scale: 2, moss: 0.3 });
   const roof = createSurfaceMaterial('roofTile', { name: 'roof-tile', scale: 2, side: DoubleSide });
   const lacquer = createSurfaceMaterial('lacquer', { name: 'lacquer', scale: 2 });
+  const grain = surfaceNoiseAt(vec2(positionWorld.x.add(positionWorld.z), positionWorld.y).mul(vec2(1.3, 0.35)), 'g');
+  lacquer.roughnessNode = mix(float(0.28), float(0.55), grain);
+  const wood = createSurfaceMaterial('bark', { name: 'wood', scale: 2 });
   const gold = new MeshStandardNodeMaterial();
   gold.name = 'gold';
   gold.colorNode = colorUniform(worldColor('gold'));
@@ -344,6 +350,7 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
     add(k.stone, stone, 'stone');
     add(k.roof, roof, 'roof');
     add(k.lacquer, lacquer, 'lacquer');
+    add(k.wood, wood, 'wood');
     add(k.gold, gold, 'gold');
     add(k.glow, glow, 'glow');
   }
@@ -357,9 +364,21 @@ export function buildCourtyard(layout: CourtyardLayout): Courtyard {
 
   return {
     meshes,
+    useTextures: (roofMaps, woodMaps, normals) => {
+      const tiles = pbrTriplanar(roofMaps, 2.2, { normals });
+      roof.colorNode = tiles.color.mul(tiles.ao);
+      roof.roughnessNode = tiles.roughness;
+      if (tiles.normal) roof.normalNode = tiles.normal;
+      roof.needsUpdate = true;
+      const planks = pbrTriplanar(woodMaps, 1.6, { normals });
+      wood.colorNode = planks.color.mul(planks.ao);
+      wood.roughnessNode = planks.roughness;
+      if (planks.normal) wood.normalNode = planks.normal;
+      wood.needsUpdate = true;
+    },
     dispose: () => {
       for (const m of meshes) m.geometry.dispose();
-      for (const mat of [stone, roof, lacquer, gold, glow, rock]) mat.dispose();
+      for (const mat of [stone, roof, lacquer, wood, gold, glow, rock]) mat.dispose();
     },
   };
 }

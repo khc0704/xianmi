@@ -36,16 +36,18 @@
 - D-040 障礙：`packages/shared/src/zones/plateau.ts` 新增 `PLATEAU_PROPS`（牌坊、亭、7 盞石燈、6 顆大岩、16 松、5 桃、9 竹）、`PLATEAU_OBSTACLES`、`obstacleDistance`、`GATE_PILLAR_OFFSET`；`walkableDistance` 與 `isLand` 都納入障礙。渲染端改讀這份資料（單一來源）。測試在 `plateau.test.ts`（障礙被挖掉、`keepOnWalkable` 擋住、出生點與仙台中央淨空、障礙在平台上且不在水裡）。combat golden 沒變。
   M0 的崖緣小岩移到可行走邊界外；湖邊小岩與樹旁小岩已移除；擋在牌坊柱前的那盞石燈已移除。崖緣 GLB 岩改放在崖緣外 0.2–1.1 m。
 - GLB「木箱」修正：所有 GLB 都是 int16 量化座標，`loadModel` 套節點矩陣前先轉 float（之前大於 1 m 的模型被夾成方塊）。`rock_07`（偏紅褐）不再使用；仙台外圍 6 顆大岩統一用 `stone_01`（直立，草叢裡看得到）。
-- 樹冠遮擋：擋在鏡頭與玩家之間的樹冠以抖動透出（`flora.ts` `revealFocus`）。
+- 樹冠遮擋：只有離鏡頭→玩家胸口連線 0.7–1.5 m 內的樹冠會抖動透出（`flora.ts` `revealFocus`）。
+- 牌坊與亭改用貼圖：`grey_roof_tiles_02` 瓦、`dark_wooden_planks` 樑（`Kit.wood`）、牌坊柱改紅漆（底座仍是石），漆的粗糙度 0.28–0.55 變化；`courtyard.useTextures`。
+- 懸崖與石柱改用 `rock_face_03` + `mossy_rock` 三向投影貼圖（`surfaces.ts` `pbrTriplanar`、`terrain.useRockMaps`）；low 不用法線貼圖。
 - 喀斯特石柱最近一圈推到崖外 26–48 m 並壓低。
 - `lookdev` 的 `cam=game|flight` 已改成 40° / FOV 38° / 16.3 m（飛行 ×1.35）。
 
 ## 進行中 / 下一步
 
 1. 瀑布：溪流在東北崖緣（u = 70）流出處加瀑布（水幕 + 霧 + 落入雲海）。
-2. 懸崖與石柱改用貼圖（`rock_face_03` / `mossy_rock` triplanar）；目前仍是程序化。
-3. 亭、牌坊改用 `grey_roof_tiles_02`、`dark_wooden_planks` 貼圖；目前是程序化瓦與漆。
-4. 地面「高度感」：可行走區必須維持 y = 0（模擬器假設平面），所以立體感目前靠路緣石、建築、樹、岩、懸崖；真正的台階需要模擬器支援高度，需總監決定。
+2. 三向投影貼圖每層 9 次取樣（懸崖兩層），手機若吃緊，先在 medium 關掉懸崖的苔層或法線。
+3. 石燈、牌坊底座、仙台路緣仍是程序化寺石，可改用 `japanese_stone_wall`。
+4. 地面「高度感」：玩法維持平面（D-029），台階 / 梯田只能做成可行走區外的純視覺。
 5. 桃樹花冠重做（目前是小球花簇，偏「塊狀」）；落花改成真的從桃樹飄出。
 6. 草在手機上的成本：若 medium 跑不到 30 fps，先降 `GRASS_TIERS.medium`。
 7. 效能（第 10 幀）：low 36 draws / 41 萬面、medium 59 / 63 萬、high 79 / 150 萬。high 偏重，下一步考慮 GLB 道具的 LOD 或只在鏡頭附近顯示。
@@ -54,7 +56,6 @@
 
 - 已依 D-040 處理（見「已完成」）。灌木/蕨、踏石、0.16 m 路緣石塊仍可穿過。
 - 亭的障礙是圓（半徑 3.1 m），方形台基的角會稍微被穿過。
-- 真正的台階 / 梯田需要模擬器支援高度（可行走區目前必須 y = 0），需總監決定。
 - `lab/enemies-lab.ts`（#2，預設 52°）與 `lab/vfx-lab.ts`（#3，預設 50°）的鏡頭預設不是我的檔案，需要各自改成 40° / 38°。
 - `contact-shadows.ts` 會把場景中不透明角色網格的 `castShadow` 打開（#2 的骨架網格本身已設定）。
 

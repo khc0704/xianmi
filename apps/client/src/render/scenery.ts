@@ -68,6 +68,16 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
       if (alive) terrain.useGroundMaps({ grass, leafy, dirt, rock, marble, flag }, tier !== 'low');
     })
     .catch(warn('ground textures'));
+  void Promise.all([loadTextureSet('grey_roof_tiles_02'), loadTextureSet('dark_wooden_planks')])
+    .then(([roofMaps, woodMaps]) => {
+      if (alive) courtyard.useTextures(roofMaps, woodMaps, tier !== 'low');
+    })
+    .catch((err: unknown) => console.warn('[scenery] courtyard textures unavailable', err));
+  void Promise.all([loadTextureSet('rock_face_03'), loadTextureSet('mossy_rock')])
+    .then(([face, moss]) => {
+      if (alive) terrain.useRockMaps(face, moss, tier !== 'low');
+    })
+    .catch((err: unknown) => console.warn('[scenery] rock textures unavailable', err));
   void loadSkyHdr()
     .then((hdr) => {
       if (!alive) return;

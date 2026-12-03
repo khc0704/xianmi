@@ -70,7 +70,7 @@
   **`height` 是 0–1，`bump` 的單位是公尺振幅**；預設見 `defaultBump(kind, scale)`。高度只用中低頻雜訊，否則導數 bump 會出現 2×2 方塊雜點。
 - `waterNodes({ shallow, foam, flow, scale })`、`createWaterMaterial(opts)`：卷動的多層雜訊、淺深色、泡沫。
 - `surfaceColor(name)`、`surfaceNoiseAt(uv, channel)`、`triNoise(scale, space, projection)`。
-- 貼圖 PBR：`pbrLayer(maps, uv, { tint, normals, normalScale }) → { color, roughness, metalness, ao, normal(切線空間) }`、`mixLayers`、`layerFromSurface`、`groundUV(公尺/重複)`、`groundNormalView`（平地用，uv = (x, −z)）。
+- 貼圖 PBR：`pbrLayer(maps, uv, { tint, normals, normalScale }) → { color, roughness, metalness, ao, normal(切線空間) }`、`pbrTriplanar(maps, 公尺/重複, { tint, normals, normalScale }) → { color, roughness, ao, normal(視空間或 null) }`（世界座標三向投影，法線用 whiteout 混合；給懸崖、石柱、建築這種沒有好 UV 的模型）、`mixLayers`、`layerFromSurface`、`groundUV(公尺/重複)`、`groundNormalView`（平地用，uv = (x, −z)）。
 - `materials.ts` 的 `createInkMaterial` 保留為**受光 PBR 的相容橋接**（舊參數仍可用，`roughness` 新增）。新程式請直接用 `surfaces.ts`。
 - 雜訊貼圖：`surfaceNoiseTexture()`（256² 可平鋪梯度雜訊，r 大尺度、g 中、b 細、a 縱向條紋）。舊的 `noiseTexture()` 保留給 VFX。
 
@@ -95,10 +95,10 @@
 
 | 模組 | 內容 |
 |---|---|
-| `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖、喀斯特石柱（從雲海升起，頂上長綠；最近一圈離崖緣 26–48 m 且較矮，避免像牆） |
-| `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央刻紋、北岸石徑、牌坊、石燈、亭、踏石 |
+| `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖與喀斯特石柱（`rock_face_03` + `mossy_rock` 三向投影貼圖，朝上的面長苔；載入前是程序化岩；石柱從雲海升起、頂上長綠，最近一圈離崖緣 26–48 m 且較矮） |
+| `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央刻紋、北岸石徑、牌坊、石燈、亭、踏石。牌坊與亭：`grey_roof_tiles_02` 瓦、`dark_wooden_planks` 樑（三向投影，載入前是程序化）、紅漆柱（粗糙度有變化） |
 | `grass.ts` | GPU 草叢：實例位置在 shader 內依焦點環繞平鋪（不用 CPU 更新），密度由溪、湖、崖、石板遮罩；風動＋角色推開；野花 |
-| `flora.ts` | 松、竹、桃（PBR 兩段材質：木 / 冠，依 `ink.y` 區分）、程序化岩石；擋在鏡頭與玩家之間的樹以螢幕空間抖動（dither）透出玩家 |
+| `flora.ts` | 松、竹、桃（PBR 兩段材質：木 / 冠，依 `ink.y` 區分）、程序化岩石；只有真正擋住玩家（離鏡頭→玩家胸口連線 0.7–1.5 m 內）的樹冠以螢幕空間抖動透出 |
 | `rim-props.ts` | GLB 岩、灌木、蕨，以 instancing 放在崖緣（可行走區外）與仙台外圍 |
 | `atmosphere.ts` | 霧、雲海平面（受光的翻滾雲）、遠處雲帶、桃花瓣 |
 | `contact-shadows.ts` | 角色腳下的接觸陰影（所有畫質；low 是唯一的陰影）；並替場景中的不透明角色網格打開 `castShadow` |
