@@ -113,8 +113,8 @@ const S = {
 } satisfies Record<string, Surface>;
 
 const LOOK = {
-  hide: { edge: 0.0, soft: 0.05, rim: 1, unlit: 0, gloss: 0.2, bleed: 0.5, shade: '#8270b8' },
-  bone: { edge: 0.06, soft: 0.04, rim: 0.8, unlit: 0, gloss: 0.6, bleed: 0.2, shade: '#a497c6' },
+  hide: { edge: 0.0, soft: 0.05, rim: 0.35, unlit: 0, gloss: 0.2, bleed: 0.5, shade: '#9284c4' },
+  bone: { edge: 0.06, soft: 0.04, rim: 0.5, unlit: 0, gloss: 0.6, bleed: 0.2, shade: '#a497c6' },
   glow: { edge: 0, soft: 0.2, rim: 0, unlit: 1, gloss: 0, bleed: 0, shade: '#ffffff' },
 };
 
@@ -243,18 +243,20 @@ function getAssets(): Assets {
     height: 0.95,
     dissolveScale: 1.3,
     emberColor: '#ff4a1a',
+    aura: { color: '#ff2440', gain: 0.35, edge: 0.6 },
+    selfShadow: 0.6,
     surface: (i) => {
       const skin = i.surf.w;
       const glowing = step(0.5, i.surf.z);
       const t = triplanar(i.p, i.n, 1.1, i.seed.mul(3));
       const width = float(0.12);
       const aa = fwidth(t.a).max(1e-4);
-      const veins = smoothstep(width.add(aa), width.sub(aa), t.a).mul(smoothstep(0.46, 0.52, t.r)).mul(skin);
+      const veins = smoothstep(width.add(aa), width.sub(aa), t.a).mul(smoothstep(0.56, 0.6, t.r)).mul(skin);
       const pulse = sin(time.mul(3.1).add(i.seed.mul(17)).add(i.p.y.mul(9))).mul(0.35).add(0.65);
       const look = mixLook(mixLook(lookNodes(LOOK.bone), lookNodes(LOOK.hide), skin), lookNodes(LOOK.glow), glowing);
       return {
         albedo: mix(i.color, vcol('#8a1026'), veins),
-        emissive: vcol('#ff2a14').mul(i.surf.z.mul(5)).add(vcol('#ff1e10').mul(veins.mul(pulse).mul(1.1))),
+        emissive: vcol('#ff2a14').mul(i.surf.z.mul(4)).add(vcol('#ff1e10').mul(veins.mul(pulse).mul(0.9))),
         look,
         outlineWidth: mix(float(1), float(0.4), glowing),
       };

@@ -57,7 +57,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { FX_KEY, GLOW_KEY, THUNDER_GLOW, noiseAt, objectVec4 } from './character-material';
-import { towardSun } from './context';
+import { renderState, towardSun } from './context';
 import { ACES_IN_INV, ACES_OUT_INV, ACES_SCALE, LUMA, RRT_MAX } from './toon-tone';
 
 type FloatNode = Node<'float'>;
@@ -328,6 +328,12 @@ export function groupLook(faceSdf?: FaceSdf): ToonLook {
   };
 }
 
+/**
+ * Post MRT entry for toon surfaces: `emissive.a = 0` opts the pixel out of GTAO (post.ts). Only with post on:
+ * without the post MRT a material MRT replaces the whole fragment output and nothing is drawn.
+ */
+export const toonMRT = (glow: Vec3Node): ReturnType<typeof mrt> | null => (renderState.postMRT ? mrt({ emissive: vec4(glow, 0) }) : null);
+
 export abstract class ToonNodeMaterial extends NodeMaterial {
   declare emissiveNode: Node | null;
 
@@ -337,7 +343,7 @@ export abstract class ToonNodeMaterial extends NodeMaterial {
     super();
     this.lights = true;
     this.colorNode = vec3(1, 1, 1);
-    this.mrtNode = mrt({ emissive: vec4(emissive, 0) });
+    this.mrtNode = toonMRT(emissive);
   }
 
   override setupLightingModel(): LightingModel {
@@ -480,7 +486,7 @@ class ToonOutlineMaterial extends ToonNodeMaterial {
     super();
     this.name = 'toon-outline';
     this.side = BackSide;
-    this.mrtNode = mrt({ emissive: vec4(0, 0, 0, 0) });
+    this.mrtNode = toonMRT(vec3(0, 0, 0));
     const extrusion = outlineExtrusion(toon.w);
     this.positionNode = extrusion.position;
     const shown = extrusion.shown;

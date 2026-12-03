@@ -17,10 +17,10 @@ import {
   type Node,
   type PerspectiveCamera,
 } from 'three/webgpu';
-import { cameraViewMatrix, float, mix, vec3, vec4 } from 'three/tsl';
+import { cameraViewMatrix, dot, float, mix, normalView, positionView, positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
 import { FX_KEY, GLOW_KEY, creatureDissolve, objectVec4, surfaceInput, vcol, type SurfaceInput } from './character-material';
 import type { Rig } from './character-rig';
-import { renderState } from './context';
+import { renderState, towardSun } from './context';
 import { outlineGeometry } from './toon-assets';
 import {
   TOON_KNOBS,
@@ -31,7 +31,6 @@ import {
   outlineExtrusion,
   outlineShading,
   surfaceShading,
-  toonShadowPosition,
   type ToonLook,
 } from './toon-material';
 
@@ -85,27 +84,37 @@ export interface CreatureToonOptions {
   height: number;
   dissolveScale: number;
   emberColor: string;
+  /** Emissive fresnel band (blooms): colour, gain, and the 1 − N·V where it starts. */
+  aura?: { color: string; gain: number; edge: number };
+  /** Multiplier on the toon self-shadow offset; large creatures need more to keep their limbs from blotching the body. */
+  selfShadow?: number;
   surface: (i: SurfaceInput) => CreatureToonSurface;
 }
 
 class CreatureToonBody extends ToonNodeMaterial {
   constructor(
-    name: string,
+    o: CreatureToonOptions,
     private readonly surface: CreatureToonSurface,
     fade: { visible: Node<'bool'>; ember: FloatNode },
-    emberColor: string,
   ) {
     super();
-    this.name = name;
+    this.name = o.name;
     this.side = FrontSide;
     const fx = objectVec4(FX_KEY);
+    const glow = objectVec4(GLOW_KEY);
     this.normalNode = flatAmbientNormal();
-    this.receivedShadowPositionNode = toonShadowPosition();
+    this.receivedShadowPositionNode = positionWorld.add(towardSun.mul(TOON_KNOBS.selfShadowDepth.mul(o.selfShadow ?? 1)));
     this.maskNode = fade.visible;
-    this.emissiveNode = surface.emissive
-      .mul(objectVec4(GLOW_KEY).x)
+    let emissive = surface.emissive
+      .mul(glow.x)
       .add(vec3(1, 0.95, 0.86).mul(fx.x.mul(1.4)))
-      .add(vcol(emberColor).mul(fade.ember.mul(2.5)));
+      .add(vcol(o.emberColor).mul(fade.ember.mul(2.5)));
+    if (o.aura) {
+      const fresnel = float(1).sub(dot(normalView, positionView.negate().normalize()).clamp(0, 1));
+      const band = smoothstep(o.aura.edge, o.aura.edge + 0.2, fresnel).mul(glow.y).mul(o.aura.gain);
+      emissive = emissive.add(vcol(o.aura.color).mul(band));
+    }
+    this.emissiveNode = emissive;
   }
 
   protected override shading(): { model: LightingModel } {
@@ -145,7 +154,7 @@ export function createCreatureToonMaterials(o: CreatureToonOptions): { body: Too
   const fade = creatureDissolve(o.height, o.dissolveScale);
   const line = surface.line ?? outlineColor(input.color);
   return {
-    body: new CreatureToonBody(o.name, surface, fade, o.emberColor),
+    body: new CreatureToonBody(o, surface, fade),
     outline: new CreatureToonOutline(`${o.name}-outline`, line, surface.outlineWidth ?? float(1), fade),
   };
 }

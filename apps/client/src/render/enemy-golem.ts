@@ -89,17 +89,17 @@ const BONES: BoneDef[] = [
 ];
 
 const S = {
-  stone: { color: '#7d8c9c', rough: 0.86, aux: 1 },
-  darkStone: { color: '#5b6878', rough: 0.9, aux: 1 },
+  stone: { color: '#65737f', rough: 0.86, aux: 1 },
+  darkStone: { color: '#4a5562', rough: 0.9, aux: 1 },
   crystal: { color: '#2e2440', rough: 0.25, metal: 0.1, glow: 0.3 },
   eye: { color: '#ffb36b', rough: 0.3, glow: 1 },
   core: { color: '#ffc27a', rough: 0.2, glow: 1.2 },
 } satisfies Record<string, Surface>;
 
 const LOOK = {
-  stone: { edge: 0.08, soft: 0.03, rim: 0.7, unlit: 0, gloss: 0.5, bleed: 0.15, shade: '#7c87b8' },
-  moss: { edge: -0.02, soft: 0.05, rim: 0.9, unlit: 0, gloss: 0, bleed: 0.3, shade: '#6f9aa0' },
-  crystal: { edge: 0.1, soft: 0.03, rim: 1, unlit: 0, gloss: 1, bleed: 0, shade: '#7a6aa8' },
+  stone: { edge: 0.08, soft: 0.03, rim: 0.3, unlit: 0, gloss: 0.4, bleed: 0.15, shade: '#a2aacc' },
+  moss: { edge: -0.02, soft: 0.05, rim: 0.5, unlit: 0, gloss: 0, bleed: 0.3, shade: '#8fb0b4' },
+  crystal: { edge: 0.1, soft: 0.03, rim: 0.8, unlit: 0, gloss: 1, bleed: 0, shade: '#8a7cb0' },
   glow: { edge: 0, soft: 0.2, rim: 0, unlit: 1, gloss: 0, bleed: 0, shade: '#ffffff' },
 };
 
@@ -208,6 +208,7 @@ function getAssets(): Assets {
     height: 3.0,
     dissolveScale: 0.75,
     emberColor: '#ff6a1f',
+    selfShadow: 2.5,
     surface: (i) => {
       const stoneMask = i.surf.w;
       const facet = fract(sin(dot(i.n, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
@@ -228,7 +229,7 @@ function getAssets(): Assets {
       const scar = max(glowing, seam);
 
       const moss = step(0.66, i.n.y.add(facet.sub(0.5).mul(0.3))).mul(stoneMask).mul(float(1).sub(scar));
-      const mossColor = mix(vcol('#5e8a32'), vcol('#79a23e'), facet);
+      const mossColor = mix(vcol('#3d6a2b'), vcol('#527d32'), facet);
       const stoneColor = i.color.mul(mix(float(0.88), float(1.1), facet));
       const flicker = sin(time.mul(2.3).add(i.p.y.mul(3.1)).add(i.seed.mul(9))).mul(0.25).add(0.75);
       const crackGlow = vec3(1, 0.32, 0.08).mul(glowing.mul(float(0.8).add(damage)).mul(flicker));
