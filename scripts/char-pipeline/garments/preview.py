@@ -61,9 +61,9 @@ def lights(sc):
         o.rotation_euler = [math.radians(a) for a in rot]
         sc.collection.objects.link(o)
         return o
-    add('key', 'SUN', 4.2, (1.0, 0.93, 0.82), (52, 0, -32), 3)
-    add('rim', 'SUN', 3.0, (0.75, 0.85, 1.0), (60, 0, 160), 2)
-    add('fill', 'SUN', 0.9, (0.8, 0.88, 1.0), (75, 0, 70), 10)
+    add('key', 'SUN', 4.4, (1.0, 0.84, 0.66), (50, 0, -35), 3)
+    add('rim', 'SUN', 2.6, (0.7, 0.82, 1.0), (60, 0, 160), 2)
+    add('fill', 'SUN', 1.5, (0.58, 0.72, 1.0), (72, 0, 70), 12)
 
 
 def camera(sc, view, H):

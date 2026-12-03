@@ -23,9 +23,12 @@ CAP_FRINGE = 0.016
 FRINGE_V = 0.15
 
 
-def fallback_hairline(az):
+FRONT_KEYS = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -26), (150, -50), (180, -56)]
+NAPE_KEYS = [(100, 10), (109, -6), (116, -24), (140, -44), (180, -55)]
+
+
+def keyed(az, keys):
     a = np.degrees(np.abs((az + np.pi) % (2 * np.pi) - np.pi))
-    keys = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -26), (150, -50), (180, -56)]
     return np.radians(np.interp(a, [k for k, _ in keys], [v for _, v in keys]))
 
 
@@ -52,18 +55,12 @@ class Head:
 
     def edge(self, az):
         az = (az + np.pi) % (2 * np.pi) - np.pi
-        drawn = fallback_hairline(az) - np.radians(2.5)
         if self.line is None:
-            return drawn
+            return keyed(az, FRONT_KEYS) - np.radians(2.5)
         az_s, el_s, r_s = self.line
-        lo, hi = az_s[0], az_s[-1]
-        if hi - lo > 2 * np.pi - 0.3:
-            el = np.interp(az, az_s, el_s, period=2 * np.pi)
-            r = np.interp(az, az_s, r_s, period=2 * np.pi)
-            return el - CAP_OVERLAP / r
-        painted = np.interp(az, az_s, el_s) - CAP_OVERLAP / np.interp(az, az_s, r_s)
-        w = smoothstep(lo, lo + 0.25, az) * smoothstep(hi, hi - 0.25, az)
-        return w * painted + (1 - w) * drawn
+        painted = np.interp(az, az_s, el_s, period=2 * np.pi) - CAP_OVERLAP / np.interp(az, az_s, r_s, period=2 * np.pi)
+        w = smoothstep(np.radians(108), np.radians(100), abs(az))
+        return w * painted + (1 - w) * keyed(az, NAPE_KEYS)
 
     def dir(self, az, el):
         return np.array([np.sin(az) * np.cos(el), -np.cos(az) * np.cos(el), np.sin(el)])
@@ -307,32 +304,75 @@ def horizontal_radius(head, az, z):
     return 0.08 if hit is None else float(np.linalg.norm((hit - origin)[:2]))
 
 
-def side_locks(head):
-    pieces = []
-    rows = 11
-    t = np.linspace(0, 1, rows)
-    for sgn, tag in ((1, 'l'), (-1, 'r')):
-        az0 = sgn * np.radians(66)
-        root = head.surface(head.dir(az0, head.edge(az0) + np.radians(6)), 0.0)
-        z = root[2] - 0.135 * t
-        az = az0 - sgn * np.radians(8) * np.sin(np.pi * 0.5 * t)
-        r = np.array([horizontal_radius(head, a, zz) for a, zz in zip(az, z)])
-        for i in range(1, rows):
+def chaikin(P, iters=3):
+    for _ in range(iters):
+        Q = [P[0]]
+        for a, b in zip(P[:-1], P[1:]):
+            Q += [0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b]
+        Q.append(P[-1])
+        P = np.array(Q)
+    return P
+
+
+def line_z(head, az, above_deg):
+    return head.surface(head.dir(az, head.edge(az) + np.radians(above_deg)), 0.0)[2]
+
+
+def hanging_path(head, keys, n, offset):
+    dense = chaikin(np.array(keys, float))
+    seg = np.hypot(np.diff(dense[:, 0]) * 0.09, np.diff(dense[:, 1]))
+    s = np.concatenate([[0.0], np.cumsum(seg)]) / seg.sum()
+    u = np.linspace(0, 1, n)
+    az = np.interp(u, s, dense[:, 0])
+    z = np.interp(u, s, dense[:, 1])
+    r = np.array([horizontal_radius(head, a, zz) for a, zz in zip(az, z)])
+    for i in range(1, n):
+        if z[i] < head.center[2]:
             r[i] = max(r[i], r[i - 1] - 0.003)
-        r += 0.002 + 0.006 * t + 0.008 * t ** 3
-        radial = np.stack([np.sin(az), -np.cos(az), np.zeros(rows)], 1)
-        path = np.array([head.center[0], head.center[1], 0.0]) + radial * r[:, None] + np.outer(z, UP)
-        path[:, 1] -= 0.005 * np.sin(np.pi * t)
-        T = normalize(np.gradient(path, axis=0))
-        side = normalize(np.cross(T, radial))
-        for k, (scale, lift, twist, length) in enumerate(((1.0, 0.0, 0.0, 1.0), (0.7, 0.003, 0.35, 0.92), (0.5, 0.005, -0.3, 0.8))):
-            s = np.linspace(0, length, rows)
-            lerp = lambda X: np.stack([np.interp(s, t, X[:, i]) for i in range(3)], 1)
-            out = normalize(lerp(radial))
-            p = lerp(path) + out * lift
-            across = normalize(np.cos(twist * s)[:, None] * normalize(lerp(side)) + np.sin(twist * s)[:, None] * out)
-            width = (0.012 * (1 - 0.7 * (s / length) ** 1.5) + 0.0025) * scale
-            pieces.append(card(f'hair_lock_{tag}{k}', p, across, width, -0.35, 'lock_a' if k == 0 else 'lock_b', HEAD))
+    r += offset(u)
+    radial = np.stack([np.sin(az), -np.cos(az), np.zeros(n)], 1)
+    return np.array([head.center[0], head.center[1], 0.0]) + radial * r[:, None] + np.outer(z, UP), radial
+
+
+def lock_cards(name, path, radial, width, layers, regions):
+    n = len(path)
+    t = np.linspace(0, 1, n)
+    T = normalize(np.gradient(path, axis=0))
+    side = normalize(np.cross(T, radial))
+    pieces = []
+    for k, (scale, lift, twist, length) in enumerate(layers):
+        s = np.linspace(0, length, n)
+        lerp = lambda X: np.stack([np.interp(s, t, X[:, i]) for i in range(3)], 1)
+        out = normalize(lerp(radial))
+        across = normalize(np.cos(twist * s)[:, None] * normalize(lerp(side)) + np.sin(twist * s)[:, None] * out)
+        pieces.append(card(f'{name}{k}', lerp(path) + out * lift, across, np.interp(s, t, width) * scale, -0.35, regions[k], HEAD))
+    return pieces
+
+
+def framing_locks(head):
+    zc = head.center[2]
+    pieces = []
+    for sgn, tag in ((1, 'l'), (-1, 'r')):
+        deg = lambda d: sgn * np.radians(d)
+        keys = [(deg(6), line_z(head, deg(6), 9)), (deg(24), line_z(head, deg(24), 1)), (deg(44), line_z(head, deg(44), -5)),
+                (deg(58), zc - 0.01), (deg(63), zc - 0.06), (deg(61), zc - 0.11), (deg(57), zc - 0.15)]
+        path, radial = hanging_path(head, keys, 16, lambda u: 0.004 + 0.006 * u + 0.012 * u ** 3)
+        u = np.linspace(0, 1, len(path))
+        width = (0.013 + 0.01 * np.sin(np.pi * np.clip(u * 1.6, 0, 1))) * (1 - 0.75 * u ** 2) + 0.003
+        pieces += lock_cards(f'hair_lock_{tag}', path, radial, width, ((1.0, 0.0, 0.0, 1.0), (0.7, 0.003, 0.35, 0.93), (0.5, 0.005, -0.3, 0.82)), ('lock_a', 'lock_b', 'lock_b'))
+    return pieces
+
+
+def temple_wisps(head):
+    zc = head.center[2]
+    pieces = []
+    for sgn, tag in ((1, 'l'), (-1, 'r')):
+        deg = lambda d: sgn * np.radians(d)
+        keys = [(deg(78), line_z(head, deg(78), 5)), (deg(82), zc - 0.02), (deg(79), zc - 0.065)]
+        path, radial = hanging_path(head, keys, 8, lambda u: 0.003 + 0.004 * u)
+        u = np.linspace(0, 1, len(path))
+        width = 0.006 * (1 - 0.6 * u) + 0.0015
+        pieces += lock_cards(f'hair_wisp_{tag}', path, radial, width, ((1.0, 0.0, 0.0, 1.0), (0.8, 0.002, 0.5, 0.8)), ('lock_b', 'lock_a'))
     return pieces
 
 
@@ -342,7 +382,8 @@ def build(body):
     pieces += sweep_cards(head)
     pieces += crown(head)
     pieces += ponytail(head, body)
-    pieces += side_locks(head)
+    pieces += framing_locks(head)
+    pieces += temple_wisps(head)
     return pieces
 
 
@@ -385,6 +426,18 @@ def strands(h, w, n, rng, color, wave=2.0, clump=0, opaque=False, edge=0.0, tip=
     return img
 
 
+def sheen(tile, rng, center, width, strength):
+    h, w = tile.shape[:2]
+    v = (np.arange(h) + 0.5) / h
+    u = (np.arange(w) + 0.5) / w
+    phase = rng.uniform(0, 2 * np.pi, 2)
+    shift = 0.025 * np.sin(2 * np.pi * 2 * u + phase[0]) + 0.012 * np.sin(2 * np.pi * 7 * u + phase[1])
+    g = np.exp(-(((v[:, None] - center - shift[None, :]) / width) ** 2))
+    flicker = 0.6 + 0.8 * rng.random(w)[None, :]
+    warm = np.array([1.0, 0.82, 0.66], np.float32)
+    tile[..., :3] *= 1 + (strength * g * flicker)[..., None] * warm
+
+
 def texture(size, palette_rgb):
     rng = np.random.default_rng(7)
     img = np.zeros((size, size, 4), np.float32)
@@ -399,9 +452,14 @@ def texture(size, palette_rgb):
             if name == 'cap':
                 roots = strands(h, w, int(w * 2.5), rng, base, wave=0.8, start=(0.0, FRINGE_V * 0.7), length=(0.06, 0.18), fade_root=True)
                 tile[..., 3] = np.maximum(smoothstep(0.45, 1.0, v / FRINGE_V)[:, None], roots[..., 3])
+                sheen(tile, rng, 0.5, 0.09, 2.2)
+            else:
+                sheen(tile, rng, 0.35, 0.12, 1.6)
         elif name.startswith('lock'):
             tile = strands(h, w, int(w * 2.4), rng, base, wave=1.2, clump=3, edge=0.3, tip=smoothstep(1.0, 0.8, v))
+            sheen(tile, rng, 0.22, 0.08, 2.0)
         else:
             tile = strands(h, w, int(w * 2.6), rng, base, wave=2.5, clump=5, edge=0.22, tip=smoothstep(1.0, 0.85, v))
+            sheen(tile, rng, 0.18, 0.08, 1.8)
         img[y0:y1, x0:x1] = tile
     return img

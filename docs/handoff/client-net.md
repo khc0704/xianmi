@@ -82,7 +82,7 @@
   另用 `scratchpad/fly-release.mjs` 單獨重現：放開後約 0.6 s 歸零。原因是機器負載高、約 2 fps，`maxFrameDt = 0.25` 讓模擬時間只有實際時間的一半，
   跟本任務無關（移動和搖桿都沒改）。
 
-## 已完成（第三輪，2026-12-03 03:50 UTC）
+## 已完成（第三輪，2026-12-03 04:18 UTC）
 
 - **D-049 用字**：`strings.ts` 三個字串改「掛機 / 掛機中 / 掛機結束」；`node scripts/build-hud-font.mjs` 重切子集字（161 字、32 656 B），
   `--check` 通過。文件裡的「挂」沒動（總監統一處理）。
@@ -107,11 +107,13 @@
 - 實機（凍結 Vite 5202 + `scratchpad/ce1/lag-proxy.mjs` 每向 +60 ms = 120 ms RTT；機器負載高，頁面約 0.7–1 fps）：
   - 衝刺（桌機 Q）：共用伺服器 7300 與無刷怪伺服器 7310 各跑一次 `scratchpad/ce1/round3-check.mjs dash`，6 項全過。
     本地位置第一個取樣就 2.0 m、下一個 5.6 m，原本的網路畫面同時還是 0；確認後兩者相差 0.000 m；predicted 1 / confirmed 1 / rejected 0。
-  - 觸控冷卻（`round3-check.mjs touch`）：掃描與預測在同一幀出現、早於伺服器確認、從滿格（`--cd` 1.000）開始；觸控挂機鍵顯示「掛機」。
+  - 觸控冷卻（`round3-check.mjs touch`）：掃描與預測在同一幀出現、早於伺服器確認、從滿格（`--cd` 1.000）開始；觸控掛機鍵顯示「掛機」。
   - 觸控冷卻截圖要用 `scale: 'css'`：這種負載下全解析度截圖要 9–10 s，冷卻早就跑完了。
 - 桌機技能列（`scratchpad/ce1/skillbar-check.mjs`，1280×720）：單機 9 項、線上（120 ms RTT）10 項全過。
   技能列在血條下方（血條 bottom 610 px、技能列 top 640 px，血條由 CSS 自動抬高）、桌機沒有觸控層；Q 掃描從滿格開始並逐幀下降；
   線上時掃描與預測出手同一幀出現，比伺服器回聲早 3 幀；E 顯示 10 秒；F 御劍後御劍格 `.is-airborne`、戰鬥格變暗，再按 F 落地後恢復。
+- `scripts/touch-check.mjs`（04:18 UTC）：36 / 36 全過（「放開搖桿後停下」、「合成觸控指標往左移」都改等 tick 後通過；
+  改前同一輪曾 35 / 36，失敗的就是後者 Δx −0.58）。
 - 截圖：`screenshots/ce-desktop-skillbar.png`（桌機技能列，Q / E 冷卻中）、`ce-desktop-skillbar-flight.png`（御劍中）、
   `ce-desktop-skillbar-online.png`（線上桌機）、`ce-dash-online.png`（無刷怪伺服器，衝刺中）、`ce-dash-online-crowd.png`（共用伺服器，石魈旁衝刺）、
   `ce-touch-cooldown.png`（線上觸控，天雷引冷卻 4 s、掛機鍵）。

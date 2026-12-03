@@ -16,8 +16,8 @@
   "trousers": {"color": "#25282D", "roughness": 0.8},
   "wrap_cloth": {"color": "#4C4842", "roughness": 0.85},
   "boot": {"color": "#211B18", "roughness": 0.6},
-  "hair_solid": {"color": "#100D0C", "roughness": 0.45},
-  "hair_card": {"color": "#100D0C", "roughness": 0.45},
+  "hair_solid": {"color": "#1C130E", "roughness": 0.45},
+  "hair_card": {"color": "#1C130E", "roughness": 0.45},
   "tassel": {"color": "#B0262A", "roughness": 0.6}
  }
 }
