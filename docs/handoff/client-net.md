@@ -32,7 +32,9 @@
 - 驗證（`pnpm dev:server` + 凍結版 Vite 5202，兩個無頭頁面 Alpha / Beta，`?quality=low`）11 項全過：
   兩頁都拿到伺服器 id、互相看得到、A 本地預測移動、B 看到 A 移動、B 顯示 A 的名牌、看得到伺服器的怪、線上不跑本地刷怪、
   A 的攻擊回傳 `skillStart`、B 收到共享世界的事件、無頁面錯誤。截圖 `screenshots/ce-net-alpha.png`、`ce-net-beta.png`。
-- 單機回歸：桌機輸入檢查、戰鬥截圖（見報告）。
+- 單機回歸（00:10 UTC，環境重啟後重跑）：桌機輸入檢查 8/8 過（左鍵攻擊、滑鼠地面瞄準、Q/E/Space、M 靜音切換兩次、無頁面錯誤）；
+  戰鬥截圖 `screenshots/ce-m1-desktop-zh-Hant.png`：本地刷怪（spawn 7）、命中 18、死亡 5、破架、雷爆，無錯誤。
+  `apps/client/src` 測試 15 檔 120 項全過；型別檢查乾淨。
 
 ## 下一步
 
