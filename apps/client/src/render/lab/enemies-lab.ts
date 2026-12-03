@@ -488,6 +488,10 @@ async function main(): Promise<void> {
         perKind.set(st.kind, Math.round(tris));
       }
       console.info(`[enemies-lab] triangles per kind ${JSON.stringify(Object.fromEntries(perKind))}`);
+      void loadCultivatorTemplate().then((tpl) => console.info(`[enemies-lab] skinned cultivator triangles=${tpl.triangles}`));
+      const t0 = performance.now();
+      for (let i = 0; i < 60; i++) step(1 / 60);
+      console.info(`[enemies-lab] update cost ${((performance.now() - t0) / 60 / Math.max(1, stations.length)).toFixed(3)} ms per creature`);
     }
     if (showTags) {
       for (const s of stations) {

@@ -1,4 +1,5 @@
 import { COMBAT, PLATEAU_WALKABLE, keepOnWalkable } from '@xianmi/shared';
+import { jsonCodec } from '@xianmi/shared/protocol';
 import { NetSession, type NetStatus } from '../net';
 import { t } from '../ui/strings';
 
@@ -12,6 +13,7 @@ export function createNetSessionFromUrl(search = location.search): NetSession | 
   return new NetSession({
     url,
     name,
+    ...(params.get('codec') === 'json' ? { codec: jsonCodec } : {}),
     constrain: (from, to) => keepOnWalkable(PLATEAU_WALKABLE, from, to, COMBAT.walkableEdgeMargin),
   });
 }

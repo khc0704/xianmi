@@ -67,6 +67,53 @@
 - 呈現 tick 在線上是 `frame.tick` 加一個偏移，確保切換或重連時呈現時間單調遞增。
 - 同 id 重生：`spawn` 事件會把該 id 從 retired 移除並清空內插歷史（線上玩家死後以同 id 重生）。
 - HUD 讀 `frame.self`；其他玩家顯示名牌（`RemoteView.name`），敵對與否用 `RemoteView.hostile`。
+- `?codec=json` 改用 JSON 編碼（除錯用）；預設是二進位（協議 v3）。
+
+### 連線狀態與離線退路（`linkState`，`game/online.ts`）
+
+| 狀態 | 何時 | 遊戲怎麼跑 | 提示 `.xm-net-status` |
+|---|---|---|---|
+| `connecting` | 從沒連上過，正在連 | 本地世界（只有自己，不刷怪） | 連線中… |
+| `reconnecting` | 第一次就連不上正在重試，或連上過後斷線 | 連上過：**凍結**最後一幀（不送輸入、不跑本地世界）；沒連上過：本地世界 | 重新連線中… |
+| `online` | `net.online` | 伺服器權威 | 已連線（顯示 1.6 s 後隱藏） |
+| `offline` | 斷線（含從沒連上）滿 6 s（`OFFLINE_FALLBACK_SECONDS`，以實際時間計）或被伺服器永久關閉（`closed`） | 退回單機：啟用本地刷怪器；若曾連上，在最後的位置以本地 id 重生 | 無法連線，改為單機 |
+
+`NetClient` 在 `offline` 時仍在背景重連；一旦連上就切回 `online`（本地世界保留、凍結）。
+
+### 挂機（T 鍵 / 手把 Back / 觸控 `.xm-auto-btn`）
+
+- 線上：`net.setAutoplay(!frame.autoplay)`，狀態一律以 `frame.autoplay`（伺服器 `you.auto`）為準；伺服器規則見 netcode.md §18。
+- 單機（含離線退路）：在本地跑同一份共用 `createAutoplay`（`game/autoplay.ts` 的 `LocalAutoplay`），錨點 = 開啟時的位置、
+  拴繩 20 m（`LOCAL_AUTOPLAY_LEASH`，與伺服器青雲台設定相同）。規則與伺服器一致：任何移動 / 按鍵 / 御劍切換即手動接管而關閉，
+  死亡關閉，死亡中無法開啟。單機挂機沒有收益問題（數值不會上傳），所以不限制。
+- 連上過但正在重連（凍結）時按 T 不做事。
+- 觸控按鈕在 pointerdown / pointerup / click 都 `stopPropagation`，所以不會被滑鼠層當成左鍵攻擊、也不會碰到搖桿。
+- HUD：`.xm-auto-badge`（`.is-on`、`hidden`）內含 `.xm-auto-badge-label`（挂機中）與 `.xm-auto-badge-hint`（桌機「按 T 或移動即可接管」、
+  觸控「移動或出招即可接管」）；關閉時提示「挂機結束」。
+
+### 按下就播（`game/optimistic.ts`）
+
+線上的技能開始要等伺服器確認（約一個 RTT）。`OptimisticActions` 在本地重現模擬的出手規則，判斷「伺服器收到這個按鍵時能不能出手」：
+
+- 可出手：自己的權威 view（`combatFieldsAt` 推到預測 tick）是 idle / move，或目前動作已過 `cancelFromTick`；在地面；
+  冷卻（伺服器 view 與本地預測的冷卻取較嚴者）已好；沒有硬直 / 暈 / 倒地 / 死亡。
+- 技能選擇與模擬相同：普攻連段（`comboNext`，`durationTicks + comboWindowTicks` 內）、技能表 `kit`、5 tick 輸入緩衝（同一 tick
+  多鍵時後者優先）、施放方向（瞄準 → 自動瞄準最近敵對 → 原朝向；閃避用移動方向）。
+- 能出手 → 當下就把自己的 view 換成該技能（動作、階段、動作時間、朝向）並送出合成的 `skillStart` 給特效與音效（揮劍、衝刺、天雷蓄力）。
+  傷害、命中、傷害數字、卡肉全部只吃伺服器事件。
+- 伺服器的 `skillStart` 回聲（同技能、依序配對）只從特效 / 音效移除，事件統計照算；確認後繼續用本地時間軸播完這一招，避免動畫倒退。
+- 未確認期限：`max(15 tick, 2 × RTT + 300 ms)`；逾期或伺服器 view 顯示被打斷 → 收回（動畫回到伺服器狀態、還原本地冷卻與連段）。
+  期限後 30 tick 內才到的回聲仍會被吞掉，不會重播特效。
+- 出手後到 `moveCancelFromTick` 前送給伺服器的移動輸入歸零（帶按鍵的那一 tick 除外）：伺服器在施法中本來就忽略移動，這樣本地預測
+  不會在揮劍時滑步、確認後被拉回。
+- 挂機中不預測（自己的角色是內插的權威狀態）。
+- 驗證：`optimistic.test.ts` 在零延遲下拿真正的 `stepCombat` 對照，連段、緩衝、冷卻、閃避、連打的出手 tick 與技能完全一致。
+
+### HUD 字體預載（`ui/fonts.ts`）
+
+啟動時 `document.fonts.load()` 預載 `Xianmi HUD Kai` 700（設計師依 `strings.ts` 切的子集字）與 Noto Serif TC latin 700 / 900，
+文字是 `strings.ts` 全部字元加數字，第一個橫幅不會先閃後備字體。不預載 LXGW WenKai TC 全字型（約 1.1 MB 分段）。
+`strings.ts` 新增字之後要重跑 `scripts/build-hud-font.mjs`（設計師負責）。
 
 ## 畫質分級（`platform/quality.ts`）
 
@@ -94,5 +141,5 @@
 
 ## 開發掛勾 `window.__xianmi`（僅 dev）
 
-- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`online`、`entities()`（線上讀伺服器的 views）、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
-- 寫：`shake()`、`press(slot, n)`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。
+- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`online`、`link`、`autoplay`、`optimistic`（predicted / confirmed / rejected 計數）、`presentedSelf`（畫面上自己的動作）、`entities()`（線上讀伺服器的 views）、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
+- 寫：`shake()`、`press(slot, n)`、`toggleAutoplay()`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。

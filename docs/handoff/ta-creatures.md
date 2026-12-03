@@ -39,6 +39,17 @@
 - [x] 遊戲內截圖確認（`index.html?backend=webgl2`，預設距離）：修士拔劍的淡藍劍身、金冠、天青肩領、背後劍鞘可辨；石魈的大塊肢體、苔蘚與熔岩臉／核心可辨；小妖的猩紅發光點可辨。
 - [x] 量測（`measure=1`）：小妖 3404、石魈 3114、修士 8902 三角形；40 小妖＋1 石魈（medium，有陰影）83 個 draw call、約 14.4 萬三角形。`pnpm build` 通過，我的檔案型別檢查無錯誤。
 
+## 進行中：修士改用 Quaternius 蒙皮模型＋動作庫（2026-12-03，總監指示）
+
+目標：`createCultivator()` 契約不變，改用 `characters/ual2.glb` 的人體模型＋ UAL1/UAL2 動作（AnimationMixer），由 CombatAnimState 驅動；穿上原本的袍子、領、肩、髮冠、劍；非同步載入，載入前／失敗時用程序化修士。
+
+- [x] 檔案拆分：`characters.ts`（契約＋包裝：先放程序化、載入後換成蒙皮版）、`character-procedural.ts`（原程序化修士）、`character-skinned-assets.ts`（載入 GLB、反量化、重建幾何、加骨、整理動作）、`character-skinned-dress.ts`（衣飾幾何）、`character-skinned.ts`（每個實例：SkeletonUtils.clone、mixer、狀態機、劍、劍光）。
+- [x] 一個 SkinnedMesh＝一個 draw call：人體＋所有衣飾＋劍都合併進同一份幾何；劍是額外的 `sword` 骨（每幀設定矩陣：背上／右手／腳下），另加 `robe_f`、`robe_b`、`hair` 三根程序化擺動骨。
+- [x] 手指三角形全部丟掉（原模型 13.7 k 面中 9.5 k 是手指），換成拳頭橢球；動作也丟掉手指與末端骨的軌道、以及等於靜止姿勢的常數軌道。
+- [x] 技能時間對齊：每個技能是「動作時間 → 動畫時間」的分段線性對應，命中幀（手速峰值，離線量測）對到 `activeFromTick`；卡肉時 actionTime 凍結、dt＝0，動畫一起停。
+- [x] 調台：`mode=poses`（18 個固定姿勢）、`mode=grip`（握劍方向比較）、`drawn=1`、預設鏡頭改成遊戲的俯角 40°、FOV 38°；`measure=1` 等蒙皮模型載入後才量。
+- [ ] 遊戲內各動作截圖、移動速度與步幅對齊、御劍姿勢、效能（多人時 mixer CPU）、文件 `creatures.md` §5。
+
 ## 下一步（建議）
 
 1. 在真實遊戲鏡頭下目視調整姿勢數值（`character-pose.ts` 的 MOTIONS 仍是第一版）；可考慮加手肘彎曲讓揮劍更自然。
