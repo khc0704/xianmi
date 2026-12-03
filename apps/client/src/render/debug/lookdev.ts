@@ -63,6 +63,11 @@ async function main(): Promise<void> {
   const camera = new PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.05, 800);
   const gfx = await createRenderer({ container, quality, scene, camera });
   const scenery = q.get('scenery') === '0' ? null : buildScenery(scene, quality);
+  for (const [key, value] of q) {
+    const knob = /^post\.(\w+)$/.exec(key)?.[1];
+    const post = gfx.post as Record<string, { value: number } | undefined> | null;
+    if (knob && post?.[knob]) post[knob].value = Number(value);
+  }
   Object.assign(window, { __lookdev: { scene, knobs: TOON_KNOBS } });
 
   const [ax, az] = (q.get('at') ?? '0,0').split(',').map(Number);
@@ -130,7 +135,22 @@ async function main(): Promise<void> {
   };
   aim();
 
+  const move = num('move', 0);
+  const spin = (num('spin', 0) * Math.PI) / 180;
+  const sway = 1.5;
+  let clock = 0;
   const step = (dt: number) => {
+    clock += dt;
+    if (move) {
+      const x = sway * Math.sin((clock * move) / sway);
+      const v = move * Math.cos((clock * move) / sway);
+      anim.speed01 = Math.min(1, Math.abs(v) / 5.9);
+      for (const a of actors) {
+        a.root.position.x = home.x + x;
+        a.root.rotation.y = v >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+    }
+    if (spin) for (const a of actors) a.root.rotation.y = yaw + spin * clock;
     for (const a of actors) a.update(dt, anim);
   };
   const preroll = num('t', 1.5);

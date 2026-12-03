@@ -47,6 +47,8 @@ export interface PostKnobs {
   highlightBloom?: UniformNode<'float'>;
   highlightKnee?: UniformNode<'float'>;
   contrast?: UniformNode<'float'>;
+  /** AO kept on pixels whose MRT `emissive.a` is 0 (toon characters opt out: docs/tech/toon.md §6). */
+  characterAo?: UniformNode<'float'>;
 }
 
 export interface Post {
@@ -75,6 +77,7 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
     highlightBloom: uniform(0.35),
     highlightKnee: uniform(1.1),
     contrast: uniform(0.12),
+    characterAo: uniform(0),
   } satisfies PostKnobs;
 
   const scenePass = pass(scene, camera);
@@ -98,7 +101,8 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Camer
     aoPass.resolutionScale = aoTier.resolutionScale;
     aoPass.samples.value = aoTier.samples;
     aoPass.radius.value = 0.6;
-    hdr = hdr.mul(mix(float(1), aoPass.getTextureNode().r, knobs.aoStrength));
+    const aoWeight = knobs.aoStrength.mul(mix(knobs.characterAo, float(1), emissiveTex.a));
+    hdr = hdr.mul(mix(float(1), aoPass.getTextureNode().r, aoWeight));
   }
   hdr = hdr.add(glow.rgb);
 

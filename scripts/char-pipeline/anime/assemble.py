@@ -8,6 +8,7 @@ import bmesh
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -15,7 +16,7 @@ sys.path.insert(1, os.path.join(HERE, '..'))
 
 import paint  # noqa: E402
 import skin  # noqa: E402
-from ual import weight_matrix, write_weights  # noqa: E402
+from ual import to_blender, weight_matrix, write_weights  # noqa: E402
 
 OCCLUDERS = ('toon_cloth', 'toon_leather')
 OUTLINE_WIDTH = {'toon_skin': 1.0, 'toon_face': 0.8, 'toon_eye': 0.0, 'toon_brow': 0.0, 'toon_hair': 0.9,
@@ -124,6 +125,127 @@ def hair_normals(me, N, design, ellipsoid, top):
     w[~hair] = 0.0
     out = N * (1 - w[:, None]) + E * w[:, None]
     return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def add_hair_chain(arm, cloth, count):
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    parent = 'hair'
+    names = []
+    for k in range(1, count + 1):
+        eb = arm.data.edit_bones.new(f'hair_{k}')
+        eb.head = to_blender(cloth[f'hair_{k}'])
+        eb.tail = eb.head + Vector((0, 0, 0.05))
+        eb.parent = arm.data.edit_bones[parent]
+        parent = eb.name
+        names.append(eb.name)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return names
+
+
+def chain_weights(me, W, bones, spine, knots):
+    co = np.zeros((len(me.vertices), 3))
+    me.vertices.foreach_get('co', co.ravel())
+    P = np.array([to_blender(p)[:] for p in spine])
+    seg = np.diff(P, axis=0)
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(seg, axis=1))])
+    rows = np.nonzero(W[:, bones.index('hair')] > 0)[0]
+    best = np.full(len(rows), np.inf)
+    s = np.zeros(len(rows))
+    for i in range(len(seg)):
+        t = np.clip(((co[rows] - P[i]) @ seg[i]) / (seg[i] @ seg[i]), 0, 1)
+        d = np.linalg.norm(co[rows] - (P[i] + t[:, None] * seg[i]), axis=1)
+        closer = d < best
+        best[closer] = d[closer]
+        s[closer] = (arc[i] + t[closer] * (arc[i + 1] - arc[i])) / arc[-1]
+    chain = ['hair'] + [f'hair_{k}' for k in range(1, len(knots))]
+    share = np.zeros((len(rows), len(chain)))
+    for j in range(len(chain)):
+        lo = knots[j - 1] if j > 0 else -np.inf
+        hi = knots[j + 1] if j + 1 < len(knots) else np.inf
+        up = np.clip((s - lo) / (knots[j] - lo), 0, 1) if j > 0 else np.ones(len(rows))
+        down = 1 - np.clip((s - knots[j]) / (hi - knots[j]), 0, 1) if j + 1 < len(knots) else np.ones(len(rows))
+        share[:, j] = paint.ss(0, 1, np.minimum(up, down))
+    share /= share.sum(1, keepdims=True)
+    total = W[rows, bones.index('hair')].copy()
+    for j, name in enumerate(chain):
+        W[rows, bones.index(name)] = total * share[:, j]
+    return {'vertices': int(len(rows)), 'tip_share': float(share[:, -1].max())}
+
+
+def face_loops(me):
+    groups = polygon_groups(me)
+    uv = me.uv_layers.active.data
+    loops = [li for p in me.polygons if groups[p.index] == 'toon_face' for li in p.loop_indices]
+    co = np.array([me.vertices[me.loops[li].vertex_index].co[:] for li in loops])
+    st = np.array([uv[li].uv[:] for li in loops])
+    return co, st
+
+
+def mirror_axis(me):
+    co, st = face_loops(me)
+    tree = KDTree(len(co))
+    for i, c in enumerate(co):
+        tree.insert(c, i)
+    tree.balance()
+    cx = (co[:, 0].max() + co[:, 0].min()) / 2
+    side = np.nonzero(co[:, 0] > cx + 0.002)[0]
+    found = [(i, [j for _, j, _ in tree.find_range((2 * cx - co[i, 0], co[i, 1], co[i, 2]), 2e-4)]) for i in side]
+    found = [(i, js) for i, js in found if js]
+    axis = float(np.median([(st[i, 0] + st[js[0], 0]) / 2 for i, js in found]))
+    mismatch = lambda i, j: abs(st[i, 0] + st[j, 0] - 2 * axis) + abs(st[i, 1] - st[j, 1])
+    pairs = [(i, min(js, key=lambda j: mismatch(i, j))) for i, js in found]
+    mid = np.array([(st[i, 0] + st[j, 0]) / 2 for i, j in pairs])
+    dv = np.array([abs(st[i, 1] - st[j, 1]) for i, j in pairs])
+    return axis, {'pairs': len(pairs), 'of': int(len(side)), 'axis_u': axis, 'centre_x': float(cx),
+                  'u_error_max': float(np.abs(mid - axis).max()), 'v_error_max': float(dv.max())}
+
+
+def nose_tip(me, eye_z, mouth_z):
+    co, _ = face_loops(me)
+    ridge = co[(np.abs(co[:, 0] - co[:, 0].mean()) < 0.006) & (co[:, 2] > mouth_z + 0.01) & (co[:, 2] < eye_z - 0.01)]
+    return ridge[ridge[:, 1].argmin()]
+
+
+def nose_shadow(P, tip, nose):
+    away = tip[0] - P[..., 0]
+    rise = P[..., 2] - tip[2]
+    profile = np.clip((rise + nose['below']) / nose['below'], 0, 1) * np.clip((nose['height'] - rise) / nose['height'], 0, 1)
+    reach = np.maximum(away, 0) / np.maximum(nose['width'] * profile, 1e-6)
+    return np.where((profile > 0) & (away > -0.001), nose['start'] + nose['span'] * reach, 180.0)
+
+
+def face_sdf(me, design, ellipsoid, head, out_dir):
+    spec = design['face_sdf']
+    size = spec['size']
+    groups = polygon_groups(me)
+    co = np.zeros((len(me.vertices), 3))
+    me.vertices.foreach_get('co', co.ravel())
+    me.calc_loop_triangles()
+    uv = me.uv_layers.active.data
+    tris = [t for t in me.loop_triangles if groups[t.polygon_index] == 'toon_face']
+    tri_uv = np.array([[uv[i].uv[:] for i in t.loops] for t in tris])
+    tri_v = np.array([list(t.vertices) for t in tris])
+    P, owner = paint.rasterize((size, size), tri_uv, co[tri_v])
+    inside = owner >= 0
+    N = (P - np.array(ellipsoid['centre'])) / np.array(ellipsoid['radii']) ** 2
+    N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-9)
+    left, forward = N[..., 0], -N[..., 1]
+    across = np.maximum(np.hypot(left, forward), 1e-6)
+    reach = np.degrees(np.arccos(np.clip(spec['terminator'] / across, -1, 1)))
+    eye_z = float(np.mean([e[1] for e in head['eyes']]))
+    mouth_z = head['mouth'][1]
+    tip = nose_tip(me, eye_z, mouth_z)
+    bow = spec['bow'] * ((P[..., 2] - (eye_z + mouth_z) / 2) / 0.07) ** 2
+    phi = np.minimum(np.degrees(np.arctan2(left, forward)) + reach + bow, nose_shadow(P, tip, spec['nose']))
+    t = np.clip(phi / 180.0, 0, 1).astype(np.float32)
+    t = np.where(inside, paint.masked_blur(t, inside, size * spec['blur']), 1.0)
+    filled, _ = paint.dilate(t[..., None], inside, 6)
+    t = np.where(inside, t, filled[..., 0])
+    axis, symmetry = mirror_axis(me)
+    path = os.path.join(out_dir, 'toon_face_sdf.png')
+    paint.save_png(path, np.repeat(t[..., None], 3, axis=2))
+    return {'image': path, 'axis_u': axis}, {**symmetry, 'texels': int(inside.sum()), 'nose_tip': tip.tolist()}
 
 
 def group_tree(me, co, groups, wanted):
@@ -248,12 +370,15 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rest = json.load(open(a.rest_json))
     design = json.load(open(a.design))
-    rest['cloth'].update(json.load(open(a.anchors)))
+    anchors = json.load(open(a.anchors))
+    spine = anchors.pop('hair_spine')
+    rest['cloth'].update(anchors)
     loaded = skin.load(a.rest)
     arm = next(o for o in loaded if o.type == 'ARMATURE')
     body = next(o for o in loaded if o.type == 'MESH')
     skin.weld(body)
     skin.add_cloth_bones(arm, rest['cloth'])
+    chain = add_hair_chain(arm, rest['cloth'], len(design['hair_chain']))
 
     report = {'body_in': skin.tris(body)}
     garments = [o for o in skin.load(a.outfit) if o.type == 'MESH']
@@ -273,13 +398,16 @@ def main():
     bpy.context.view_layer.objects.active = body
     bpy.ops.object.join()
     me = body.data
-    W = weight_matrix(body, skin.BONES)
-    write_weights(body, W, skin.BONES)
+    bones = skin.BONES + chain
+    W = weight_matrix(body, bones)
+    report['hair_chain'] = chain_weights(me, W, bones, spine, [0.0] + design['hair_chain'])
+    write_weights(body, W, bones)
 
     N = vertex_normals(me)
     report['contact_shadows'] = paint_contact_shadows(me, N, design, rest['head'])
     shaded, report['face_ellipsoid'] = face_normals(me, N, design, rest['head'])
     shaded = hair_normals(me, shaded, design, report['face_ellipsoid'], rest['head']['top'])
+    face_sdf_info, report['face_sdf'] = face_sdf(me, design, report['face_ellipsoid'], rest['head'], os.path.dirname(os.path.abspath(a.out)))
     write_attributes(body, welded_normals(me, N), outline_width(me, rest['head']))
     me.normals_split_custom_set_from_vertices([tuple(n) for n in shaded])
     shades = {'toon_skin': design['colors']['skin_shade'], 'toon_face': design['colors']['face_shade'], **design['shade']}
@@ -300,7 +428,7 @@ def main():
                               export_yup=True, export_attributes=True, export_extras=True, export_vertex_color='ACTIVE',
                               export_all_vertex_colors=False)
     with open(a.joints, 'w') as f:
-        json.dump({'rest_pose': True, 'height': rest['height'], 'joints': {**rest['joints'], **rest['cloth']}, 'report': report}, f, indent=1)
+        json.dump({'rest_pose': True, 'height': rest['height'], 'joints': {**rest['joints'], **rest['cloth']}, 'face_sdf': face_sdf_info, 'report': report}, f, indent=1)
     print(json.dumps({k: v for k, v in report.items() if k != 'bind_classes'}))
 
 

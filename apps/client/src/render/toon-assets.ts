@@ -20,6 +20,7 @@ import {
   createToonMaterial,
   createToonOutlineMaterial,
   shadeTint,
+  type FaceSdf,
   type ToonGroup,
 } from './toon-material';
 
@@ -324,6 +325,15 @@ export interface ToonBody {
   outlineMaterial: NodeMaterial;
 }
 
+function faceSdfOf(prims: readonly ToonPrimitive[]): FaceSdf | undefined {
+  const face = prims.find((p) => p.group === 'face' && (p.mesh.material as MeshStandardMaterial).aoMap);
+  if (!face) return undefined;
+  const material = face.mesh.material as MeshStandardMaterial;
+  const axisU = material.userData.faceSdfAxisU;
+  if (typeof axisU !== 'number') console.warn('[toon] toon_face has an SDF map but no extras.faceSdfAxisU; assuming 0.5');
+  return { map: material.aoMap!, axisU: typeof axisU === 'number' ? axisU : 0.5 };
+}
+
 export function buildToonBody(levels: readonly ToonPrimitive[][], extra: readonly BufferGeometry[], o: ToonBuildOptions): ToonBody {
   const slots = new TextureSlots();
   const built = levels.map((prims, level) => {
@@ -336,13 +346,15 @@ export function buildToonBody(levels: readonly ToonPrimitive[][], extra: readonl
     const { geometry, outline } = merge(parts, o.skinned);
     return { geometry, outline: near ? outlineGeometry(geometry, outline) : null };
   });
-  if (slots.maps.length > MAX_TOON_TEXTURES) {
-    throw new Error(`toon: ${slots.maps.length} distinct base colour textures; atlas them to at most ${MAX_TOON_TEXTURES}`);
+  const faceSdf = faceSdfOf(levels[0] ?? []);
+  const textures = slots.maps.length + (faceSdf ? 1 : 0);
+  if (textures > MAX_TOON_TEXTURES) {
+    throw new Error(`toon: ${textures} distinct textures (base colour + face SDF); atlas them to at most ${MAX_TOON_TEXTURES}`);
   }
   return {
     levels: built,
     maps: slots.maps,
-    material: createToonMaterial(slots.maps),
+    material: createToonMaterial(slots.maps, faceSdf),
     outlineMaterial: createToonOutlineMaterial(slots.maps),
   };
 }

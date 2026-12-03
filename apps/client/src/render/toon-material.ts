@@ -18,6 +18,7 @@ import {
 } from 'three/webgpu';
 import {
   abs,
+  acos,
   atan,
   attribute,
   cameraPosition,
@@ -28,17 +29,20 @@ import {
   emissive,
   faceDirection,
   float,
+  fwidth,
   length,
   mat3,
   max,
   mix,
   modelViewMatrix,
+  mrt,
   normalLocal,
   normalWorldGeometry,
   normalize,
   positionGeometry,
   positionLocal,
   positionWorld,
+  screenSize,
   smoothstep,
   sqrt,
   step,
@@ -119,10 +123,12 @@ export const TOON_KNOBS = {
   shadowFloor: uniform(0.45),
   selfShadowDepth: uniform(0.6),
   rim: uniform(0.55),
-  rimEdge: uniform(0.62),
+  rimPixels: uniform(3),
   hairRing: uniform(0.35),
   ringHeight: uniform(0.42),
   terminatorTint: uniform(0.6),
+  faceSdfSoft: uniform(0.015),
+  faceSdfToCamera: uniform(2.5),
   toneKeep: uniform(1),
   toneLimit: uniform(0.78),
   outlinePixels: uniform(1.5),
@@ -151,6 +157,15 @@ export const shadeTint = (group: ToonGroup, hint?: unknown): Color =>
 export const TOON_ATTRIBUTES = { toon: 4, shade: 3, color: 3, glow: 2 } as const;
 
 export const MAX_TOON_TEXTURES = 6;
+
+/** Per-object `userData` Vector4: head forward and head left in world space, (fwd.x, fwd.z, left.x, left.z). */
+export const HEAD_KEY = 'toonHead';
+
+/** Face shadow threshold map (asset contract: docs/tech/toon.md §3); `axisU` = the face's symmetry axis in UV. */
+export interface FaceSdf {
+  map: Texture;
+  axisU: number;
+}
 
 const LIGHT_SCALE = 1 / Math.PI;
 
@@ -280,15 +295,36 @@ export interface ToonLook {
   cel?: (key: Vec3Node, ndl: FloatNode) => FloatNode;
 }
 
+/**
+ * Lit amount of the face from its SDF threshold map: φ = horizontal angle of the key light from head forward,
+ * lit where φ/π ≤ map value; light from the right samples the mirrored texel.
+ */
+function faceSdfCel(sdf: FaceSdf, key: Vec3Node): FloatNode {
+  const head = objectVec4(HEAD_KEY);
+  const flat = vec2(key.x, key.z);
+  const reach = length(flat);
+  const dir = flat.div(reach.max(1e-4));
+  const phi = acos(dot(dir, head.xy).clamp(-1, 1)).div(Math.PI);
+  const fromRight = step(dot(dir, head.zw), 0);
+  const mirrored = vec2(float(2 * sdf.axisU).sub(uv().x), uv().y);
+  const threshold = texture(sdf.map, mix(uv(), mirrored, fromRight)).r;
+  const lit = smoothstep(phi.sub(TOON_KNOBS.faceSdfSoft), phi.add(TOON_KNOBS.faceSdfSoft), threshold);
+  return mix(float(1), lit, smoothstep(0.05, 0.2, reach));
+}
+
 /** Look of the hero's per-vertex groups (`toon` / `shade` attributes, `TOON_LOOK` uniforms). */
-export function groupLook(): ToonLook {
+export function groupLook(faceSdf?: FaceSdf): ToonLook {
   const gi = group.add(0.5).toInt();
   const isFace = groupIs(TOON_GROUP.face);
+  const a = lookA.element(gi) as unknown as Vec4Node;
   return {
-    a: lookA.element(gi) as unknown as Vec4Node,
+    a,
     b: lookB.element(gi) as unknown as Vec4Node,
     shade: attribute<'vec3'>('shade', 'vec3'),
-    keyToCamera: mix(TOON_KNOBS.keyToCamera, TOON_KNOBS.faceToCamera, isFace),
+    keyToCamera: mix(TOON_KNOBS.keyToCamera, faceSdf ? TOON_KNOBS.faceSdfToCamera : TOON_KNOBS.faceToCamera, isFace),
+    cel: faceSdf
+      ? (key, ndl) => mix(smoothstep(a.x.sub(a.y), a.x.add(a.y), ndl), faceSdfCel(faceSdf, key), isFace)
+      : undefined,
   };
 }
 
@@ -301,6 +337,7 @@ export abstract class ToonNodeMaterial extends NodeMaterial {
     super();
     this.lights = true;
     this.colorNode = vec3(1, 1, 1);
+    this.mrtNode = mrt({ emissive: vec4(emissive, 0) });
   }
 
   override setupLightingModel(): LightingModel {
@@ -325,7 +362,10 @@ export abstract class ToonNodeMaterial extends NodeMaterial {
 class ToonSurfaceMaterial extends ToonNodeMaterial {
   private readonly base: { rgb: Vec3Node; alpha: FloatNode };
 
-  constructor(maps: readonly Texture[]) {
+  constructor(
+    maps: readonly Texture[],
+    private readonly faceSdf?: FaceSdf,
+  ) {
     super();
     this.name = 'toon-character';
     this.side = DoubleSide;
@@ -347,7 +387,8 @@ class ToonSurfaceMaterial extends ToonNodeMaterial {
 
   protected override shading(): { model: LightingModel } {
     const base = this.base.rgb;
-    return { model: new ToonLightingModel((sun, irradiance) => surfaceShading(base, sun, irradiance), base) };
+    const look = groupLook(this.faceSdf);
+    return { model: new ToonLightingModel((sun, irradiance) => surfaceShading(base, sun, irradiance, look), base) };
   }
 }
 
@@ -394,10 +435,13 @@ export function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance
     .mul(sunE)
     .mul(lit.mul(0.7).add(0.3));
 
-  const fresnel = float(1).sub(dot(n, v).clamp(0, 1));
+  const ndv = dot(n, v).clamp(0, 1);
+  const toSilhouette = ndv.div(fwidth(ndv).max(1e-4));
+  const rimWidth = TOON_KNOBS.rimPixels.mul(screenSize.y).div(1080);
   const rimSide = dot(n, key).mul(0.5).add(0.5).mul(0.7).add(n.y.clamp(0, 1).mul(0.3));
-  const rimMask = smoothstep(TOON_KNOBS.rimEdge, TOON_KNOBS.rimEdge.add(0.14), fresnel).mul(rimSide).mul(a.z).mul(rimGain);
-  const rim = mix(base, vec3(1), 0.45).mul(sunE.mul(0.75).add(ambientE.mul(1.5))).mul(rimMask.mul(TOON_KNOBS.rim));
+  const rimMask = float(1).sub(smoothstep(rimWidth.mul(0.5), rimWidth, toSilhouette)).mul(rimSide).mul(a.z).mul(rimGain);
+  const rimHue = base.div(max(base.x, max(base.y, base.z)).max(0.06));
+  const rim = mix(rimHue, vec3(1), 0.3).mul(sunE.mul(0.75).add(ambientE.mul(1.5))).mul(rimMask.mul(TOON_KNOBS.rim));
 
   const color = base.mul(tone).mul(level).mul(metalTone).add(shine).add(rim);
   return mix(color, vec3(1, 0.97, 0.92).mul(level), fx.x.mul(0.55));
@@ -436,6 +480,7 @@ class ToonOutlineMaterial extends ToonNodeMaterial {
     super();
     this.name = 'toon-outline';
     this.side = BackSide;
+    this.mrtNode = mrt({ emissive: vec4(0, 0, 0, 0) });
     const extrusion = outlineExtrusion(toon.w);
     this.positionNode = extrusion.position;
     const shown = extrusion.shown;
@@ -450,9 +495,10 @@ class ToonOutlineMaterial extends ToonNodeMaterial {
   }
 }
 
-export function createToonMaterial(maps: readonly Texture[]): NodeMaterial {
-  if (maps.length > MAX_TOON_TEXTURES) throw new Error(`toon: ${maps.length} textures, at most ${MAX_TOON_TEXTURES}`);
-  return new ToonSurfaceMaterial(maps);
+export function createToonMaterial(maps: readonly Texture[], faceSdf?: FaceSdf): NodeMaterial {
+  const count = maps.length + (faceSdf ? 1 : 0);
+  if (count > MAX_TOON_TEXTURES) throw new Error(`toon: ${count} textures, at most ${MAX_TOON_TEXTURES}`);
+  return new ToonSurfaceMaterial(maps, faceSdf);
 }
 
 export function createToonOutlineMaterial(maps: readonly Texture[]): NodeMaterial {

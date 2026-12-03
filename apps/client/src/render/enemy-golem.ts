@@ -1,5 +1,5 @@
-// 石魈 (stoneGolem) — ~3 m elite: mossy blue-grey boulders, magma cracks that spread as hp drops.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §7.
+// 石魈 (stoneGolem) — ~3 m elite, toon shaded: faceted blue-grey boulders, moss on top facets, lava cracks that
+// spread as hp drops. Owners: technical artist #2 (creatures), #7 (toon look). See docs/tech/creatures.md §7.
 import {
   Group,
   IcosahedronGeometry,
@@ -9,9 +9,8 @@ import {
   Vector4,
   type BufferGeometry,
   type MeshBasicNodeMaterial,
-  type MeshStandardNodeMaterial,
 } from 'three/webgpu';
-import { float, length, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
+import { dot, float, fract, fwidth, length, max, mix, sin, smoothstep, step, time, vec3 } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';
 import { blend, ellipsoid, limb, mergeParts, noise3, paint, rock, skinBy, skinRigid, type Surface, type Vec3 } from './character-geometry';
 import {
@@ -19,12 +18,14 @@ import {
   GLOW_KEY,
   RUNE_ANGLE_KEY,
   RUNE_SCALE_KEY,
-  createCreatureMaterial,
   createFxGeometry,
   createFxMaterial,
   triplanar,
+  vcol,
   type CreatureFxOptions,
 } from './character-material';
+import { attachCreatureOutline, createCreatureToonMaterials, lookNodes, mixLook, smoothHullGeometry } from './toon-creature';
+import type { ToonNodeMaterial } from './toon-material';
 import {
   Rig,
   RuneOrbit,
@@ -88,12 +89,19 @@ const BONES: BoneDef[] = [
 ];
 
 const S = {
-  stone: { color: '#66726f', rough: 0.86, aux: 1 },
-  darkStone: { color: '#46514f', rough: 0.9, aux: 1 },
-  crystal: { color: '#2a1c1a', rough: 0.25, metal: 0.1, glow: 0.3 },
+  stone: { color: '#7d8c9c', rough: 0.86, aux: 1 },
+  darkStone: { color: '#5b6878', rough: 0.9, aux: 1 },
+  crystal: { color: '#2e2440', rough: 0.25, metal: 0.1, glow: 0.3 },
   eye: { color: '#ffb36b', rough: 0.3, glow: 1 },
   core: { color: '#ffc27a', rough: 0.2, glow: 1.2 },
 } satisfies Record<string, Surface>;
+
+const LOOK = {
+  stone: { edge: 0.08, soft: 0.03, rim: 0.7, unlit: 0, gloss: 0.5, bleed: 0.15, shade: '#7c87b8' },
+  moss: { edge: -0.02, soft: 0.05, rim: 0.9, unlit: 0, gloss: 0, bleed: 0.3, shade: '#6f9aa0' },
+  crystal: { edge: 0.1, soft: 0.03, rim: 1, unlit: 0, gloss: 1, bleed: 0, shade: '#7a6aa8' },
+  glow: { edge: 0, soft: 0.2, rim: 0, unlit: 1, gloss: 0, bleed: 0, shade: '#ffffff' },
+};
 
 const Y = new Vector3(0, 1, 0);
 
@@ -184,7 +192,9 @@ const FX: CreatureFxOptions = {
 
 interface Assets {
   body: BufferGeometry;
-  bodyMat: MeshStandardNodeMaterial;
+  hull: BufferGeometry;
+  bodyMat: ToonNodeMaterial;
+  outlineMat: ToonNodeMaterial;
   fx: BufferGeometry;
   fxMat: MeshBasicNodeMaterial;
 }
@@ -193,56 +203,67 @@ let assets: Assets | null = null;
 
 function getAssets(): Assets {
   if (assets) return assets;
-  const bodyMat = createCreatureMaterial({
+  const mats = createCreatureToonMaterials({
     name: 'creature-golem',
-    glowColor: '#ff5a1c',
-    glowGain: 4,
-    rimColor: '#ff7a3a',
-    rimGain: 0.12,
-    rimPower: 4,
-    emberColor: '#ff6a1f',
     height: 3.0,
     dissolveScale: 0.75,
-    bump: 0.035,
-    surface: (i, b) => {
+    emberColor: '#ff6a1f',
+    surface: (i) => {
       const stoneMask = i.surf.w;
+      const facet = fract(sin(dot(i.n, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
       const broad = triplanar(i.p, i.n, 0.55, i.seed.mul(5));
-      const grain = triplanar(i.p, i.n, 1.4, 0.37);
       const cells = triplanar(i.p, i.n, 0.3, 0.71);
       const damage = i.fx.z;
 
       const nearCore = smoothstep(1.6, 0.2, length(i.p.sub(vec3(...CORE))));
       const region = broad.r.add(nearCore.mul(0.45));
-      const reach = smoothstep(float(0.95).sub(damage.mul(0.75)), float(1.05).sub(damage.mul(0.75)), region);
+      const front = float(0.95).sub(damage.mul(0.75));
+      const reach = smoothstep(front, front.add(0.1), region);
+      const hint = smoothstep(front.sub(0.3), front.sub(0.05), region);
+      const aa = fwidth(cells.a).max(1e-4);
       const width = float(0.07).add(damage.mul(0.12));
-      const crack = smoothstep(width, width.mul(0.25), cells.a).mul(stoneMask);
+      const crack = smoothstep(width.add(aa), width.sub(aa), cells.a).mul(stoneMask);
       const glowing = crack.mul(reach);
-      const seam = smoothstep(0.05, 0.015, cells.a).mul(stoneMask).mul(0.55);
+      const seam = smoothstep(aa.add(0.035), float(0.035).sub(aa), cells.a).mul(stoneMask).mul(hint);
+      const scar = max(glowing, seam);
 
-      const moss = smoothstep(0.7, 0.88, i.n.y.add(broad.g.sub(0.5).mul(1.1)).sub(grain.b.mul(0.2))).mul(stoneMask).mul(float(1).sub(glowing));
-      const mossColor = mix(vec3(0.13, 0.2, 0.05), vec3(0.27, 0.36, 0.1), grain.g);
-      const stoneColor = b.albedo.mul(mix(float(0.72), float(1.22), broad.b)).mul(mix(float(0.85), float(1.1), grain.g));
-      const cracked = mix(stoneColor, vec3(0.05, 0.04, 0.04), glowing.max(seam));
+      const moss = step(0.66, i.n.y.add(facet.sub(0.5).mul(0.3))).mul(stoneMask).mul(float(1).sub(scar));
+      const mossColor = mix(vcol('#5e8a32'), vcol('#79a23e'), facet);
+      const stoneColor = i.color.mul(mix(float(0.88), float(1.1), facet));
       const flicker = sin(time.mul(2.3).add(i.p.y.mul(3.1)).add(i.seed.mul(9))).mul(0.25).add(0.75);
-      const crackGlow = vec3(1, 0.32, 0.08).mul(glowing.mul(float(0.8).add(damage.mul(1.0))).mul(flicker));
+      const crackGlow = vec3(1, 0.32, 0.08).mul(glowing.mul(float(0.8).add(damage)).mul(flicker));
       const corePulse = sin(time.mul(2.0).add(i.seed.mul(6))).mul(0.18).add(0.9);
+
+      const glowPart = step(0.5, i.surf.z);
+      const crystal = step(0.1, i.surf.z).mul(float(1).sub(glowPart));
+      const rockLook = mixLook(lookNodes(LOOK.stone), lookNodes(LOOK.moss), moss);
+      const look = mixLook(mixLook(rockLook, lookNodes(LOOK.crystal), crystal), lookNodes(LOOK.glow), glowPart);
       return {
-        albedo: mix(cracked, mossColor, moss),
-        roughness: mix(b.roughness.add(grain.b.sub(0.5).mul(0.16)), float(0.97), moss),
-        metalness: b.metalness,
-        emissive: b.emissive.mul(corePulse).add(crackGlow),
-        height: broad.g.mul(0.6).add(grain.b.mul(0.5)).sub(glowing.max(seam).mul(0.7)).add(moss.mul(0.25)),
+        albedo: mix(mix(stoneColor, mossColor, moss), vcol('#1e1416'), scar),
+        emissive: vcol('#ff5a1c').mul(i.surf.z.mul(4)).mul(corePulse).add(crackGlow),
+        look,
+        outlineWidth: mix(float(1), float(0.4), glowPart),
       };
     },
   });
-  assets = { body: bodyGeometry(), bodyMat, fx: createFxGeometry(FX), fxMat: createFxMaterial(FX) };
+  const body = bodyGeometry();
+  assets = {
+    body,
+    hull: smoothHullGeometry(body),
+    bodyMat: mats.body,
+    outlineMat: mats.outline,
+    fx: createFxGeometry(FX),
+    fxMat: createFxMaterial(FX),
+  };
   return assets;
 }
 
 export function disposeGolemAssets(): void {
   if (!assets) return;
   assets.body.dispose();
+  assets.hull.dispose();
   assets.bodyMat.dispose();
+  assets.outlineMat.dispose();
   assets.fx.dispose();
   assets.fxMat.dispose();
   assets = null;
@@ -270,6 +291,7 @@ export function createGolem(): CharacterVisual {
   rig.mesh.userData[FX_KEY] = fxData;
   rig.mesh.userData[GLOW_KEY] = glowData;
   root.add(rig.mesh);
+  const releaseOutline = attachCreatureOutline(rig, a.hull, a.outlineMat, true);
 
   const runes = new RuneOrbit(seed * Math.PI * 2, 1.4);
   const fx = new Mesh(a.fx, a.fxMat);
@@ -516,6 +538,7 @@ export function createGolem(): CharacterVisual {
     root,
     update,
     dispose: () => {
+      releaseOutline();
       rig.dispose();
       fx.removeFromParent();
     },

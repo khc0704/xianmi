@@ -3,7 +3,7 @@
 import { Group, Mesh, Vector4, type Material, type MeshStandardMaterial, type Texture } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FX_KEY, GLOW_KEY } from './character-material';
-import { MAX_TOON_TEXTURES, type ToonGroup } from './toon-material';
+import { HEAD_KEY, MAX_TOON_TEXTURES, type ToonGroup } from './toon-material';
 import { buildToonBody, type ToonPrimitive } from './toon-assets';
 
 const VROID_GROUPS: [RegExp, ToonGroup][] = [
@@ -47,6 +47,7 @@ export async function loadStaticToon(url: string): Promise<Group> {
   root.add(holder);
   const fx = new Vector4(0, 0, 0, 0.37);
   const glow = new Vector4(1, 1, 0, 0);
+  const headLook = new Vector4(0, 1, 1, 0);
   for (const batch of batches(prims)) {
     const body = buildToonBody([batch], [], { skinned: false, ellipsoidFace: true, hairSmoothing: 0.6 });
     const level = body.levels[0]!;
@@ -57,6 +58,7 @@ export async function loadStaticToon(url: string): Promise<Group> {
     for (const m of meshes) {
       m.userData[FX_KEY] = fx;
       m.userData[GLOW_KEY] = glow;
+      m.userData[HEAD_KEY] = headLook;
       holder.add(m);
     }
   }

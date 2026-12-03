@@ -272,6 +272,7 @@ TAIL = (
 def ponytail(sk, body):
     spine, tie = tail_spine(sk, body)
     sk.tie = tie
+    sk.tail = spine
     n = len(spine)
     t = np.linspace(0, 1, n)
     T, S, N = frames(spine, -FRONT)

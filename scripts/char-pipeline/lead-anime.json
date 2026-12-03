@@ -133,5 +133,23 @@
   "contact_shadow": {
     "desaturate": 0.5,
     "feather": 0.006
+  },
+  "hair_chain": [
+    0.25,
+    0.5,
+    0.75
+  ],
+  "face_sdf": {
+    "size": 512,
+    "terminator": 0.08,
+    "bow": 4,
+    "blur": 0.004,
+    "nose": {
+      "start": 30,
+      "span": 50,
+      "width": 0.011,
+      "height": 0.018,
+      "below": 0.004
+    }
   }
 }

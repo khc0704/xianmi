@@ -66,7 +66,7 @@ export const objectVec4 = (key: string): Vec4Node => userData(key, 'vec4') as un
 export const THUNDER_GLOW = '#7f9bff';
 export const THUNDER_CORE = '#eef2ff';
 
-const vcol = (hex: string): Vec3Node => {
+export const vcol = (hex: string): Vec3Node => {
   const c = new Color(hex);
   return vec3(c.r, c.g, c.b);
 };
@@ -199,6 +199,20 @@ export interface SurfaceInput {
   surf: Vec4Node;
 }
 
+/** Bind-pose position and normal, per-object fx data and the vertex `color` / `surf` attributes. */
+export function surfaceInput(): SurfaceInput {
+  const fx = objectVec4(FX_KEY);
+  return {
+    p: positionGeometry,
+    n: normalGeometry,
+    seed: fx.w,
+    fx,
+    glow: objectVec4(GLOW_KEY),
+    color: attribute<'vec3'>('color', 'vec3'),
+    surf: attribute<'vec4'>('surf', 'vec4'),
+  };
+}
+
 export interface SurfaceOut {
   albedo: Vec3Node;
   roughness: FloatNode;
@@ -209,6 +223,22 @@ export interface SurfaceOut {
   normal?: Vec3Node;
   ao?: FloatNode;
   cutout?: Node<'bool'>;
+}
+
+/**
+ * Death dissolve from `userData.creatureFx.y` (0..1): noise erosion biased to start at the top of a creature
+ * `height` metres tall; `ember` marks the eroding front.
+ */
+export function creatureDissolve(height: number, scale: number): { visible: Node<'bool'>; ember: FloatNode } {
+  const fx = objectVec4(FX_KEY);
+  const p = positionGeometry;
+  const erosionUv = vec2(p.x.add(p.y.mul(0.55)).add(fx.w.mul(7.3)), p.z.sub(p.y.mul(0.45))).mul(scale);
+  const erosion = noiseAt(erosionUv).r.mul(0.7).add(noiseAt(erosionUv.mul(2.3)).g.mul(0.3));
+  const fromTop = clamp(p.y.div(height), 0, 1);
+  const keep = erosion.mul(0.7).add(float(1).sub(fromTop).mul(0.28)).add(0.02);
+  const dissolve = fx.y;
+  const ember = float(1).sub(smoothstep(0, 0.05, keep.sub(dissolve))).mul(step(0.001, dissolve));
+  return { visible: keep.greaterThan(dissolve), ember };
 }
 
 export interface CreatureMaterialOptions {
@@ -233,30 +263,18 @@ export interface CreatureMaterialOptions {
  * `userData.creatureGlow` = (glow gain, rim gain, -, -).
  */
 export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandardNodeMaterial {
-  const fx = objectVec4(FX_KEY);
-  const glow = objectVec4(GLOW_KEY);
-  const color = attribute<'vec3'>('color', 'vec3');
-  const surf = attribute<'vec4'>('surf', 'vec4');
-  const p = positionGeometry;
-  const n = normalGeometry;
-  const seed = fx.w;
-
+  const input = surfaceInput();
+  const { fx, glow } = input;
   const base: SurfaceOut = {
-    albedo: color,
-    roughness: surf.x,
-    metalness: surf.y,
-    emissive: vcol(o.glowColor).mul(surf.z.mul(o.glowGain)),
+    albedo: input.color,
+    roughness: input.surf.x,
+    metalness: input.surf.y,
+    emissive: vcol(o.glowColor).mul(input.surf.z.mul(o.glowGain)),
     height: null,
   };
-  const s = o.surface ? o.surface({ p, n, seed, fx, glow, color, surf }, base) : base;
+  const s = o.surface ? o.surface(input, base) : base;
 
-  const erosionUv = vec2(p.x.add(p.y.mul(0.55)).add(seed.mul(7.3)), p.z.sub(p.y.mul(0.45))).mul(o.dissolveScale);
-  const erosion = noiseAt(erosionUv).r.mul(0.7).add(noiseAt(erosionUv.mul(2.3)).g.mul(0.3));
-  const fromTop = clamp(p.y.div(o.height), 0, 1);
-  const keep = erosion.mul(0.7).add(float(1).sub(fromTop).mul(0.28)).add(0.02);
-  const dissolve = fx.y;
-  const edge = float(1).sub(smoothstep(0, 0.05, keep.sub(dissolve))).mul(step(0.001, dissolve));
-
+  const fade = creatureDissolve(o.height, o.dissolveScale);
   const flash = fx.x;
   const view = positionView.negate().normalize();
   const rim = pow(float(1).sub(clamp(dot(normalView, view), 0, 1)), float(o.rimPower ?? 3)).mul(glow.y).mul(o.rimGain);
@@ -272,12 +290,11 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
     .mul(glow.x)
     .add(vcol(o.rimColor).mul(s.rim ? rim.mul(s.rim) : rim))
     .add(vec3(1, 0.95, 0.86).mul(flash.mul(1.4)))
-    .add(vcol(o.emberColor).mul(edge.mul(2.5)));
+    .add(vcol(o.emberColor).mul(fade.ember.mul(2.5)));
   if (s.normal) m.normalNode = s.normal;
   else if (s.height && o.bump) m.normalNode = bumpedNormal(s.height, o.bump);
   if (s.ao) m.aoNode = s.ao;
-  const visible = keep.greaterThan(dissolve);
-  m.maskNode = s.cutout ? visible.and(s.cutout) : visible;
+  m.maskNode = s.cutout ? fade.visible.and(s.cutout) : fade.visible;
   return m;
 }
 

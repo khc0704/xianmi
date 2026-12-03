@@ -38,7 +38,7 @@ for (const s of ['l', 'r']) {
     [`foot_${s}`]: `ball_${s}`,
   });
 }
-const CLOTH_PARENT = { skirt_l: 'pelvis', skirt_r: 'pelvis', robe_f: 'pelvis', robe_b: 'pelvis', hair: 'Head' };
+const CLOTH_PARENT = { skirt_l: 'pelvis', skirt_r: 'pelvis', robe_f: 'pelvis', robe_b: 'pelvis', hair: 'Head', hair_1: 'hair', hair_2: 'hair_1', hair_3: 'hair_2' };
 const DROPPED_BONE = /^(index|middle|pinky|ring|thumb)_|leaf/;
 
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -195,6 +195,13 @@ if (lodRatio > 0) {
   armature.addChild(lod);
   levels.push(lod);
 }
+if (report.face_sdf) {
+  const face = root.listMaterials().find((mat) => /^toon_face/.test(mat.getName()));
+  if (!face) throw new Error('face_sdf given but there is no toon_face material');
+  const sdf = doc.createTexture('toon_face_sdf').setURI('toon_face_sdf.png').setMimeType('image/png').setImage(readFileSync(report.face_sdf.image));
+  face.setOcclusionTexture(sdf).setOcclusionStrength(1);
+  face.setExtras({ ...face.getExtras(), faceSdfAxisU: report.face_sdf.axis_u });
+}
 const CUTOUT = /^toon_(brow|hair)/;
 for (const m of root.listMaterials()) {
   if (CUTOUT.test(m.getName())) m.setAlphaMode('MASK').setAlphaCutoff(0.5);
@@ -204,8 +211,9 @@ for (const m of root.listMaterials()) {
 await doc.transform(
   prune(),
   dedup(),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [textureSize, textureSize], quality: 88, slots: /^(?!normalTexture)/ }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [textureSize, textureSize], quality: 88, slots: /^(?!normalTexture)/, pattern: /^(?!toon_face_sdf)/ }),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [textureSize, textureSize], nearLossless: true, slots: /normalTexture/ }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', nearLossless: true, pattern: /^toon_face_sdf/ }),
   meshopt({ encoder: MeshoptEncoder, level: 'high' }),
 );
 await io.write(outPath, doc);

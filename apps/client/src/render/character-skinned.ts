@@ -25,6 +25,8 @@ import { createSwordTrail } from './character-trail';
 import { BACK_DIR } from './character-skinned-dress';
 import { BODY_NAME, type ClipName, type CultivatorTemplate } from './character-skinned-assets';
 import { HeroLod } from './character-lod';
+import { HEAD_KEY } from './toon-material';
+import { SpringChain } from './toon-spring';
 
 const TICK = 1 / COMBAT.tickRate;
 
@@ -200,12 +202,14 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   }
   const bodyFx = new Vector4(0, 0, 0, seed);
   const bodyGlow = new Vector4(1, 1, 0, 0);
+  const headLook = new Vector4(0, 1, 1, 0);
   for (const m of [mesh, ...far, ...(outline ? [outline] : [])]) {
     m.boundingSphere = new Sphere(new Vector3(0, 1, 0), 2.3);
     m.castShadow = m !== outline;
     m.receiveShadow = m !== outline;
     m.userData[FX_KEY] = bodyFx;
     m.userData[GLOW_KEY] = bodyGlow;
+    m.userData[HEAD_KEY] = headLook;
   }
   const near = outline ? new Group().add(mesh, outline) : mesh;
   const lod = far[0] ? new HeroLod(near, far[0]) : null;
@@ -225,6 +229,9 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const robeF = bone('robe_f');
   const robeB = bone('robe_b');
   const hairB = bone('hair');
+  const headB = bone('Head');
+  const tresses = ['hair_1', 'hair_2', 'hair_3'].map((n) => rig.getObjectByName(n) as Bone | undefined);
+  const ponytail = tresses.every(Boolean) ? new SpringChain(tresses as Bone[]) : null;
   const pelvis = bone('pelvis');
   const skirts = (['l', 'r'] as const).map((side) => ({ thigh: bone(`thigh_${side}`), knee: bone(`calf_${side}`), skirt: bone(`skirt_${side}`) }));
   const rest = new Map<Object3D, Quaternion>(
@@ -334,6 +341,9 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const backRest = new Matrix4().compose(new Vector3(...tpl.backHilt), new Quaternion().setFromUnitVectors(Y, new Vector3(...BACK_DIR).normalize()), one);
   rig.updateMatrixWorld(true);
   const backSocket = new Matrix4().copy(chest.matrixWorld).invert().multiply(backRest);
+  const headRestInv = headB.getWorldQuaternion(new Quaternion()).invert();
+  const headNow = new Quaternion();
+  const headAxis = new Vector3();
   const rideQuat = new Quaternion().setFromAxisAngle(X, Math.PI / 2);
 
   const inRoot = (o: Object3D, out: Matrix4) => out.multiplyMatrices(rootInv, o.matrixWorld);
@@ -503,7 +513,15 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
 
     root.updateWorldMatrix(true, false);
     rig.updateMatrixWorld(true);
+    ponytail?.update(dt);
     placeSword();
+    headB.getWorldQuaternion(headNow).multiply(headRestInv);
+    headAxis.set(0, 0, 1).applyQuaternion(headNow);
+    headLook.x = headAxis.x;
+    headLook.y = headAxis.z;
+    headAxis.set(1, 0, 0).applyQuaternion(headNow);
+    headLook.z = headAxis.x;
+    headLook.w = headAxis.z;
 
     const thunderSkill = s.action === 'cast' && !!s.skillId?.startsWith('thunder');
     let pressure = 0;

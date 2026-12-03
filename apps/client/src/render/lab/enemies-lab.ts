@@ -38,6 +38,7 @@ import { LOD_TUNING } from '../character-lod';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
 import { createRenderer } from '../renderer';
+import { OUTLINE_BUDGET } from '../toon-creature';
 
 const q = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -367,6 +368,51 @@ function crowdScript(i: number, visual: () => CharacterVisual): Script {
   };
 }
 
+/** Alternates scene setups and logs the mean frame interval of each (`frames=` per phase after 8 settling frames, two rounds). */
+class PhaseTimer {
+  private index = -1;
+  private count = 0;
+  private startedAt = 0;
+  private readonly totals = new Map<string, number[]>();
+  private readonly order: [string, () => void][];
+
+  constructor(
+    private readonly frames: number,
+    phases: [string, () => void][],
+  ) {
+    this.order = [...phases, ...phases];
+  }
+
+  start(): void {
+    if (this.frames > 0) this.next();
+  }
+
+  tick(now: number): void {
+    if (this.index < 0 || this.index >= this.order.length) return;
+    this.count++;
+    if (this.count === 8) this.startedAt = now;
+    if (this.count < 8 + this.frames) return;
+    const [name] = this.order[this.index]!;
+    const list = this.totals.get(name) ?? [];
+    list.push((now - this.startedAt) / this.frames);
+    this.totals.set(name, list);
+    this.next();
+  }
+
+  private next(): void {
+    this.index++;
+    this.count = 0;
+    const phase = this.order[this.index];
+    if (phase) {
+      phase[1]();
+      return;
+    }
+    this.order[this.order.length - 1]![1]();
+    const report = [...this.totals].map(([name, ms]) => `${name}=${ms.map((m) => m.toFixed(1)).join('/')}`);
+    console.info(`[enemies-lab] frame ms (${this.frames} frames, 2 rounds) ${report.join(' ')}`);
+  }
+}
+
 async function main(): Promise<void> {
   const container = document.getElementById('app')!;
   const hud = document.getElementById('hud')!;
@@ -491,6 +537,21 @@ async function main(): Promise<void> {
     .then(() => {
       measureFrame = frame + 8;
     });
+  const setCreaturesVisible = (on: boolean) => {
+    for (const s of stations) s.visual.root.visible = on;
+  };
+  const budget = { ...OUTLINE_BUDGET, nearest: num('outlines', OUTLINE_BUDGET.nearest) };
+  Object.assign(OUTLINE_BUDGET, budget);
+  const outlines = (nearest: number, elites: boolean) => () => {
+    setCreaturesVisible(true);
+    Object.assign(OUTLINE_BUDGET, { nearest, elites });
+  };
+  const timer = new PhaseTimer(num('frames', 0), [
+    ['empty', () => setCreaturesVisible(false)],
+    ['no-outline', outlines(0, false)],
+    ['all-outlined', outlines(999, true)],
+    [`budget-${budget.nearest}`, outlines(budget.nearest, true)],
+  ]);
   let baseline = 0;
   let enemyCalls = 0;
   let fpsFrames = 0;
@@ -547,7 +608,8 @@ async function main(): Promise<void> {
       for (let i = 0; i < 60; i++) step(1 / 60);
       const perFrame = (performance.now() - t0) / 60;
       console.info(`[enemies-lab] update cost ${perFrame.toFixed(2)} ms per frame, ${(perFrame / Math.max(1, stations.length)).toFixed(3)} ms per creature`);
-    }
+      timer.start();
+    } else timer.tick(now);
     if (showTags) {
       for (const s of stations) {
         projected.copy(s.pos).project(camera);

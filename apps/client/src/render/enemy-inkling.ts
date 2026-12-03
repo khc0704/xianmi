@@ -1,7 +1,7 @@
-// 小墨妖 (inkling) — a shadow imp (~0.9 m): dark corrupted hide, crimson eyes / maw / chest core.
-// Owner: technical artist #2 (creatures). See docs/tech/creatures.md §6.
-import { Group, Mesh, Vector3, Vector4, type BufferGeometry, type MeshBasicNodeMaterial, type MeshStandardNodeMaterial } from 'three/webgpu';
-import { float, mix, sin, smoothstep, time, vec3 } from 'three/tsl';
+// 小墨妖 (inkling) — a shadow imp (~0.9 m), toon shaded: violet-black hide, crimson veins, eyes, maw and chest core.
+// Owners: technical artist #2 (creatures), #7 (toon look). See docs/tech/creatures.md §6.
+import { Group, Mesh, Vector3, Vector4, type BufferGeometry, type MeshBasicNodeMaterial } from 'three/webgpu';
+import { float, fwidth, mix, sin, smoothstep, step, time } from 'three/tsl';
 import type { CharacterAnimState, CharacterVisual } from './characters';
 import { renderState } from './context';
 import {
@@ -22,12 +22,14 @@ import {
   GLOW_KEY,
   RUNE_ANGLE_KEY,
   RUNE_SCALE_KEY,
-  createCreatureMaterial,
   createFxGeometry,
   createFxMaterial,
   triplanar,
+  vcol,
   type CreatureFxOptions,
 } from './character-material';
+import { attachCreatureOutline, createCreatureToonMaterials, lookNodes, mixLook } from './toon-creature';
+import type { ToonNodeMaterial } from './toon-material';
 import {
   Rig,
   RuneOrbit,
@@ -99,16 +101,22 @@ const BONES: BoneDef[] = [
 ];
 
 const S = {
-  hide: { color: '#1c1621', rough: 0.48, aux: 1 },
-  belly: { color: '#2a2030', rough: 0.55, aux: 1 },
-  horn: { color: '#2e2621', rough: 0.5 },
-  bone: { color: '#b9ab96', rough: 0.45 },
-  claw: { color: '#3a302a', rough: 0.4 },
+  hide: { color: '#2c2040', rough: 0.5, aux: 1 },
+  belly: { color: '#46335e', rough: 0.55, aux: 1 },
+  horn: { color: '#4a3b58', rough: 0.4 },
+  bone: { color: '#e6dccb', rough: 0.4 },
+  claw: { color: '#b7a8c4', rough: 0.4 },
   eye: { color: '#ff3a24', rough: 0.3, glow: 1 },
   maw: { color: '#ff3a24', rough: 0.6, glow: 0.7 },
   core: { color: '#ff5a2a', rough: 0.3, glow: 1 },
   tip: { color: '#ff3a24', rough: 0.35, glow: 0.8 },
 } satisfies Record<string, Surface>;
+
+const LOOK = {
+  hide: { edge: 0.0, soft: 0.05, rim: 1, unlit: 0, gloss: 0.2, bleed: 0.5, shade: '#8270b8' },
+  bone: { edge: 0.06, soft: 0.04, rim: 0.8, unlit: 0, gloss: 0.6, bleed: 0.2, shade: '#a497c6' },
+  glow: { edge: 0, soft: 0.2, rim: 0, unlit: 1, gloss: 0, bleed: 0, shade: '#ffffff' },
+};
 
 const glowingTip =
   (tip: Vec3, reach: number) =>
@@ -220,7 +228,8 @@ const FX: CreatureFxOptions = {
 
 interface Assets {
   body: BufferGeometry;
-  bodyMat: MeshStandardNodeMaterial;
+  bodyMat: ToonNodeMaterial;
+  outlineMat: ToonNodeMaterial;
   fx: BufferGeometry;
   fxMat: MeshBasicNodeMaterial;
 }
@@ -229,31 +238,29 @@ let assets: Assets | null = null;
 
 function getAssets(): Assets {
   if (assets) return assets;
-  const bodyMat = createCreatureMaterial({
+  const mats = createCreatureToonMaterials({
     name: 'creature-inkling',
-    glowColor: '#ff2a14',
-    glowGain: 5,
-    rimColor: '#ff2d55',
-    rimGain: 0.2,
-    rimPower: 3,
-    emberColor: '#ff4a1a',
     height: 0.95,
     dissolveScale: 1.3,
-    surface: (i, b) => {
-      const t = triplanar(i.p, i.n, 2.2, i.seed.mul(3));
+    emberColor: '#ff4a1a',
+    surface: (i) => {
       const skin = i.surf.w;
-      const veins = smoothstep(0.07, 0.0, t.a).mul(smoothstep(0.35, 0.7, t.r)).mul(skin);
+      const glowing = step(0.5, i.surf.z);
+      const t = triplanar(i.p, i.n, 1.1, i.seed.mul(3));
+      const width = float(0.12);
+      const aa = fwidth(t.a).max(1e-4);
+      const veins = smoothstep(width.add(aa), width.sub(aa), t.a).mul(smoothstep(0.46, 0.52, t.r)).mul(skin);
       const pulse = sin(time.mul(3.1).add(i.seed.mul(17)).add(i.p.y.mul(9))).mul(0.35).add(0.65);
-      const mottle = mix(float(0.75), float(1.25), t.g);
+      const look = mixLook(mixLook(lookNodes(LOOK.bone), lookNodes(LOOK.hide), skin), lookNodes(LOOK.glow), glowing);
       return {
-        ...b,
-        albedo: b.albedo.mul(mix(float(1), mottle, skin)),
-        roughness: b.roughness.add(t.b.sub(0.5).mul(0.2)),
-        emissive: b.emissive.add(vec3(1, 0.12, 0.06).mul(veins.mul(pulse).mul(0.9))),
+        albedo: mix(i.color, vcol('#8a1026'), veins),
+        emissive: vcol('#ff2a14').mul(i.surf.z.mul(5)).add(vcol('#ff1e10').mul(veins.mul(pulse).mul(1.1))),
+        look,
+        outlineWidth: mix(float(1), float(0.4), glowing),
       };
     },
   });
-  assets = { body: bodyGeometry(), bodyMat, fx: createFxGeometry(FX), fxMat: createFxMaterial(FX) };
+  assets = { body: bodyGeometry(), bodyMat: mats.body, outlineMat: mats.outline, fx: createFxGeometry(FX), fxMat: createFxMaterial(FX) };
   return assets;
 }
 
@@ -261,6 +268,7 @@ export function disposeInklingAssets(): void {
   if (!assets) return;
   assets.body.dispose();
   assets.bodyMat.dispose();
+  assets.outlineMat.dispose();
   assets.fx.dispose();
   assets.fxMat.dispose();
   assets = null;
@@ -285,6 +293,7 @@ export function createInkling(): CharacterVisual {
   rig.mesh.userData[FX_KEY] = fxData;
   rig.mesh.userData[GLOW_KEY] = glowData;
   root.add(rig.mesh);
+  const releaseOutline = attachCreatureOutline(rig, a.body, a.outlineMat, false);
 
   const runes = new RuneOrbit(seed * Math.PI * 2, 2.4);
   const fx = new Mesh(a.fx, a.fxMat);
@@ -462,6 +471,7 @@ export function createInkling(): CharacterVisual {
     root,
     update,
     dispose: () => {
+      releaseOutline();
       rig.dispose();
       fx.removeFromParent();
     },

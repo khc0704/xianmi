@@ -99,6 +99,17 @@ def to_object(p, mats):
     return obj
 
 
+def hair_anchors(skull, fractions):
+    spine = np.asarray(skull.tail)
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(spine, axis=0), axis=1))])
+    gl = lambda p: [float(v) for v in to_gltf(p)]
+    out = {'hair': gl(skull.tie)}
+    for k, f in enumerate(fractions, 1):
+        out[f'hair_{k}'] = gl([np.interp(f * arc[-1], arc, spine[:, i]) for i in range(3)])
+    out['hair_spine'] = [gl(p) for p in spine]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description='Dress the anime lead: refitted garments with flat toon textures, anime hair and crown.')
     ap.add_argument('body', help='anime rest GLB (anime/body.py)')
@@ -145,7 +156,7 @@ def main():
     objs = [to_object(p, mats) for p in pieces]
     build.export(a.out, objs)
     with open(a.anchors, 'w') as f:
-        json.dump({'hair': [float(v) for v in to_gltf(skull.tie)]}, f)
+        json.dump(hair_anchors(skull, design['hair_chain']), f)
     report = {
         'garments': sum(p.tris() for p in pieces if p.mat == 'outfit' and p.bind[0] not in (5, 6)),
         'head_gear': sum(p.tris() for p in pieces if p.mat == 'outfit' and p.bind[0] in (5, 6)),
