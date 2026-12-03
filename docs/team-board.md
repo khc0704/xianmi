@@ -13,7 +13,7 @@
 | 戰鬥操作、整合、卡肉、傷害數字、HUD（邏輯） | 客戶端 #1 | M1 | `game/`、`input/*.ts`、`ui/*.ts`、`platform/`、`main.ts` | 完成（觸控 36 項、桌機輸入、定位檢查通過） | `handoff/client-combat.md` |
 | 戰鬥鏡頭構圖、飄字安全區 | 客戶端 #1 | M1 | `game/camera.ts`、`game/`、`ui/damage-numbers.ts` | 完成（固定 40°、角色佔畫面 13%、角度不變有測試） | `handoff/client-camera.md` |
 | 合成音效 | 客戶端 #2 | M1 | `audio/` | 完成（待監製試聽：`lab/audio.html`） | `handoff/client-audio.md` |
-| UI 視覺設計（字體、紋飾、HUD、技能圖示、觸控按鈕） | 客戶端 #3（UI 設計師） | M1 | `ui/*.css`、`ui/theme.css`、`ui/art/`、`ui/icons.ts` 圖示、`ui/lab/`、`input/touch.css` | 進行中 | `handoff/ui-design.md` |
+| UI 視覺設計（字體、紋飾、HUD、技能圖示、觸控按鈕） | 客戶端 #3（UI 設計師） | M1 | `ui/*.css`、`ui/theme.css`、`ui/art/`、`ui/icons.ts` 圖示、`ui/lab/`、`input/touch.css` | 完成（HUD、技能圖示、觸控、橫幅、字體）；桌機技能列尚未接入 `input/input.ts` | `handoff/ui-design.md` |
 | 劍 × 雷戰鬥模擬、怪物 AI | 戰鬥 #1 | M1 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | PvP 地基：延遲補償、陣營規則、控制遞減 | 戰鬥 #1 | M3 | `packages/shared/src/combat/` | 完成 | `handoff/combat-sim.md` |
 | 挂機自動戰鬥 AI | 戰鬥 #1 | M2 | `packages/shared/src/combat/autoplay*.ts` | 完成（挂機 14 項測試、推擠、自動鎖定；shared 199 測試） | `handoff/combat-sim.md` |

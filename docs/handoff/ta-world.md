@@ -35,7 +35,7 @@
 - 文件：`docs/tech/rendering.md`（取代 `ink-rendering.md`，舊檔已刪）。
 - D-040 障礙：`packages/shared/src/zones/plateau.ts` 新增 `PLATEAU_PROPS`（牌坊、亭、7 盞石燈、6 顆大岩、16 松、5 桃、9 竹）、`PLATEAU_OBSTACLES`、`obstacleDistance`、`GATE_PILLAR_OFFSET`；`walkableDistance` 與 `isLand` 都納入障礙。渲染端改讀這份資料（單一來源）。測試在 `plateau.test.ts`（障礙被挖掉、`keepOnWalkable` 擋住、出生點與仙台中央淨空、障礙在平台上且不在水裡）。combat golden 沒變。
   M0 的崖緣小岩移到可行走邊界外；湖邊小岩與樹旁小岩已移除；擋在牌坊柱前的那盞石燈已移除。崖緣 GLB 岩改放在崖緣外 0.2–1.1 m。
-- GLB「木箱」修正：所有 GLB 都是 int16 量化座標，`loadModel` 套節點矩陣前先轉 float（之前大於 1 m 的模型被夾成方塊）。`rock_07`（偏紅褐）不再使用。
+- GLB「木箱」修正：所有 GLB 都是 int16 量化座標，`loadModel` 套節點矩陣前先轉 float（之前大於 1 m 的模型被夾成方塊）。`rock_07`（偏紅褐）不再使用；仙台外圍 6 顆大岩統一用 `stone_01`（直立，草叢裡看得到）。
 - 樹冠遮擋：擋在鏡頭與玩家之間的樹冠以抖動透出（`flora.ts` `revealFocus`）。
 - 喀斯特石柱最近一圈推到崖外 26–48 m 並壓低。
 - `lookdev` 的 `cam=game|flight` 已改成 40° / FOV 38° / 16.3 m（飛行 ×1.35）。

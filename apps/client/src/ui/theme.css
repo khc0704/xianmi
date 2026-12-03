@@ -123,6 +123,7 @@
   --xm-art-rune-lit: url('./art/rune-lit.svg');
   --xm-art-octagon: url('./art/slot-octagon.svg');
   --xm-art-banner: url('./art/banner-stroke.svg');
+  --xm-art-gem: url('./art/gem.svg');
 }
 
 .xm-panel {

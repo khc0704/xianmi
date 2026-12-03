@@ -427,7 +427,10 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: var(--xm-art-banner) center / 100% 100% no-repeat;
+  background:
+    var(--xm-art-gem) 50% 19.5% / auto 8% no-repeat,
+    var(--xm-art-gem) 50% 80.5% / auto 8% no-repeat,
+    var(--xm-art-banner) center / 100% 100% no-repeat;
   opacity: 0;
   transform: scaleX(0.3);
   transition:
