@@ -110,12 +110,15 @@ def hem_rim(P, lm, t, axis_rows=True):
     return np.concatenate([P, rim[None]], 0)
 
 
-def robe_skirt(body, lm, sk):
+ROBE_FLARE = (0.07, 0.12, 0.13)
+
+
+def robe_skirt(body, lm, sk, flare=ROBE_FLARE, binds=(SIDE_L, SIDE_L)):
     theta_s = np.radians(93)
     pieces = []
-    for name, lo, hi, bind in (('robe_skirt_f', VENT, theta_s, SIDE_L), ('robe_skirt_b', theta_s, np.pi - VENT, SIDE_L)):
+    for name, lo, hi, bind in (('robe_skirt_f', VENT, theta_s, binds[0]), ('robe_skirt_b', theta_s, np.pi - VENT, binds[1])):
         cols = 12
-        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.07, 0.12, 0.13), 11)
+        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), flare, 11)
         P = hem_rim(P, lm, 0.006)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         rectify_uv(p)
@@ -127,11 +130,11 @@ def robe_skirt(body, lm, sk):
     return pieces
 
 
-def robe_vent_linings(body, lm, sk):
+def robe_vent_linings(body, lm, sk, flare=ROBE_FLARE):
     width = np.radians(12)
     pieces = []
     for name, lo, hi, bind in (('robe_lining_f', 0.0, width, PANEL_F), ('robe_lining_b', np.pi - width, np.pi, PANEL_B)):
-        P, T = sk.surface(lm.hip, lm.ankle + 0.07, lm.ankle + 0.025, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, 3), (0.003, 0.012), (0.07, 0.12, 0.13), 9)
+        P, T = sk.surface(lm.hip, lm.ankle + 0.07, lm.ankle + 0.025, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, 3), (0.003, 0.012), flare, 9)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         rectify_uv(p)
         p.orient(body)
@@ -445,12 +448,12 @@ def bracers(body, lm):
     return [p]
 
 
-def build(body, sleeve_volume=1.0):
+def build(body, sleeve_volume=1.0, robe_flare=ROBE_FLARE, robe_binds=(SIDE_L, SIDE_L)):
     lm = Landmarks(body)
     sk = Skirt(body, lm)
     pieces = []
-    pieces += robe_skirt(body, lm, sk)
-    pieces += robe_vent_linings(body, lm, sk)
+    pieces += robe_skirt(body, lm, sk, robe_flare, robe_binds)
+    pieces += robe_vent_linings(body, lm, sk, robe_flare)
     pieces += coat_skirt(body, lm, sk)
     pieces += sash(body, lm, sk)
     pieces += trousers(body, lm)

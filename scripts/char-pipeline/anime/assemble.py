@@ -6,11 +6,14 @@ import sys
 import bpy
 import bmesh
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, '..'))
 
+import paint  # noqa: E402
 import skin  # noqa: E402
 from ual import weight_matrix, write_weights  # noqa: E402
 
@@ -108,6 +111,96 @@ def face_normals(me, N, design, head):
     return out / np.linalg.norm(out, axis=1, keepdims=True), {'centre': centre.tolist(), 'radii': radii.tolist()}
 
 
+def hair_normals(me, N, design, ellipsoid, top):
+    co = np.zeros((len(me.vertices), 3))
+    me.vertices.foreach_get('co', co.ravel())
+    hair = vertex_mask(me, polygon_groups(me) == 'toon_hair')
+    centre = np.array(ellipsoid['centre'])
+    radii = np.array(ellipsoid['radii']) + design['hair_shell']
+    E = (co - centre) / radii ** 2
+    E /= np.linalg.norm(E, axis=1, keepdims=True)
+    z = co[:, 2] - centre[2]
+    w = np.clip((z + 0.07) / 0.06, 0, 1) * np.clip((top + 0.012 - co[:, 2]) / 0.012, 0, 1) * design['hair_normal_blend']
+    w[~hair] = 0.0
+    out = N * (1 - w[:, None]) + E * w[:, None]
+    return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def group_tree(me, co, groups, wanted):
+    polys = [list(p.vertices) for p, g in zip(me.polygons, groups) if g in wanted]
+    return BVHTree.FromPolygons([Vector(c) for c in co], polys)
+
+
+def cone(axis, spread, n=8):
+    axis = np.asarray(axis, float) / np.linalg.norm(axis)
+    helper = np.array([1.0, 0.0, 0.0])
+    a = np.cross(axis, helper)
+    a /= np.linalg.norm(a)
+    b = np.cross(axis, a)
+    dirs = [axis]
+    for k in range(n):
+        t = 2 * np.pi * k / n
+        d = axis + np.tan(spread) * (np.cos(t) * a + np.sin(t) * b)
+        dirs.append(d / np.linalg.norm(d))
+    return dirs
+
+
+def occlusion(P, Nrm, mask, tree, light, reach, spread):
+    out = np.zeros(mask.shape, np.float32)
+    dirs = cone(light, spread)
+    for y, x in zip(*np.nonzero(mask)):
+        o = Vector(P[y, x] + Nrm[y, x] * 0.002)
+        hit = 0.0
+        for d in dirs:
+            loc, _, _, dist = tree.ray_cast(o, Vector(d), reach)
+            if loc is not None:
+                hit += 1.0 - 0.5 * (dist / reach)
+        out[y, x] = hit / len(dirs)
+    return out
+
+
+def contact_shadow(me, co, N, groups, group, casters, design, select, light, reach, spread, strength):
+    mat = next(m for m in me.materials if group_of(m.name) == group)
+    img = next(n.image for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE')
+    rgba = paint.pixels(img)
+    h, w = rgba.shape[:2]
+    me.calc_loop_triangles()
+    uv = me.uv_layers.active.data
+    tris = [t for t in me.loop_triangles if groups[t.polygon_index] == group]
+    tri_uv = np.array([[uv[i].uv[:] for i in t.loops] for t in tris])
+    tri_v = np.array([list(t.vertices) for t in tris])
+    P, owner = paint.rasterize((w, h), tri_uv, co[tri_v])
+    Nrm, _ = paint.rasterize((w, h), tri_uv, N[tri_v])
+    Nrm /= np.maximum(np.linalg.norm(Nrm, axis=-1, keepdims=True), 1e-6)
+    mask = (owner >= 0) & select(P)
+    occ = occlusion(P, Nrm, mask, group_tree(me, co, groups, casters), light, reach, spread)
+    occ = paint.blur(occ, 3) * (owner >= 0)
+    shade = paint.hex_srgb(design['colors'][f'{group[5:]}_shade'])
+    k = np.clip(occ * 1.6, 0, 1)[..., None] * strength
+    rgba[..., :3] = rgba[..., :3] * (1 - k) + rgba[..., :3] * shade * k
+    name = img.name
+    img.name = name + '_source'
+    painted = paint.to_image(name, rgba)
+    for m in me.materials:
+        for n in m.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image == img:
+                n.image = painted
+    return {'texels': int(mask.sum()), 'shadowed': int((k[..., 0] > 0.05).sum())}
+
+
+def paint_contact_shadows(me, N, design, head):
+    co = np.zeros((len(me.vertices), 3))
+    me.vertices.foreach_get('co', co.ravel())
+    groups = polygon_groups(me)
+    eye_z = float(np.mean([e[1] for e in head['eyes']]))
+    chin = head['chin']
+    forehead = contact_shadow(me, co, N, groups, 'toon_face', ('toon_hair',), design,
+                              lambda P: P[..., 2] > eye_z - 0.03, (0.0, -1.0, 1.1), 0.045, np.radians(8), 0.75)
+    neck = contact_shadow(me, co, N, groups, 'toon_skin', ('toon_face', 'toon_hair'), design,
+                          lambda P: (P[..., 2] > chin - 0.12) & (P[..., 2] < chin + 0.02) & (np.abs(P[..., 0]) < 0.09), (0.0, -0.6, 1.0), 0.14, np.radians(12), 0.9)
+    return {'forehead': forehead, 'neck': neck}
+
+
 def outline_width(me, head):
     groups = polygon_groups(me)
     width = np.ones(len(me.vertices))
@@ -181,7 +274,9 @@ def main():
     write_weights(body, W, skin.BONES)
 
     N = vertex_normals(me)
+    report['contact_shadows'] = paint_contact_shadows(me, N, design, rest['head'])
     shaded, report['face_ellipsoid'] = face_normals(me, N, design, rest['head'])
+    shaded = hair_normals(me, shaded, design, report['face_ellipsoid'], rest['head']['top'])
     write_attributes(body, welded_normals(me, N), outline_width(me, rest['head']))
     me.normals_split_custom_set_from_vertices([tuple(n) for n in shaded])
     shades = {'toon_skin': design['colors']['skin_shade'], 'toon_face': design['colors']['face_shade'], **design['shade']}

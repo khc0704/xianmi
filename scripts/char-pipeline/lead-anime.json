@@ -1,88 +1,104 @@
 {
- "name": "lead-anime",
- "source": "base_male",
- "height": 1.84,
- "proportions": {
-  "leg": 1.1,
-  "shoulder": 1.4,
-  "chest": 1.05,
-  "head": 0.98
- },
- "expression": {
-  "8": 0.55,
-  "18": 0.75
- },
- "face_materials": {
-  "toon_face": [
-   "Face_00_SKIN"
+  "name": "lead-anime",
+  "source": "base_male",
+  "height": 1.84,
+  "proportions": {
+    "leg": 1.1,
+    "shoulder": 1.4,
+    "chest": 1.05,
+    "head": 0.98
+  },
+  "expression": {
+    "8": 0.3,
+    "10": 0.1,
+    "18": 0.2,
+    "34": 0.3
+  },
+  "face_materials": {
+    "toon_face": [
+      "Face_00_SKIN"
+    ],
+    "toon_eye": [
+      "EyeWhite_00_EYE"
+    ],
+    "toon_brow": [
+      "FaceBrow_00_FACE",
+      "FaceEyelash_00_FACE",
+      "FaceEyeline_00_FACE"
+    ]
+  },
+  "eye_layers": [
+    "EyeIris_00_EYE",
+    "EyeHighlight_00_EYE"
   ],
-  "toon_eye": [
-   "EyeWhite_00_EYE"
+  "body_materials": {
+    "toon_skin": [
+      "Body_00_SKIN"
+    ]
+  },
+  "colors": {
+    "brow": "#2B2633",
+    "lash": "#221C26",
+    "mouth": "#8E4B42",
+    "iris": [
+      "#1A0E0A",
+      "#4A2412",
+      "#9A5418",
+      "#D9952E",
+      "#F7D68A"
+    ],
+    "skin_shade": "#F0C0BA",
+    "face_shade": "#F4C8C0"
+  },
+  "skin_texture": 512,
+  "palette": {
+    "inner_white": "#F4F1EA",
+    "robe_celadon": "#A8D9C6",
+    "coat_teal": "#1E6B6A",
+    "coat_band": "#114246",
+    "robe_band": "#6AAE98",
+    "brocade": "#1F3148",
+    "gold_trim": "#EBC263",
+    "leather_dark": "#3E2C25",
+    "leather_brown": "#71492F",
+    "bronze": "#C08F4C",
+    "silver": "#E2E5EE",
+    "jade": "#5CC6A2",
+    "cord_red": "#CC3A3F",
+    "trousers": "#2B3142",
+    "wrap_cloth": "#4B4744",
+    "boot": "#2B2427",
+    "tassel": "#D23B40"
+  },
+  "outfit_ao": "#4A5590",
+  "outfit_line_px": 2.5,
+  "hair": {
+    "root": "#191C27",
+    "body": "#262C3D",
+    "tip": "#33405A",
+    "light": "#4A5B7C",
+    "dark": "#11131B"
+  },
+  "shade": {
+    "toon_hair": "#9A9CC4",
+    "toon_cloth": "#B4B6DE",
+    "toon_leather": "#A8A6C6",
+    "toon_metal": "#A3A2C8",
+    "toon_jade": "#A8C8CF"
+  },
+  "sleeve_volume": 0.4,
+  "robe": {
+    "flare": [
+      0.04,
+      0.07,
+      0.08
+    ],
+    "panels": true
+  },
+  "hair_shell": [
+    0.02,
+    0.02,
+    0.02
   ],
-  "toon_brow": [
-   "FaceBrow_00_FACE",
-   "FaceEyelash_00_FACE",
-   "FaceEyeline_00_FACE"
-  ]
- },
- "eye_layers": [
-  "EyeIris_00_EYE",
-  "EyeHighlight_00_EYE"
- ],
- "body_materials": {
-  "toon_skin": [
-   "Body_00_SKIN"
-  ]
- },
- "colors": {
-  "brow": "#2B2633",
-  "lash": "#221C26",
-  "mouth": "#8E4B42",
-  "iris": [
-   "#1A0E0A",
-   "#4A2412",
-   "#9A5418",
-   "#D9952E",
-   "#F7D68A"
-  ],
-  "skin_shade": "#F0C0BA",
-  "face_shade": "#F4C8C0"
- },
- "skin_texture": 512,
- "palette": {
-  "inner_white": "#F4F1EA",
-  "robe_celadon": "#A8D9C6",
-  "coat_teal": "#1E6B6A",
-  "coat_band": "#114246",
-  "robe_band": "#6AAE98",
-  "brocade": "#1F3148",
-  "gold_trim": "#EBC263",
-  "leather_dark": "#3E2C25",
-  "leather_brown": "#71492F",
-  "bronze": "#C08F4C",
-  "silver": "#E2E5EE",
-  "jade": "#5CC6A2",
-  "cord_red": "#CC3A3F",
-  "trousers": "#2B3142",
-  "wrap_cloth": "#4B4744",
-  "boot": "#2B2427",
-  "tassel": "#D23B40"
- },
- "outfit_ao": "#4A5590",
- "outfit_line_px": 2.5,
- "hair": {
-  "root": "#191C27",
-  "body": "#262C3D",
-  "tip": "#33405A",
-  "light": "#4A5B7C",
-  "dark": "#11131B"
- },
- "shade": {
-  "toon_hair": "#9A9CC4",
-  "toon_cloth": "#B4B6DE",
-  "toon_leather": "#A8A6C6",
-  "toon_metal": "#A3A2C8",
-  "toon_jade": "#A8C8CF"
- },
- "sleeve_volume": 0.4
+  "hair_normal_blend": 1.0
 }

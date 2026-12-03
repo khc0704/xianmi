@@ -167,7 +167,7 @@ def cap(sk):
 def sweep_locks(sk, rng):
     base, axis = sk.knot()
     out = []
-    for k, deg in enumerate((-162, -128, -96, -66, -40, 40, 66, 96, 128, 162)):
+    for k, deg in enumerate((-158, -118, -80, -44, 44, 80, 118, 158)):
         az = np.radians(deg + rng.uniform(-5, 5))
         el0 = sk.elevation(az, keyed(az, HAIRLINE) + 0.004)
         start = sk.dir(az, el0)
@@ -176,10 +176,10 @@ def sweep_locks(sk, rng):
         n = 10
         for t in np.linspace(0, 1, n):
             d = normalize(start * (1 - t) + end * t)
-            off = 0.005 + 0.011 * smoothstep(0.0, 0.3, t) + 0.003 * np.sin(np.pi * t)
+            off = 0.004 + 0.011 * smoothstep(0.0, 0.3, t) + 0.0015 * np.sin(np.pi * t)
             pts.append(sk.at(np.arctan2(d[0], -d[1]), np.arcsin(np.clip(d[2], -1, 1)), off))
         pts = np.array(pts)
-        w = (0.024 + 0.006 * rng.random()) * taper(n, root=0.6, peak=0.3, tip_power=1.0)
+        w = (0.03 + 0.006 * rng.random()) * taper(n, root=0.6, peak=0.3, tip_power=1.0)
         th = 0.0028 * taper(n, root=0.4, peak=0.3)
         out.append(lens(f'hair_sweep_{k}', pts, w, th, pts - sk.center, k % COLUMNS, cross=6, bend=0.18))
     return out

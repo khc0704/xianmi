@@ -413,7 +413,9 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 ### body（`anime/body.py`）
 
 - 匯入 VRM（`bone_heuristic='TEMPERANCE'`），只留 `Body` 與 `Face`；丟掉 VRoid 的頭髮、衣服、嘴內、`EyeExtra`。
-- 表情烘進基底：`expression` 是 glTF morph target 索引 → 權重（目前 8 號眉 0.55、18 號眼 0.75，偏堅定的眼神）。
+- 表情烘進基底：`expression` 是 glTF morph target 索引 → 權重。總監要「沉著自信」：8 號 BRW_Angry 0.3（眉平、眉尾微揚）、
+  10 號 BRW_Surprised 0.1、18 號 EYE_Angry 0.2（眼睛不要瞇）、34 號 MTH_Fun 0.3（嘴角一點笑意）。名稱在 VRM GLB 的
+  `meshes[].primitives[0].extras.targetNames`；Blender 裡叫 `target_N`。
 - 眼睛：在眼白的 UV 上逐像素還原 3D 位置，沿臉的前方射線找虹膜、高光層並取樣，合成一張不透明的眼睛貼圖
   （`toon_eye` 不用 alpha）；虹膜用亮度做漸層對應（`colors.iris`，琥珀色）。
 - 臉部貼圖：去掉下唇的白色高光點、把嘴線改成 `colors.mouth`、壓低眼周的紅暈。
@@ -427,15 +429,18 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 
 - 版型沿用 `garments/`（§10）。動漫身材較窄，所以：袖子 `sleeve_volume` 0.4（`outfit.build` 的參數，寫實版是 1）、
   肩甲改用相對上臂的 `PAULDRON` 參數並全部用深色皮革＋銅邊（`accessories.build` 的 `lames` 參數）。
+- 內袍下襬：`robe.flare` [0.04, 0.07, 0.08]（寫實版 `ROBE_FLARE` 是 [0.07, 0.12, 0.13]），`robe.panels: true` 讓前、後片
+  綁 `robe_f` / `robe_b`（寫實版依左右綁 `skirt_l` / `skirt_r`）。窄下襬蓋住褲管，站姿是一條長直的輪廓，不再像喇叭褲。
 - `ToonShader` 繼承寫實版 `Shader`，只換底層：布料、皮革是 `palette` 的平塗色；金屬用法線分出亮、暗兩階；
   玉有一點高光；腰封是深藍底配金色小菱紋。跑各部件上色函式時，`flat_noise()` 把 `shading` 的雜訊函式暫時換成常數，
   所以寫實版的雲紋、滾邊、鉚釘等圖案都直接變成平塗。
 - 描線：圖集上每個布片的邊（UV 島邊緣，排除鏡射片的中線）畫 `outfit_line_px` 寬的深色線；雲紋帶內緣也畫線。
   線色是底色乘冷色調再壓暗，不是純黑。
 - AO 只做淡淡的色偏（`outfit_ao`，最多 22%），不把光影畫進底色。
-- 頭髮：透鏡截面的封閉髮束（上面凸、下面平一點、兩側收尖）。髮帽 → 後梳髮束 → 瀏海（含一縷垂到眼前的）→
-  鬢髮 → 髮髻 → 8 束馬尾（綁 `hair` 布料骨，`_XM_RAMP` 從髮根漸增）。髮色貼圖是深藍黑的程序化髮絲。
-- 銀冠（髮冠＋前板）與玉頭簪做成外裝部件（`toon_metal` / `toon_jade`，走外裝圖集），綁 HEAD。
+- 頭髮：透鏡截面的封閉髮束（上面凸、下面平一點、兩側收尖）。髮帽 → 8 束貼頭的後梳髮束（寬、浮高低，頭頂不碎）→
+  瀏海（含一縷垂到眼前的）→ 每側 3 縷鬢髮（前、後、耳前）→ 髮髻 → 8 束馬尾（綁 `hair` 布料骨，`_XM_RAMP` 從髮根漸增）。
+  髮色貼圖是深藍黑的程序化髮絲。
+- 銀冠（髮箍＋圓弧前板＋0.1 m 頭簪＋玉珠）做成外裝部件（`toon_metal` / `toon_jade`，走外裝圖集），綁 HEAD。
 - 輸出 `anchors.json`：`hair` 布料骨移到馬尾綁點。
 
 ### assemble（`anime/assemble.py`）
@@ -445,12 +450,17 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
 - `COLOR_0.r`：描線寬度。皮膚 1、臉 0.8、頭髮 0.9、布 1、金屬 0.7、玉 0.6、眼睛與眉毛 0；眼睛 2–4 cm、嘴 1.2–2.7 cm
   內漸弱到 0，避免反向外殼在眼窩、嘴角穿出。
 - 臉部法線：從頭部截面量出的橢球（中心在眼睛上方 1 cm）算法線，下巴以下 2–5.5 cm 漸變回原法線，接脖子不留縫。
-- 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade`、`colors.face_shade` 與 `shade.*`。
+- 頭髮法線：髮帽與頭頂髮束的法線換成「臉部橢球＋`hair_shell`」的橢球法線（`hair_normal_blend` 1.0，從橢球中心下方 7 cm
+  漸入、髮冠高度以上漸出），讓 toon 的光環在頭頂連成一條帶，而不是每束各一段。
+- 接觸陰影直接畫進底色（toon 材質沒有投影）：把貼圖像素還原成 3D 位置，朝固定光向射 9 條錐狀光線（BVH），
+  命中就往 `extras.shade` 色混。瀏海 → 額頭（光向 (0,−1,1.1)、射程 4.5 cm、強度 0.75），臉與頭髮 → 脖子
+  （光向 (0,−0.6,1)、射程 14 cm、強度 0.9）。修改過的圖要換成新的打包影像（`paint.to_image`）才會被匯出。
+- 材質 `extras.shade`（陰影色，乘在底色上）：`colors.skin_shade` #F0C0BA、`colors.face_shade` #F4C8C0 與 `shade.*`。
 - `finish.mjs` 讓 `toon_brow`、`toon_hair` 維持 `MASK`（0.5），其他材質一律 `OPAQUE`。
 
 ### 預算與現況
 
-- LOD0 約 19.6k 面（身體約 5.1k、衣服約 8.5k、頭髮約 6k），LOD1 約 8.8k；檔案約 0.66 MB；4 張貼圖
+- LOD0 19,840 面（身體 5,136、衣服 8,052、頭飾 492、頭髮 6,160），LOD1 8,918；檔案約 0.67 MB；4 張貼圖
   （skin 512²、head 1024²、outfit 1024²、hair 512×1024），符合技術美術 #5 的上限（最多 6 張 baseColor）。
 
 ### 坑
@@ -459,4 +469,7 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead-anime [--tris=
   （所以叫 `tresses.py`、`dress.py`）。
 - VRoid 臉的網格只有頭的前半；量頭的大小要用頭部的身體截面，不能用臉的外框。
 - glTF 匯出不會轉換自訂屬性的座標軸：`_XM_OUTLINE` 要自己先轉成 glTF 軸。
+- 用 `pixels` 改過的 Blender 影像匯出時仍是原本打包的位元組；要建新影像重新接到材質。
+- toon 的頭髮光環（`toon-material.ts`）帶有沿方位角的髮絲雜訊（±0.11，光環帶寬約 ±0.04），所以光環一定是鋸齒狀；
+  深色頭髮上光環色是 `mix(base, 淡藍, 0.5)`，看起來偏灰。這兩點是 shader 端，資產端只能讓法線連續。
 
