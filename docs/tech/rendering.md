@@ -10,7 +10,7 @@
 | 階段 | 檔案 | 內容 |
 |---|---|---|
 | 渲染器 | `renderer.ts` | `WebGPURenderer`（WebGL2 備援）、ACES Filmic、曝光 1.0、`PCFShadowMap`（low 關陰影） |
-| 後處理 | `post.ts` | `RenderPipeline`：場景 MRT（`output` + `emissive`）→ 只對自發光 bloom → high 加 GTAO → `renderOutput` 後在顯示空間調色（暖高光 / 青綠陰影 / 飽和度 / 暗角） |
+| 後處理 | `post.ts` | `RenderPipeline`：場景 MRT（`output` + `emissive`）→ bloom（自發光＋場景超過 `highlightKnee` 的亮部）→ medium / high 加 GTAO → `renderOutput`（ACES）後在顯示空間調色（暖高光 / 青綠陰影 / 輕 S 曲線 / 飽和度 / 暗角）；見 §10 |
 | 天空與 IBL | `sky.ts`、`assets.ts` | 程序化天空（背景用）＋ PMREM 環境光（備援）；HDRI 載入後換成 IBL（不當背景） |
 | 光 | `lighting.ts` | 太陽方向光（陰影框跟著玩家並對齊 texel）＋半球天光 |
 | 霧 | `atmosphere.ts` `applyWorldFog` | 距離霧（空氣透視、向陽暖散射）＋高度霧（高原下方漸變成雲海白） |
@@ -23,7 +23,8 @@
 |---|---|---|---|
 | 陰影 | 無（改用接觸陰影 blob） | 1024²，半徑 22 m | 2048²，半徑 28 m |
 | bloom | 無（沒有後處理） | 有 | 有 |
-| GTAO | 無 | 無 | 有（半解析度） |
+| GTAO | 無 | 有（半解析度、8 樣本） | 有（半解析度、16 樣本） |
+| 陰影柔邊（`shadow.radius`，texel） | — | 2 | 3 |
 | 法線貼圖 | 無（地面、GLB 都拿掉） | 有 | 有 |
 | 草叢 | 70² 叢 / 30 m 方塊，無野花 | 120² / 44 m，26² 野花 | 150² / 52 m，34² 野花 |
 | 崖緣 GLB（岩 / 灌木 / 蕨，不投影） | 12 / 0 / 0 | 20 / 8 / 8 | 36 / 18 / 24 |
@@ -32,12 +33,14 @@
 
 | 旋鈕 | 預設 | 說明 |
 |---|---|---|
-| `bloomStrength` / `bloomRadius` / `bloomThreshold` | 1.15 / 0.55 / 0.05 | bloom 只吃 MRT 的 `emissive`，一般受光表面不會泛光 |
+| `bloomStrength` / `bloomRadius` / `bloomThreshold` | 1.15 / 0.55 / 0.05 | bloom 吃 MRT 的 `emissive`＋場景亮部（下一列） |
+| `highlightBloom` / `highlightKnee` | 0.35 / 1.1 | 場景線性亮度超過 knee 的部分 × 強度送進 bloom（太陽、水面閃點、濕石反光）；一般受光表面約 ≤ 1，不會泛光 |
+| `contrast` | 0.12 | 顯示空間的 smoothstep S 曲線混合量 |
 | `warmHighlights` | 0.5 | 亮部往暖金偏（加法偏移，不會把白雲染黃） |
 | `tealShadows` | 0.6 | 暗部往青綠偏 |
-| `saturation` | 1.08 | |
-| `vignette` | 0.22 | 輕微暗角 |
-| `aoStrength` | 0.75 | 只在 high |
+| `saturation` | 0.96 | ACES 本身會加飽和，這裡稍微收 |
+| `vignette` | 0.2 | 輕微暗角 |
+| `aoStrength` | 0.65 | medium / high |
 
 **MRT 規則（給技術美術 #2、#3）：**
 - `MeshStandardNodeMaterial` / `MeshPhysicalNodeMaterial`：設 `emissiveNode` 就會進 bloom，不用另外處理。
@@ -57,7 +60,7 @@
 
 | 旋鈕 | 預設 | 說明 |
 |---|---|---|
-| `near` / `far` / `max` | 45 / 460 / 0.82 | 距離霧（空氣透視） |
+| `near` / `far` / `max` | 22 / 380 / 0.85 | 指數型空氣透視：`max × (1 − e^(−3 (d − near) / (far − near)))`；出生點畫面頂端約 8%，崖外 80 m 約 30%，200 m 約 65% |
 | `cloudTop` / `cloudBottom` | −10 / −34 | 高度霧：高原以下漸變成雲海色 |
 | `sunScatter` | 0.45 | 視線朝太陽時霧偏暖 |
 
@@ -68,7 +71,7 @@
 - `createSurfaceMaterial(kind, opts)`：直接拿到 `MeshStandardNodeMaterial`（可加 `name`、`side`、`positionNode`、`flatShading`）。
 - `applySurface(material, nodes, bump)`、`mixSurfaces(a, b, t)`、`bumpNormal(height, strength)`。
   **`height` 是 0–1，`bump` 的單位是公尺振幅**；預設見 `defaultBump(kind, scale)`。高度只用中低頻雜訊，否則導數 bump 會出現 2×2 方塊雜點。
-- `waterNodes({ shallow, foam, flow, scale })`、`createWaterMaterial(opts)`：卷動的多層雜訊、淺深色、泡沫。
+- `waterNodes({ shallow, foam, flow, scale })`、`createWaterMaterial(opts)`：卷動的多層雜訊、淺深色、泡沫（舊版水，溪湖已改用 `water.ts`，見 §10）。
 - `surfaceColor(name)`、`surfaceNoiseAt(uv, channel)`、`triNoise(scale, space, projection)`。
 - 貼圖 PBR：`pbrLayer(maps, uv, { tint, normals, normalScale }) → { color, roughness, metalness, ao, normal(切線空間) }`、`pbrTriplanar(maps, 公尺/重複, { tint, normals, normalScale }) → { color, roughness, ao, normal(視空間或 null) }`（世界座標三向投影，法線用 whiteout 混合；給懸崖、石柱、建築這種沒有好 UV 的模型）、`mixLayers`、`layerFromSurface`、`groundUV(公尺/重複)`、`groundNormalView`（平地用，uv = (x, −z)）。
 - `materials.ts` 的 `createInkMaterial` 保留為**受光 PBR 的相容橋接**（舊參數仍可用，`roughness` 新增）。新程式請直接用 `surfaces.ts`。
@@ -79,7 +82,7 @@
 天空 `skyZenith` `skyHorizon` `cloud` `cloudShade` `haze` `sun` `sunGlow` `hemiSky` `hemiGround`；
 草地 `grass` `grassLush` `grassDry` `grassTip`；土 `earth` `path`；岩 `rock` `rockDark` `moss`；
 樹 `bark` `barkDark` `needle` `needleLight` `bamboo` `bambooDark` `leaf` `blossom` `blossomDeep`；
-水 `water` `waterDeep` `foam`；寺 `templeStone` `templeStoneDark` `roofTile` `lacquer` `gold` `lanternGlow`；
+水 `water` `waterDeep` `foam`（瀑布用）、`riverDeep` `riverShallow` `riverFoam`（溪湖，§10）；寺 `templeStone` `templeStoneDark` `roofTile` `lacquer` `gold` `lanternGlow`；
 野花 `flowerWhite` `flowerYellow` `flowerViolet` `flowerPink`。
 元素發光 `ELEMENT_GLOW_HEX`（與美術方向表一致）、敵方預警 `TELEGRAPH_HEX`。
 
@@ -134,7 +137,7 @@
 
 （出生點預設鏡頭、第 10 幀；GLB 是非同步載入，數字會隨載入進度略增。`lookdev` 也會在第 45 幀再印一次。）
 
-實際遊戲出生點（1280×720、medium、HUD 讀數、素材載入完）：第三輪前 84 draws；第三輪後見 `docs/handoff/ta-world.md`（仙台道具合併烘焙後反而省下 draw）。
+實際遊戲出生點（HUD 讀數、素材載入完）：桌面 medium 第三輪前 84 draws → 後 80 draws / 98 萬面；手機 medium 87 / 107 萬；桌面 low 42 / 44 萬。仙台道具合併烘焙省下的 draw 付了石碑、旗幡、鼎、香煙、落花與北岩台。
 大宗是草叢（medium 120² × 4 葉 × 6 面 ≈ 35 萬）與 GLB 道具（每個約數千到一萬面）。手機若不夠快，先降 `GRASS_TIERS` 與 `rim-props.ts` 的 `KINDS[].count`。
 
 ## 9. 陷阱
@@ -151,3 +154,28 @@
 - 仙台道具是合併烘焙的世界座標網格：材質裡別用 `positionLocal` 當物件座標；要分區請用頂點 `ink`。
 - 北岩台的碰撞是 `TERRACE_LOBES` 的圓；改岩台形狀要同時改 shared 的圓與 `terrace.ts` 的高度表，並跑 `plateau.test.ts`。
 - `lookdev.html` 參數：`cam=game|flight`（40° / FOV 38° / 16.3 m，飛行 ×1.35）、`at=x,z`、`eye=x,y,z&look=x,y,z`（自由鏡頭）、`quality=`、`scenery=0`、`fly`、`speed`、`yaw`、`t`、`freeze`。
+
+## 10. Look-dev：水、調色、AO、草（技術美術 #3）
+
+> 交接狀態見 `docs/handoff/ta-lookdev.md`。
+
+**溪與湖（`water.ts`，由 `terrain.ts` 的地面 shader 呼叫）：** 水仍是地面材質的一部分（不透明、不多 draw），用水域距離 `wd`（負值在水裡）做出深度。
+- `rippleField(flow)`：程序化 128² 可平鋪「斜率貼圖」（28 個整數波向量的正弦和，r/g = ∂h/∂x、∂h/∂z），兩層不同尺度與方向，以水流速度捲動，再乘一個低頻「平靜區」雜訊。
+- `riverShading({ distance, flow, ripple, bed, obstacles })`：
+  - 深度 `depth ≈ 2.4 × smoothstep(0, 2.2, −wd)` 公尺；透射 `T = exp(−depth × (1.9, 0.85, 0.8))`（紅光最先被吸收）；`body = mix(riverDeep, 河床 × riverShallow, T)` → 岸邊透出河床、偏青綠，中央翠綠。
+  - 河床由呼叫端給：PBR 版用 `grass_path_2` 與 `mossy_rock` 的 diffuse，UV 加上漣漪斜率當折射位移，mip bias 1.5 讓河床柔和。
+  - 反射：漣漪法線算反射向量，取 `skyReflection(r)`（`sky.ts`，無日輪的天空色），Schlick 菲涅耳 × `REFLECTION_GAIN` 1.7 混進 albedo（藝術化，40° 俯角下物理值太弱看不出是水）。真正的 IBL 反射仍由 PBR 處理。
+  - 陽光閃點：用斜率 × 0.5 的「陡」法線再算一次反射，`pow(dot(r, 太陽), 260) × 6` 寫進 `emissiveNode`，會經 bloom 發亮；low 沒有後處理，直接加亮。
+  - 浪花：岸邊 0.7 m 內（強度 0.35）與障礙物（踏石的 footprint，`contact`）處，兩層順流雜訊打散；不再是整條白邊。
+  - 岸上 0.7 m 的濕土帶：顏色 × (1 − 0.4)、粗糙度 × (1 − 0.45)。
+- 手機成本：多 2 次斜率貼圖、2 次河床貼圖、2 次雜訊取樣與幾個 `pow`，沒有額外 draw 或透明疊圖。
+
+**色調映射：** 比較過 ACES / AgX / Khronos Neutral（`screenshots/lookdev/t-*.png`）。AgX 在這個場景偏灰、亮部發白；Neutral 色彩忠實但較平；選 **ACES**（暖、對比好、與 low 的 renderer 設定一致，不必改 `renderer.ts`），再用 `saturation` 0.96 收一點飽和。
+
+**調色（顯示空間）：** 暖高光 `smoothstep(0.4, 0.95, lum)`、冷陰影 `1 − smoothstep(0.04, 0.5, lum)`（都寫成正向 smoothstep）、S 曲線 `contrast`、飽和度、暗角。
+
+**AO：** GTAO 在 medium（半解析度、8 樣本）與 high（半解析度、16 樣本），乘在整個 HDR 上（含直射光，強度 0.65 已收斂）。low 沒有後處理，靠地面資料貼圖的接觸 AO（`terrain.ts` footprint）、草根壓暗、角色接觸陰影。
+
+**陰影：** `PCFShadowMap` 是 5 個 Vogel disk 樣本、每像素旋轉；`shadow.radius`（texel）決定半影寬度：medium 2（約 8 cm）、high 3（約 8 cm）。
+
+**medium 比 high 少了什麼：** 像素比 1.5（high 2）、陰影 1024²／22 m（high 2048²／28 m）、GTAO 8 樣本（high 16）、草與點綴較少、粒子 800（high 3000）、地面散落物 300（high 420）。水、調色、bloom、法線貼圖、空氣透視都與 high 相同。
