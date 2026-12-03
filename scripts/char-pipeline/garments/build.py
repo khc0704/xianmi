@@ -23,7 +23,6 @@ from piece import SURFACES, mirror_x  # noqa: E402
 from shading import Library, Shader, hex_rgb, linear_to_srgb  # noqa: E402
 
 PALETTE = json.load(open(os.path.join(HERE, 'palette.json')))
-OUTFIT_REGION = (0.0, 0.0, 1.0, 1.0)
 START = time.time()
 
 
@@ -271,7 +270,7 @@ def main():
         for p in src:
             if p.uv is None:
                 atlas.unwrap(p)
-        atlas.pack(src, OUTFIT_REGION)
+        atlas.pack(src)
         log('uv packed')
     pieces = finish_geometry(pieces)
     if a.only:

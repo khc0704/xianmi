@@ -111,6 +111,15 @@ def grid(name, P, surf, closed=False, bind=FOLLOW, ramp=None, center_u=True):
     return piece
 
 
+def rectify_uv(piece):
+    ncol = piece.cols if piece.closed else piece.cols - 1
+    corners = ((0, 0), (0, 1), (1, 1), (1, 0))
+    widths = [sum(abs(piece.uv[r * ncol + c][1][0] - piece.uv[r * ncol + c][0][0]) for c in range(ncol)) for r in range(piece.rows - 1)]
+    W = max(widths)
+    piece.uv = [[((c + dc) / ncol * W - W / 2, piece.uv[i][k][1]) for k, (dr, dc) in enumerate(corners)]
+                for i, (r, c) in enumerate((i // ncol, i % ncol) for i in range(len(piece.F)))]
+
+
 def add_rim(P, side, t, closed=False):
     N = grid_normals(P) if not closed else ring_normals(P)
     if side == 'bottom':

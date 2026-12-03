@@ -87,7 +87,7 @@ const COLORS = {
   lacquer: new Color('#a3261d'),
   undercoat: new Color('#2b1a14'),
   incense: new Color('#e4e8ee'),
-  granite: new Color(0.36, 0.315, 0.225),
+  granite: new Color(0.37, 0.31, 0.2),
   bluestone: new Color(0.09, 0.1, 0.105),
 };
 

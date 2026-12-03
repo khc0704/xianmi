@@ -16,8 +16,8 @@ const SEGMENTS = 40;
 const SCREE_ARC: readonly [number, number] = [0.15 * Math.PI, 0.85 * Math.PI];
 const SCREE_PER_LOBE = 10;
 const LEANING_SLABS: readonly (readonly [lobe: number, theta: number])[] = [
-  [0, 1.95],
-  [2, 1.15],
+  [0, 1.75],
+  [2, 2.4],
 ];
 
 interface Column {
@@ -172,9 +172,9 @@ function screeOf(cols: Column[]): BufferGeometry[] {
   for (const [lobe, theta] of LEANING_SLABS) {
     const col = cols.find((c) => c.lobe === lobe);
     if (!col) continue;
-    const out = col.radius * wobble(col, theta, 0.6) + 0.28;
-    const slab = blob(1, [0.78, 0.13, 0.52], 0.3, col.seed * 2.1, 1);
-    pieces.push(place(slab, [col.x + Math.cos(theta) * out, 0.6, col.z + Math.sin(theta) * out], [0, Math.PI - theta, 1.13]));
+    const out = col.radius * wobble(col, theta, 0.4) + 0.36;
+    const slab = blob(1, [0.7, 0.13, 0.42], 0.5, col.seed * 2.1, 1);
+    pieces.push(place(slab, [col.x + Math.cos(theta) * out, 0.4, col.z + Math.sin(theta) * out], [0, Math.PI - theta, 0.8]));
   }
   return pieces;
 }

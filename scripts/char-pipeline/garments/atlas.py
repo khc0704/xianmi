@@ -82,40 +82,26 @@ def unwrap(piece):
     bpy.data.meshes.remove(me)
 
 
-def pack(pieces, region, margin=0.004):
+def pack(pieces, margin=0.002):
     objs = []
+    allv = np.concatenate([np.array([c for f in p.uv for c in f]) * p.density for p in pieces])
+    lo, span = allv.min(0), (allv.max(0) - allv.min(0)).max()
     for p in pieces:
         me = bpy.data.meshes.new(p.name + '_pack')
         me.from_pydata(p.V.tolist(), [], p.F)
         layer = me.uv_layers.new(name='UVMap')
-        flat = np.array([c for f in p.uv for c in f], float) * p.density
+        flat = (np.array([c for f in p.uv for c in f], float) * p.density - lo) / span
         layer.data.foreach_set('uv', flat.ravel())
         obj = bpy.data.objects.new(me.name, me)
         bpy.context.scene.collection.objects.link(obj)
         objs.append(obj)
-    allv = np.concatenate([np.array([c for f in p.uv for c in f]) * p.density for p in pieces])
-    span = (allv.max(0) - allv.min(0)).max()
-    u0, v0, u1, v1 = region
-    for i, (o, p) in enumerate(zip(objs, pieces)):
-        layer = o.data.uv_layers[0]
-        uv = np.empty(len(layer.data) * 2)
-        layer.data.foreach_get('uv', uv)
-        uv = uv.reshape(-1, 2)
-        uv = (uv - uv.min(0)) / span * 0.2
-        if i == 0:
-            uv += np.array([u0, v0])
-        elif i == 1:
-            uv += np.array([u1, v1]) - uv.max(0)
-        else:
-            uv += np.array([(u0 + u1) / 2, (v0 + v1) / 2])
-        layer.data.foreach_set('uv', uv.ravel())
     for o in bpy.context.scene.objects:
         o.select_set(o in objs)
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
     bpy.ops.uv.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(udim_source='ORIGINAL_AABB', rotate=True, rotate_method='CARDINAL', scale=True,
+    bpy.ops.uv.pack_islands(udim_source='CLOSEST_UDIM', rotate=True, rotate_method='CARDINAL', scale=True,
                             margin_method='FRACTION', margin=margin, shape_method='CONCAVE')
     bpy.ops.object.mode_set(mode='OBJECT')
     scale = None

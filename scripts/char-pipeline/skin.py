@@ -15,7 +15,12 @@ from ual import CLOTH_PARENT, UAL_DEFORM, apply_modifier, export_glb, to_blender
 BONES = list(UAL_DEFORM) + list(CLOTH_PARENT)
 PANEL = {1: 'robe_f', 2: 'robe_b', 3: 'skirt_l', 4: 'skirt_r'}
 HAIR, HEAD, RIGID = 5, 6, 7
+LEG_SPREAD = (0.0, 0.11)
+LEG_SHARE = 0.9
 OCCLUDER_MATERIAL = 'outfit'
+HANDS = ('hand_l', 'hand_r')
+HAND_KEEP = 0.3
+PROTECT = ('Head', 'neck_01', *HANDS)
 
 
 def load(path):
@@ -74,10 +79,15 @@ def garment_weights(obj, body):
     bind = np.rint(attribute(obj.data, '_XM_BIND')).astype(int)
     ramp = np.clip(attribute(obj.data, '_XM_RAMP'), 0, 1)
     col = {n: i for i, n in enumerate(BONES)}
+    x = np.array([(obj.matrix_world @ v.co).x for v in obj.data.vertices])
+    leg = LEG_SHARE * np.clip((np.abs(x) - LEG_SPREAD[0]) / (LEG_SPREAD[1] - LEG_SPREAD[0]), 0, 1) ** 2
+    skirt = np.where(x > 0, col['skirt_l'], col['skirt_r'])
     for cls, bone in PANEL.items():
-        rows = bind == cls
+        rows = np.nonzero(bind == cls)[0]
+        share = leg[rows] if bone in ('robe_f', 'robe_b') else np.zeros(len(rows))
         W[rows] *= (1 - ramp[rows])[:, None]
-        W[rows, col[bone]] += ramp[rows]
+        W[rows, col[bone]] += ramp[rows] * (1 - share)
+        W[rows, skirt[rows]] += ramp[rows] * share
     rows = bind == HAIR
     W[rows] = 0
     W[rows, col['Head']] = 1 - ramp[rows]
@@ -129,19 +139,42 @@ def cull_hidden(body, tree, reach):
     return len(dead)
 
 
-def decimate(obj, target, protect, strength):
+def weight_group(obj, name, bones):
+    group = obj.vertex_groups.new(name=name)
+    index = {obj.vertex_groups[b].index for b in bones if b in obj.vertex_groups}
+    for v in obj.data.vertices:
+        w = max((e.weight for e in v.groups if e.group in index), default=0.0)
+        if w > 0:
+            group.add([v.index], w, 'REPLACE')
+    return group.name
+
+
+def collapse(obj, ratio, group, invert, strength):
+    mod = obj.modifiers.new('decimate', 'DECIMATE')
+    mod.ratio = ratio
+    mod.use_symmetry = True
+    mod.symmetry_axis = 'X'
+    mod.use_collapse_triangulate = True
+    mod.vertex_group = group
+    mod.invert_vertex_group = invert
+    mod.vertex_group_factor = strength
+    obj.modifiers.move(obj.modifiers.find('decimate'), 0)
+    apply_modifier(obj, mod)
+
+
+def region_tris(obj, group):
+    gi = obj.vertex_groups[group].index
+    inside = {v.index for v in obj.data.vertices if any(e.group == gi and e.weight > 0.5 for e in v.groups)}
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons if all(i in inside for i in p.vertices))
+
+
+def decimate(obj, target, strength):
     before = tris(obj)
-    if before > target:
-        mod = obj.modifiers.new('decimate', 'DECIMATE')
-        mod.ratio = target / before
-        mod.use_symmetry = True
-        mod.symmetry_axis = 'X'
-        mod.use_collapse_triangulate = True
-        mod.vertex_group = protect
-        mod.invert_vertex_group = True
-        mod.vertex_group_factor = strength
-        obj.modifiers.move(obj.modifiers.find('decimate'), 0)
-        apply_modifier(obj, mod)
+    hands = weight_group(obj, 'hands', HANDS)
+    collapse(obj, 1 - region_tris(obj, hands) * (1 - HAND_KEEP) / before, hands, False, strength)
+    current = tris(obj)
+    if current > target:
+        collapse(obj, target / current, weight_group(obj, 'protect', PROTECT), True, strength)
     return before, tris(obj)
 
 
@@ -173,7 +206,7 @@ def main():
         report['culled_faces'] = cull_hidden(body, occluder(garments), a.reach)
     garment_tris = sum(tris(o) for o in garments)
     report['garments'] = garment_tris
-    report['body_before'], report['body'] = decimate(body, max(a.tris - garment_tris, 4000), 'Head', a.protect)
+    report['body_before'], report['body'] = decimate(body, max(a.tris - garment_tris, 4000), a.protect)
 
     if garments:
         bpy.ops.object.select_all(action='DESELECT')
@@ -191,4 +224,5 @@ def main():
     print(json.dumps(report))
 
 
-main()
+if __name__ == '__main__':
+    main()

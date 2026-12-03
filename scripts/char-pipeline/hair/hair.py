@@ -24,7 +24,7 @@ FRINGE_V = 0.15
 
 
 FRONT_KEYS = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -26), (150, -50), (180, -56)]
-NAPE_KEYS = [(100, 10), (109, -6), (116, -24), (140, -44), (180, -55)]
+NAPE_KEYS = [(100, 10), (106, -8), (112, -27), (135, -47), (180, -58)]
 
 
 def keyed(az, keys):
@@ -452,14 +452,14 @@ def texture(size, palette_rgb):
             if name == 'cap':
                 roots = strands(h, w, int(w * 2.5), rng, base, wave=0.8, start=(0.0, FRINGE_V * 0.7), length=(0.06, 0.18), fade_root=True)
                 tile[..., 3] = np.maximum(smoothstep(0.45, 1.0, v / FRINGE_V)[:, None], roots[..., 3])
-                sheen(tile, rng, 0.5, 0.09, 2.2)
+                sheen(tile, rng, 0.5, 0.09, 1.2)
             else:
-                sheen(tile, rng, 0.35, 0.12, 1.6)
+                sheen(tile, rng, 0.35, 0.12, 1.0)
         elif name.startswith('lock'):
             tile = strands(h, w, int(w * 2.4), rng, base, wave=1.2, clump=3, edge=0.3, tip=smoothstep(1.0, 0.8, v))
-            sheen(tile, rng, 0.22, 0.08, 2.0)
+            sheen(tile, rng, 0.22, 0.08, 1.2)
         else:
             tile = strands(h, w, int(w * 2.6), rng, base, wave=2.5, clump=5, edge=0.22, tip=smoothstep(1.0, 0.85, v))
-            sheen(tile, rng, 0.18, 0.08, 1.8)
+            sheen(tile, rng, 0.18, 0.08, 1.1)
         img[y0:y1, x0:x1] = tile
     return img

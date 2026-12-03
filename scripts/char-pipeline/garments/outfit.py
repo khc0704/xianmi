@@ -1,7 +1,7 @@
 import numpy as np
 
 from fitting import cast, normalize, relax, smoothstep
-from piece import FOLLOW, PANEL_B, PANEL_F, RIGID, SIDE_L, SURF, Piece, grid, half, mirror_cage, mirror_x, resample, subdivide
+from piece import SIDE_L, SURF, Piece, grid, half, mirror_cage, rectify_uv, subdivide
 
 UP = np.array([0.0, 0.0, 1.0])
 FRONT = np.array([0.0, -1.0, 0.0])
@@ -84,6 +84,7 @@ def fold_field(theta, t, k=16, seed=0):
 
 
 FOLD_K, FOLD_SEED = 14, 3
+VENT = 0.006
 
 
 def apply_folds(piece, lm, amp):
@@ -112,11 +113,12 @@ def hem_rim(P, lm, t, axis_rows=True):
 def robe_skirt(body, lm, sk):
     theta_s = np.radians(93)
     pieces = []
-    for name, lo, hi, bind in (('robe_skirt_f', 0.0, theta_s, PANEL_F), ('robe_skirt_b', theta_s, np.pi, PANEL_B)):
+    for name, lo, hi, bind in (('robe_skirt_f', VENT, theta_s, SIDE_L), ('robe_skirt_b', theta_s, np.pi - VENT, SIDE_L)):
         cols = 12
         P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.07, 0.12, 0.13), 15)
         P = hem_rim(P, lm, 0.006)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
+        rectify_uv(p)
         p.trims.append(('hem', P[-2]))
         p.orient(body)
         p.mirror_half = True
@@ -129,8 +131,8 @@ def coat_skirt(body, lm, sk):
     theta_s = np.radians(93)
     pieces = []
     for name, lo_fn, hi, bind in (
-        ('coat_skirt_f', lambda s: np.radians(9 + 13 * s), theta_s, PANEL_F),
-        ('coat_skirt_b', lambda s: theta_s, np.pi, PANEL_B),
+        ('coat_skirt_f', lambda s: np.radians(9 + 13 * s), theta_s, SIDE_L),
+        ('coat_skirt_b', lambda s: theta_s, np.pi - VENT, SIDE_L),
     ):
         cols = 11
         hem = lm.knee - 0.12
@@ -142,9 +144,9 @@ def coat_skirt(body, lm, sk):
             radial = normalize(rel * np.array([1, 1, 0]))
             P = np.concatenate([(P[:, 0] - radial * 0.007)[:, None], P], 1)
         p = grid(name, P, 'coat_teal', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
+        rectify_uv(p)
         p.trims.append(('hem', P[-2]))
-        if name == 'coat_skirt_f':
-            p.trims.append(('edge', P[:, 1]))
+        p.trims.append(('edge', P[:, 1] if name == 'coat_skirt_f' else P[:, -1]))
         p.orient(body)
         p.mirror_half = True
         p.post = lambda q: apply_folds(q, lm, 0.037)
@@ -167,7 +169,6 @@ def sash(body, lm, sk):
     P = np.array(rows)
     p = grid('sash', P, 'brocade')
     p.surf[:] = 0
-    from piece import SURF
     for i, f in enumerate(p.F):
         r = i // (cols - 1)
         p.surf[i] = SURF['gold_trim'] if r in (0, 1, 4, 5) else SURF['brocade']
@@ -344,7 +345,10 @@ def coat_torso(body, lm):
     zmin = V[:, 2].min()
     bottom = [i for i in range(len(V)) if V[i, 2] < zmin + 0.004]
     side = min(bottom, key=lambda i: abs(np.arctan2(V[i, 0], -(V[i, 1] - lm.cy)) - np.pi / 2))
-    p.seams = seam_path(V, F, low, side)
+    top = arm_loop[int(np.argmax(V[arm_loop, 2]))]
+    outer = [i for l in loops if l is not arm_loop for i in l if V[i, 2] > V[top, 2] - 0.06]
+    neck = min(outer, key=lambda i: np.linalg.norm(V[i] - V[top]))
+    p.seams = seam_path(V, F, low, side) | seam_path(V, F, top, neck)
     p.medallion = (lm.chest * 0.5 + lm.shoulder * 0.5 - 0.005, 0.072)
     p.orient(body)
     p.mirror_half = True
@@ -367,6 +371,7 @@ def robe_bib(body, lm):
         P.append(row)
     P = np.array(P)
     p = grid('robe_bib', P, 'robe_celadon')
+    rectify_uv(p)
     p.orient(body)
     p.density = 1.6
     return [p]

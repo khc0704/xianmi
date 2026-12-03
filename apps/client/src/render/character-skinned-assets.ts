@@ -20,8 +20,8 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeParts, paintBy, type Vec3 } from './character-geometry';
 import { createFxGeometry, createFxMaterial, type CreatureFxOptions } from './character-material';
-import { CULTIVATOR_PALETTE, createCultivatorMaterial, createHeroMaterial } from './character-model';
-import { BACK_HILT, NECK_Y, bodyInflation, bodySurface, dressParts, type DressRig } from './character-skinned-dress';
+import { CULTIVATOR_PALETTE, createCultivatorMaterial, createGarmentMaterial, createHeroMaterial } from './character-model';
+import { BACK_HILT, NECK_Y, bodyInflation, bodySurface, dressParts, weaponParts, type DressRig } from './character-skinned-dress';
 
 export const CLIPS = [
   'Idle_Loop',
@@ -63,7 +63,7 @@ export interface CultivatorTemplate {
   readonly root: Group;
   readonly clips: ReadonlyMap<ClipName, AnimationClip>;
   readonly geometry: BufferGeometry;
-  readonly material: MeshStandardNodeMaterial;
+  readonly material: MeshStandardNodeMaterial | MeshStandardNodeMaterial[];
   readonly fx: BufferGeometry;
   readonly fxMat: MeshBasicNodeMaterial;
   readonly triangles: number;
@@ -105,7 +105,7 @@ export function loadCultivatorTemplate(): Promise<CultivatorTemplate> {
 export function disposeCultivatorTemplate(): void {
   if (!ready) return;
   ready.geometry.dispose();
-  ready.material.dispose();
+  for (const m of [ready.material].flat()) m.dispose();
   ready.fx.dispose();
   ready.fxMat.dispose();
   ready = null;
@@ -274,7 +274,7 @@ function rigFrom(gltf: GLTF, name: string): Rig {
   return { root, bones: all, byName, dress, dequant, meshes };
 }
 
-function finishTemplate(rig: Rig, geometry: BufferGeometry, material: MeshStandardNodeMaterial, clips: Map<ClipName, AnimationClip>, stride: number, backHilt: Vec3): CultivatorTemplate {
+function finishTemplate(rig: Rig, geometry: BufferGeometry, material: MeshStandardNodeMaterial | MeshStandardNodeMaterial[], clips: Map<ClipName, AnimationClip>, stride: number, backHilt: Vec3): CultivatorTemplate {
   const mesh = new SkinnedMesh(geometry, material);
   mesh.name = BODY_NAME;
   rig.root.add(mesh);
@@ -372,8 +372,8 @@ function retargetDress(parts: BufferGeometry[], from: Rig, to: Rig, shift: Shift
 const COLLAR_BONES = new Set(['spine_03', 'clavicle_l', 'clavicle_r']);
 const underCollar = (bone: string, q: Vector3) => COLLAR_BONES.has(bone) && q.y > NECK_Y - 0.03 && Math.abs(q.x) < 0.1;
 
-function heroBody(hero: Rig, mannequin: Rig, shift: Shift): BufferGeometry {
-  const src = hero.meshes[0]!.geometry;
+function heroBody(mesh: SkinnedMesh, hero: Rig, mannequin: Rig, shift: Shift): BufferGeometry {
+  const src = mesh.geometry;
   const pos = src.getAttribute('position');
   const nrm = src.getAttribute('normal');
   const tex = src.getAttribute('uv');
@@ -445,15 +445,80 @@ function scalePelvis(clips: AnimationClip[], from: Object3D, to: Object3D, ratio
   }
 }
 
+const materialOf = (m: SkinnedMesh) => m.material as MeshStandardMaterial;
+const meshesNamed = (rig: Rig, pattern: RegExp) => rig.meshes.filter((m) => pattern.test(materialOf(m).name));
+
+function garment(mesh: SkinnedMesh, dequant: Matrix4): BufferGeometry {
+  const src = mesh.geometry;
+  const pos = src.getAttribute('position');
+  const nrm = src.getAttribute('normal');
+  const tex = src.getAttribute('uv');
+  const si = src.getAttribute('skinIndex');
+  const sw = src.getAttribute('skinWeight');
+  const count = pos.count;
+  const position = new Float32Array(count * 3);
+  const normal = new Float32Array(count * 3);
+  const uv = new Float32Array(count * 2);
+  const skinIndex = new Uint32Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  const p = new Vector3();
+  const n = new Vector3();
+  for (let v = 0; v < count; v++) {
+    p.fromBufferAttribute(pos, v).applyMatrix4(dequant);
+    n.fromBufferAttribute(nrm, v).normalize();
+    position.set([p.x, p.y, p.z], v * 3);
+    normal.set([n.x, n.y, n.z], v * 3);
+    uv.set([tex.getX(v), tex.getY(v)], v * 2);
+    for (let k = 0; k < 4; k++) {
+      skinIndex[v * 4 + k] = si.getComponent(v, k);
+      skinWeight[v * 4 + k] = sw.getComponent(v, k);
+    }
+  }
+  const out = new BufferGeometry();
+  out.setAttribute('position', new BufferAttribute(position, 3));
+  out.setAttribute('normal', new BufferAttribute(normal, 3));
+  out.setAttribute('uv', new BufferAttribute(uv, 2));
+  out.setAttribute('skinIndex', new BufferAttribute(skinIndex, 4));
+  out.setAttribute('skinWeight', new BufferAttribute(skinWeight, 4));
+  out.setIndex(Array.from(src.index!.array as ArrayLike<number>));
+  return paintBy(out, () => HERO_SKIN);
+}
+
+function garmentMaterial(mesh: SkinnedMesh, cutout: boolean): MeshStandardNodeMaterial {
+  const m = materialOf(mesh);
+  if (!m.map) throw new Error(`hero-rig: garment ${m.name} has no base colour texture`);
+  return createGarmentMaterial(`creature-hero-${m.name}`, { map: m.map, normalMap: m.normalMap, orm: m.roughnessMap, cutout });
+}
+
+function mergeGroups(groups: BufferGeometry[][]): BufferGeometry {
+  const counts = groups.map((g) => g.reduce((n, part) => n + (part.index?.count ?? part.getAttribute('position').count), 0));
+  const out = mergeParts(groups.flat());
+  let start = 0;
+  counts.forEach((count, i) => {
+    out.addGroup(start, count, i);
+    start += count;
+  });
+  return out;
+}
+
 function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
   const mannequin = rigFrom(base, 'cultivator-rig');
   const hero = rigFrom(heroGltf, 'hero-rig');
   const shift = heroShift(mannequin, hero);
-  const dress = dressParts(mannequin.dress, { hands: false, face: false });
-  retargetDress(dress, mannequin, hero, shift);
-  const geometry = mergeParts([heroBody(hero, mannequin, shift), ...dress]);
-  const map = (hero.meshes[0]!.material as MeshStandardMaterial).map;
+  const [skin] = meshesNamed(hero, /^skin/);
+  if (!skin) throw new Error('hero-rig: no skin primitive');
+  const map = materialOf(skin).map;
   if (!map) throw new Error('hero-rig: body has no base colour texture');
+  const outfit = meshesNamed(hero, /^outfit/);
+  const hair = meshesNamed(hero, /^hair/);
+  const dress = outfit.length > 0 ? weaponParts(mannequin.dress) : dressParts(mannequin.dress, { hands: false, face: false });
+  retargetDress(dress, mannequin, hero, shift);
+  const geometry = mergeGroups([
+    [heroBody(skin, hero, mannequin, shift), ...dress],
+    ...outfit.map((m) => [garment(m, hero.dequant)]),
+    ...hair.map((m) => [garment(m, hero.dequant)]),
+  ]);
+  const materials = [createHeroMaterial(map), ...outfit.map((m) => garmentMaterial(m, false)), ...hair.map((m) => garmentMaterial(m, true))];
 
   const leg = (r: Rig) => r.dress.joint('thigh_l')[1] - r.dress.joint('foot_l')[1];
   const stride = leg(hero) / leg(mannequin);
@@ -465,5 +530,5 @@ function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
     m.removeFromParent();
     m.geometry.dispose();
   }
-  return finishTemplate(hero, geometry, createHeroMaterial(map), prepareClips(base.animations), stride, backHilt);
+  return finishTemplate(hero, geometry, materials, prepareClips(base.animations), stride, backHilt);
 }

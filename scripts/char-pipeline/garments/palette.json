@@ -10,14 +10,14 @@
   "leather_dark": {"color": "#2E2018", "roughness": 0.55},
   "leather_brown": {"color": "#5C3B24", "roughness": 0.5},
   "bronze": {"color": "#9A7440", "roughness": 0.38, "metallic": 0.9},
-  "silver": {"color": "#CDD2D6", "roughness": 0.28, "metallic": 0.95},
+  "silver": {"color": "#D4D1CA", "roughness": 0.28, "metallic": 0.95},
   "jade": {"color": "#62AE8E", "roughness": 0.18},
   "cord_red": {"color": "#A52A2C", "roughness": 0.7},
   "trousers": {"color": "#25282D", "roughness": 0.8},
-  "wrap_cloth": {"color": "#4C4842", "roughness": 0.85},
+  "wrap_cloth": {"color": "#38342F", "roughness": 0.85},
   "boot": {"color": "#211B18", "roughness": 0.6},
-  "hair_solid": {"color": "#1C130E", "roughness": 0.45},
-  "hair_card": {"color": "#1C130E", "roughness": 0.45},
+  "hair_solid": {"color": "#16100C", "roughness": 0.45},
+  "hair_card": {"color": "#16100C", "roughness": 0.45},
   "tassel": {"color": "#B0262A", "roughness": 0.6}
  }
 }

@@ -1,8 +1,8 @@
 import numpy as np
 
-from fitting import Surface, adjacency, cast, normalize, relax, smoothstep
+from fitting import Surface, adjacency, cast, normalize, relax
 from outfit import FRONT, UP, direction, panel_ramp, surf_pt
-from piece import FOLLOW, PANEL_F, RIGID, SURF, Piece, grid, merge, resample, subdivide
+from piece import FOLLOW, SIDE_R, SURF, Piece, grid, merge, resample, subdivide
 
 X = np.array([1.0, 0.0, 0.0])
 Y = np.array([0.0, 1.0, 0.0])
@@ -267,7 +267,7 @@ def pendant(body, lm, sk):
     tassel_top = bead - np.array([0, 0, 0.008])
     pieces.append(tube_piece('pendant_tassel', np.array([tassel_top, tassel_top - np.array([0, 0, 0.02]), tassel_top - np.array([0, 0, 0.12])]), np.array([0.004, 0.007, 0.014]), 8, 'cord_red'))
     p = merge('pendant', pieces)
-    p.bind[:] = PANEL_F
+    p.bind[:] = SIDE_R
     p.ramp = panel_ramp(lm, p.V[:, 2])
     p.density = 2.0
     return [p]

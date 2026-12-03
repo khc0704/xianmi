@@ -46,7 +46,8 @@ MH_BONE = mirror_names({
     **{f'toe{i}-1.L': 'ball_l' for i in range(1, 6)},
 })
 LASH_GROUPS = {'l': ('helper-l-eyelashes-1', 'helper-l-eyelashes-2'), 'r': ('helper-r-eyelashes-1', 'helper-r-eyelashes-2')}
-LASH_HUG = 0.55
+LASH_HUG = 0.8
+LASH_SPAN = 0.86
 LIP_SEAM = 0.0021
 EYE_PUSH = 0.004
 EYE_AO = 0.45
@@ -181,7 +182,7 @@ def hair_cover(x, y, z, marks):
     ey, ez = face_frame(marks)
     neck = marks['neck'][1]
     turn = np.abs(np.arctan2(x, z - (ez - 0.085))) / np.pi
-    line = ey + 0.068 - 0.006 * ss(0.03, 0.055, np.abs(x)) - 0.04 * ss(0.3, 0.48, turn)
+    line = ey + 0.068 - 0.006 * ss(0.03, 0.055, np.abs(x)) - 0.04 * ss(0.2, 0.42, turn)
     line = line + (neck + 0.03 - (ey + 0.028)) * ss(0.62, 0.85, turn)
     return ss(line - 0.006, line + 0.008, y) * (y > neck)
 
@@ -213,10 +214,10 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
         col = paint(col, 0.15 * cheek, skin['blush'])
         socket = ss(1.0, 0.2, np.hypot(u / 0.022, (y - ey - 0.002) / 0.013)) * front
         col = paint(col, 0.02 * socket, skin['shade'])
-        t = np.clip((u + 0.017) / 0.054, 0, 1)
-        centre = ey + 0.019 + 0.0095 * t
-        half = 0.0047 * (1 - 0.82 * t * t)
-        brow = ss(half, half * 0.55, np.abs(y - centre)) * ss(-0.0195, -0.0135, u) * ss(0.038, 0.033, u)
+        t = np.clip((u + 0.017) / 0.05, 0, 1)
+        centre = ey + 0.0165 + 0.0105 * t
+        half = 0.0042 * (1 - 0.8 * t * t)
+        brow = ss(half, half * 0.5, np.abs(y - centre)) * ss(-0.02, -0.01, u) * ss(0.034, 0.029, u)
         strands = 0.9 + 0.1 * noise(x, y, z, 900.0)
         col = paint(col, 0.94 * brow * strands * front, skin['brows'])
 
@@ -228,7 +229,7 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
     col = paint(col, 0.22 * border, np.minimum(np.asarray(skin['tone']) * 1.12, 1))
     rough -= 0.2 * lips
     cavity = ss(1.0, 0.6, np.hypot((x - mouth[0]) / 0.026, (y - mouth[1]) / 0.014)) * ss(mouth[2] - 0.003, mouth[2] - 0.01, z)
-    seam = ss(0.0024, 0.0009, np.abs(y - mouth[1] - LIP_SEAM)) * ss(0.026, 0.02, np.abs(x - mouth[0])) * ss(mouth[2] + 0.0006, mouth[2] - 0.0012, z)
+    seam = ss(0.0017, 0.0006, np.abs(y - mouth[1] - LIP_SEAM)) * ss(0.026, 0.02, np.abs(x - mouth[0])) * ss(mouth[2] + 0.0006, mouth[2] - 0.0012, z)
     inner = np.maximum(cavity, seam)
     col = paint(col, 0.85 * inner, skin['mouth'])
     rough += (0.8 - rough) * inner
@@ -314,6 +315,12 @@ def bake_ao(obj, size, distance, samples):
     return out
 
 
+def soften(img, passes=2):
+    for _ in range(passes):
+        img = (img + np.roll(img, 1, 0) + np.roll(img, -1, 0) + np.roll(img, 1, 1) + np.roll(img, -1, 1)) / 5
+    return img
+
+
 def material(name, img, roughness):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -349,7 +356,10 @@ def upper_lashes(faces, V):
     for groups in LASH_GROUPS.values():
         strips = {g: [f for f in faces if f[2] == g] for g in groups}
         height = {g: V[[i for vi, _, _ in fs for i in vi], 1].mean() for g, fs in strips.items()}
-        out += strips[max(groups, key=height.get)]
+        upper = strips[max(groups, key=height.get)]
+        span = np.abs(V[[i for vi, _, _ in upper for i in vi], 0])
+        cut = span.min() + LASH_SPAN * (span.max() - span.min())
+        out += [f for f in upper if np.abs(V[f[0], 0]).mean() < cut]
     return out
 
 
@@ -474,7 +484,7 @@ def main():
     rest_verts = np.array([to_gltf(v.co) for v in obj.data.vertices])
     if a.ao > 0:
         ao = bake_ao(obj, a.texture // 2, 0.12, 24)
-        occlusion = np.kron(ao, np.ones((2, 2), np.float32))[..., None]
+        occlusion = np.kron(soften(ao), np.ones((2, 2), np.float32))[..., None]
         strength = a.ao * (1 - FACE_AO_RELIEF * face)[..., None]
         rgba[..., :3] *= 1 - strength * (1 - occlusion) * WARM_AO
         rgba[v0:v0 + n, u0:u0 + n] = keep['eyes']

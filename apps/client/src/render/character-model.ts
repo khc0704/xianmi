@@ -1,6 +1,7 @@
 // Cultivator (修士) model: skinned body in white / azure robes with gold trim, hair crown, sword + scabbard.
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
 import {
+  DoubleSide,
   LatheGeometry,
   Quaternion,
   TorusGeometry,
@@ -10,7 +11,7 @@ import {
   type MeshStandardNodeMaterial,
   type Texture,
 } from 'three/webgpu';
-import { dot, float, mix, normalWorld, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
+import { dot, float, mix, normalMap, normalWorld, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -397,6 +398,32 @@ const cultivatorSurface =
 
 export function createCultivatorMaterial(): MeshStandardNodeMaterial {
   return createCreatureMaterial({ name: 'creature-cultivator', ...CULTIVATOR_LOOK, surface: cultivatorSurface(null) });
+}
+
+export interface GarmentMaps {
+  map: Texture;
+  normalMap: Texture | null;
+  orm: Texture | null;
+  cutout: boolean;
+}
+
+export function createGarmentMaterial(name: string, g: GarmentMaps): MeshStandardNodeMaterial {
+  const color = texture(g.map, uv());
+  const orm = g.orm ? texture(g.orm, uv()) : null;
+  return createCreatureMaterial({
+    name,
+    ...CULTIVATOR_LOOK,
+    side: DoubleSide,
+    surface: (_i, b) => ({
+      ...b,
+      albedo: orm ? color.rgb.mul(mix(float(1), orm.r, 0.8)) : color.rgb,
+      roughness: orm ? orm.g : float(0.6),
+      metalness: orm ? orm.b : float(0),
+      rim: float(0.4),
+      ...(g.normalMap ? { normal: normalMap(texture(g.normalMap, uv())) } : {}),
+      ...(g.cutout ? { cutout: color.a.greaterThan(0.5) } : {}),
+    }),
+  });
 }
 
 export function createHeroMaterial(map: Texture): MeshStandardNodeMaterial {

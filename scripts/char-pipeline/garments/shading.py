@@ -249,10 +249,7 @@ class Shader:
         t = np.where(use_edge, t_edge, t_hem + 1.0)
         self.band_paint(sel, d, t, W, 'coat_band')
 
-    def piece_coat_skirt_b(self, sel, p):
-        P = self.td['P'][sel]
-        d, t = polyline_distance(P, p.trims[0][1])
-        self.band_paint(sel, d, t, 0.06, 'coat_band')
+    piece_coat_skirt_b = piece_coat_skirt_f
 
     def piece_coat_collar(self, sel, p):
         P = self.td['P'][sel]
