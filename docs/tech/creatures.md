@@ -98,6 +98,13 @@
 
 ## 5. 主角修士（`character-model.ts`、`characters.ts`）
 
+> 目前遊戲裡有三種修士外觀，由載入情況決定：
+> 1. 程序化修士（本節以下內容，`character-procedural.ts`）：GLB 載入前或失敗時的備用。
+> 2. Quaternius UAL 人體模型 + 程序化漢服（`character-skinned*.ts`，D-046）：目前的預設。
+> 3. 主角 `lead`（MakeHuman 身體 + 技術美術 #4 的服裝與頭髮，D-050）：`?hero=lead`，監製核可後改成預設。
+>    整條管線、單一材質、LOD、布料跟隨、量測都寫在 `docs/tech/char-pipeline.md` §4–§9。
+> 2 和 3 共用 `character-skinned.ts` 的狀態機、劍（背／手／腳下）、劍光和雷印；差別只在模板（幾何、材質、`ClothTuning`、LOD）。
+
 - 寫實比例 ~1.83 m（含髮冠）：白袍、天青領口與袖口、金邊（交領、腰帶、衣襬、袖口金環）、玉扣、黑髮高髻＋金冠＋玉簪、髮帶。19 根骨頭（含前後衣擺、髮尾）。
 - **劍**（共用材質的一般 Mesh）三種位置，以矩陣混合：
   - 背上：插在斜背的劍鞘裡，劍柄在右肩上方（`BACK_SOCKET`，胸骨座標）。

@@ -218,7 +218,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const robeB = bone('robe_b');
   const hairB = bone('hair');
   const pelvis = bone('pelvis');
-  const skirts = (['l', 'r'] as const).map((side) => ({ thigh: bone(`thigh_${side}`), skirt: bone(`skirt_${side}`) }));
+  const skirts = (['l', 'r'] as const).map((side) => ({ thigh: bone(`thigh_${side}`), knee: bone(`calf_${side}`), skirt: bone(`skirt_${side}`) }));
   const rest = new Map<Object3D, Quaternion>(
     [robeF, robeB, hairB, spine1, ...skirts.flatMap((s) => [s.thigh, s.skirt])].map((b) => [b, b.quaternion.clone()]),
   );
@@ -371,19 +371,24 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   const pelvisNow = new Quaternion();
   const up = new Vector3();
   const swing = [new Quaternion(), new Quaternion()];
+  const cloth = tpl.cloth;
+  const forward = new Vector3(0, 0, 1).applyQuaternion(pelvisRest);
+  const kneeRest = skirts.map(({ thigh, knee }) => knee.position.clone().applyQuaternion(rest.get(thigh)!).normalize().dot(forward));
+  const kneeNow = new Vector3();
 
   const dressPhysics = (rolling: boolean) => {
     pelvisNow.copy(pelvis.parent!.parent!.quaternion).multiply(pelvis.parent!.quaternion).multiply(pelvis.quaternion).multiply(pelvisRest);
     up.set(0, 1, 0).applyQuaternion(pelvisNow);
     const flare = 0.5 + 0.5 * smooth((up.y + 0.2) / 0.8);
-    skirts.forEach(({ thigh, skirt }, i) => {
+    skirts.forEach(({ thigh, knee, skirt }, i) => {
       const dq = swing[i]!.copy(rest.get(thigh)!).invert().premultiply(thigh.quaternion);
       const angle = 2 * Math.acos(Math.min(1, Math.abs(dq.w)));
-      const k = rolling ? 0.9 : 0.6;
-      const limit = rolling ? 2.2 : 0.8;
+      const lift = smooth((kneeNow.copy(knee.position).applyQuaternion(thigh.quaternion).normalize().dot(forward) - kneeRest[i]!) / 0.35);
+      const k = rolling ? 0.9 : cloth.follow + (cloth.followForward - cloth.follow) * lift;
+      const limit = rolling ? 2.2 : cloth.limit + (cloth.limitForward - cloth.limit) * lift;
       qa.identity().slerp(dq, angle > 1e-4 ? Math.min(k, limit / angle) : k);
       skirt.quaternion.copy(qa).multiply(rest.get(skirt)!);
-      const tuck = flare * (1 - 0.35 * smooth((angle - 0.6) / 1.2));
+      const tuck = flare * (1 - cloth.tuck * smooth((angle - 0.6) / 1.2));
       skirt.scale.set(tuck, 1, tuck);
     });
     const run = speed * (1 - ease(flight));

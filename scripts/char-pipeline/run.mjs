@@ -1,6 +1,6 @@
 // Usage (see docs/tech/char-pipeline.md):
-//   node scripts/char-pipeline/run.mjs lead [--outfit=<outfit.glb>] [--tris=16000] [--texture=1024]
-//   node scripts/char-pipeline/run.mjs body <design.json> <out-dir> [--texture=2048]
+//   node scripts/char-pipeline/run.mjs lead [--outfit=<outfit.glb>] [--cap-edge=<hair_cap_edge.json>] [--tris=16000] [--texture=1024]
+//   node scripts/char-pipeline/run.mjs body <design.json> <out-dir> [--texture=2048] [--cap-edge=<hair_cap_edge.json>]
 //   node scripts/char-pipeline/run.mjs skin <name-rest.glb> <name-rest.json> <out.glb> [--outfit=<outfit.glb>] [--tris=16000] [--texture=1024]
 //   node scripts/char-pipeline/run.mjs fetch | pin <design.json>...
 //   node scripts/char-pipeline/run.mjs rig <in.glb> <out.glb> [--facing=auto|+z|-z|+x|-x] [--tris=18000] [--texture=1024] [--weights=auto|direct|proxy] [--height=1.8292]
@@ -100,7 +100,7 @@ function pin(designs) {
 const bpyRun = (script, args) => execFileSync(python(), ['-I', join(HERE, script), ...args], { stdio: 'inherit' });
 const nodeRun = (script, args) => execFileSync(process.execPath, [join(HERE, script), nodeTools(), ...args], { stdio: 'inherit' });
 
-function body(design, outDir, texture) {
+function body(design, outDir, texture, capEdge) {
   const cache = fetchMakeHuman();
   const name = JSON.parse(readFileSync(design, 'utf8')).name;
   mkdirSync(outDir, { recursive: true });
@@ -108,7 +108,7 @@ function body(design, outDir, texture) {
   nodeRun('skeleton.mjs', [UAL_SKELETON, skeleton]);
   const glb = join(outDir, `${name}-rest.glb`);
   const json = join(outDir, `${name}-rest.json`);
-  bpyRun('body.py', [cache, design, skeleton, glb, '--joints', json, '--texture', String(texture ?? 2048)]);
+  bpyRun('body.py', [cache, design, skeleton, glb, '--joints', json, '--texture', String(texture ?? 2048), ...(capEdge ? ['--cap-edge', capEdge] : [])]);
   return { glb, json };
 }
 
@@ -136,12 +136,12 @@ if (command === 'tools') {
 } else if (command === 'pin' && args.length > 0) {
   pin(args);
 } else if (command === 'body' && args.length === 2) {
-  body(args[0], args[1], flag('texture'));
+  body(args[0], args[1], flag('texture'), flag('cap-edge') && resolve(flag('cap-edge')));
 } else if (command === 'skin' && args.length === 3) {
   skin(args[0], args[1], args[2], opts());
 } else if (command === 'lead' && args.length === 0) {
   const out = join(TOOLS, 'char-out');
-  const rest = body(join(HERE, 'lead.json'), out);
+  const rest = body(join(HERE, 'lead.json'), out, undefined, flag('cap-edge') && resolve(flag('cap-edge')));
   skin(rest.glb, rest.json, join(CHARACTERS, 'lead.glb'), opts());
 } else if (command === 'standin' && args.length === 2) {
   bpyRun('standin.py', [args[0], args[1], '--work', mkdtempSync(join(TOOLS, 'xianmi-standin-'))]);

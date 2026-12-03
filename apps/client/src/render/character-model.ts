@@ -420,14 +420,18 @@ export interface HeroMaps {
 
 const CAVITY = 0.35;
 
+const WARM_SILVER = vec3(1.0, 0.9, 0.76);
+
 function textureLayer(base: SurfaceOut, set: TextureSet, k: Mask, cutout: boolean): SurfaceOut {
   const color = texture(set.map, uv());
   const orm = set.orm ? texture(set.orm, uv()) : null;
+  const chroma = color.r.max(color.g).max(color.b).sub(color.r.min(color.g).min(color.b));
+  const silver = orm ? orm.b.mul(smoothstep(0.12, 0.04, chroma)) : float(0);
   const normal = set.normalMap ? mix(base.normal ?? normalView, normalMap(texture(set.normalMap, uv())), k).normalize() : base.normal;
   return {
     ...base,
-    albedo: mix(base.albedo, orm ? color.rgb.mul(mix(float(1), orm.r, CAVITY)) : color.rgb, k),
-    roughness: mix(base.roughness, orm ? orm.g : float(0.6), k),
+    albedo: mix(base.albedo, orm ? color.rgb.mul(mix(float(1), orm.r, CAVITY)).mul(mix(vec3(1), WARM_SILVER, silver)) : color.rgb, k),
+    roughness: mix(base.roughness, orm ? orm.g.add(silver.mul(0.12)) : float(0.6), k),
     metalness: mix(base.metalness, orm ? orm.b : float(0), k),
     rim: mix(base.rim ?? float(1), float(0.4), k),
     ...(normal ? { normal } : {}),

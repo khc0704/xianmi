@@ -53,6 +53,7 @@ EYE_PUSH = 0.004
 EYE_AO = 0.45
 FACE_AO_RELIEF = 0.5
 WARM_AO = np.array([0.55, 0.95, 1.05], np.float32)
+SCALP_REACH = 0.008
 MARKS = {'eye_l': 'eye.L____head', 'eye_r': 'eye.R____head', 'mouth': 'oris01____tail', 'neck': 'neck01____head'}
 LASH_UV = (0.996, 0.996)
 EYE_RECT = (0.75, 0.875, 0.125)
@@ -187,6 +188,18 @@ def hair_cover(x, y, z, marks):
     return ss(line - 0.006, line + 0.008, y) * (y > neck)
 
 
+def scalp_cover(P, edge):
+    e = np.asarray(edge, np.float32)
+    cx, cz = e[:, 0].mean(), e[:, 2].mean()
+    az = np.arctan2(e[:, 0] - cx, e[:, 2] - cz)
+    order = np.argsort(az)
+    turn = np.arctan2(P[..., 0] - cx, P[..., 2] - cz)
+    line = np.interp(turn, az[order], e[order, 1], period=2 * np.pi)
+    reach = np.interp(turn, az[order], np.hypot(e[order, 0] - cx, e[order, 2] - cz), period=2 * np.pi)
+    inside = ss(reach + SCALP_REACH, reach, np.hypot(P[..., 0] - cx, P[..., 2] - cz))
+    return ss(line - SCALP_REACH, line - SCALP_REACH / 3, P[..., 1]) * inside
+
+
 def skin_texture(size, tri_uv, tri_p, marks, skin):
     P, mask = rasterize(size, tri_uv, tri_p)
     x, y, z = P[..., 0], P[..., 1], P[..., 2]
@@ -242,7 +255,7 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
     rgba = dilate(rgba, mask)
     s = int(LASH_UV[0] * size) - 3
     rgba[s:, s:] = [*skin['lashes'], 0.6]
-    return rgba, dilate(front[..., None], mask)[..., 0]
+    return rgba, dilate(front[..., None], mask)[..., 0], P, mask
 
 
 def eye_texture(src, skin):
@@ -394,6 +407,7 @@ def main():
     ap.add_argument('--joints', required=True, help='output JSON: rest joints and cloth-bone anchors, glTF axes')
     ap.add_argument('--texture', type=int, default=2048)
     ap.add_argument('--ao', type=float, default=0.75, help='strength of baked ambient occlusion in the skin texture')
+    ap.add_argument('--cap-edge', help='hair-cap lower edge JSON in rest space (garments build); the scalp above it is painted hair')
     a = ap.parse_args()
 
     design = json.load(open(a.design))
@@ -452,7 +466,7 @@ def main():
         for j in range(1, len(vi) - 1):
             tri_uv.append(VT[[ti[0], ti[j], ti[j + 1]]])
             tri_p.append(place(V[[vi[0], vi[j], vi[j + 1]]]))
-    rgba, face = skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin'])
+    rgba, face, texel_p, texel_mask = skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin'])
     n = int(EYE_RECT[2] * a.texture)
     eyes_img.scale(n, n)
     u0, v0 = int(EYE_RECT[0] * a.texture), int(EYE_RECT[1] * a.texture)
@@ -482,6 +496,14 @@ def main():
     arm = repose(obj, {n: place(J_mh[m]) for n, m in MH_JOINT.items()}, {n: place(J_mh[m]) for n, m in MH_TIP.items()}, ual)
     joints = {n: to_gltf(p) for n, p in posed_joints(arm).items()}
     rest_verts = np.array([to_gltf(v.co) for v in obj.data.vertices])
+    if a.cap_edge:
+        head = verts[:eye0, 1] > marks['neck'][1] + 0.05
+        offset = (rest_verts[:eye0] - verts[:eye0])[head].mean(0)
+        cap = scalp_cover(texel_p + offset, json.load(open(a.cap_edge))['cap_edge']) * texel_mask
+        cap = dilate(cap[..., None], texel_mask)[..., 0]
+        rgba[..., :3] = paint(rgba[..., :3], cap, design['skin']['hair'])
+        rgba[..., 3] += (0.48 - rgba[..., 3]) * cap
+        skin.pixels.foreach_set(rgba.astype(np.float32).ravel())
     if a.ao > 0:
         ao = bake_ao(obj, a.texture // 2, 0.12, 24)
         occlusion = np.kron(soften(ao), np.ones((2, 2), np.float32))[..., None]

@@ -6,10 +6,11 @@
 ## 1. 一鍵重建
 
 ```bash
-XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead [--outfit=<lead_outfit.glb>] [--tris=16000] [--texture=1024]
+XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead [--outfit=<lead_outfit.glb>] [--cap-edge=<lead_hair_cap_edge.json>] [--tris=16000] [--texture=1024]
 ```
 
-這個指令會依序做 fetch → body → skin → finish，最後寫出 `apps/client/public/assets/characters/lead.glb`，約 45 秒。
+這個指令會依序做 fetch → body → skin → finish，最後寫出 `apps/client/public/assets/characters/lead.glb`，約 30 秒。
+`--outfit` 和 `--cap-edge` 都是服裝美術的輸出（§10、§11）；`--cap-edge` 是髮帽下緣，body 會把它以上的頭皮塗成髮色（§4）。
 中間檔放在 `<XIANMI_TOOLS>/char-out/`（`lead-rest.glb`、`lead-rest.json`）和 `<XIANMI_TOOLS>/xianmi-skin-*/`。
 
 | 指令 | 作用 |
@@ -17,8 +18,8 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead [--outfit=<lea
 | `tools` | 建立工具目錄（見 §2） |
 | `fetch` | 依 `makehuman.json` 下載 MakeHuman 資料並逐檔驗 sha256；不符就中止 |
 | `pin <design.json>…` | 把設計檔用到、但清單還沒有的形變目標下載下來，算 sha256 後寫回 `makehuman.json`。改設計前先跑這個，再把清單一起提交 |
-| `body <design.json> <out-dir>` | 產生 UAL 靜止姿勢的身體（§4），也就是給服裝美術的介面（§5） |
-| `skin <rest.glb> <rest.json> <out.glb> [--outfit=…]` | 合併服裝、轉移權重、剔除被遮住的身體面、減面，再交給 finish（§6） |
+| `body <design.json> <out-dir> [--cap-edge=…]` | 產生 UAL 靜止姿勢的身體（§4），也就是給服裝美術的介面（§5） |
+| `skin <rest.glb> <rest.json> <out.glb> [--outfit=…]` | 合併服裝、轉移權重、剔除被遮住的身體面、減面，再交給 finish 產生 LOD1 並壓縮（§6、§7） |
 | `rig <in.glb> <out.glb>`、`standin …` | 舊的 D-047 路徑：任意人形網格自動擬合 UAL 骨架。保留給外部模型用（§8） |
 
 ## 2. 工具與安全
@@ -89,6 +90,9 @@ XIANMI_TOOLS=<scratchpad> node scripts/char-pipeline/run.mjs lead [--outfit=<lea
      - 唇：唇色較飽和；上唇外緣一條稍亮的線，讓唇形清楚。
      - 口腔與唇縫：唇縫（`oris01____tail` 上方 2.1 mm，`LIP_SEAM`）和口腔內壁塗暗紅、粗糙。不然從下方看，唇縫會反射天空，像一條白線。
      - 頭髮：墊在真頭髮下面，也是沒有服裝時的髮型。髮際線是軟邊（中線往臉 6 mm 到往頭頂 8 mm），太陽穴處往下延伸。
+     - 髮帽下緣（`--cap-edge`，服裝美術給的 48 點，靜止空間）：重擺後算出頭部「放置空間 → 靜止空間」的平移，
+       把貼圖像素搬到靜止空間，依方位角內插髮帽下緣高度。下緣以下 `SCALP_REACH`（8 mm）起、半徑不超出髮帽 8 mm 的頭皮都塗成髮色。
+       耳朵比髮帽凸出，所以不會被塗到。沒有這一步，耳後到後頸會在髮帽的 alpha 邊緣下露出一條膚色頭皮。
    - 臉部定位點都取自骨架關節：`eye.L/R____head`、`oris01____tail`（下唇前緣，唇縫在它上方約 2–3 mm）、`neck01____head`。
    - 眼睛貼圖是程序生成的，只借用原貼圖兩個虹膜圓盤的位置：
      - 暖白色眼白。
@@ -155,7 +159,7 @@ AI 或外部網格沒有乾淨的權重時，仍然走擬合模式（§8）。
   `_XM_RAMP` 範圍 0..1：0 = 跟身體走，1 = 完全跟布料骨。漸變曲線由服裝美術決定。
 - 裙子分前、後、左、右片，兩腿之間不放幾何。
 - 預算：整個角色約 20k 三角形。建議分配：身體剔除後 ≤ 8k、服裝 ≤ 9k、頭髮 ≤ 3k。
-  目前 `lead` 是 21.8k：身體 10.4k（臉受保護約 8k）、服裝 9.2k、頭髮 2.2k。預算是否調整待總監決定。
+  目前 `lead` 是 20.9k：身體 10.4k、服裝 8.1k、頭飾 0.45k、頭髮 2.05k。總監已接受 LOD0 約 22k，條件是要有 LOD1（§7）。
 
 ## 6. skin 步驟（`skin.py`）
 
@@ -163,13 +167,13 @@ AI 或外部網格沒有乾淨的權重時，仍然走擬合模式（§8）。
 2. 有服裝時：
    - 先依 `_XM_BIND` 轉移權重，這時身體還完整。
    - 前後片（`_XM_BIND` 1 / 2）的兩側：依 |x| 從 0 到 0.11 m，按平方曲線最多把 90% 的 ramp 改給同側的 `skirt_l/r`（`LEG_SPREAD`、`LEG_SHARE`）。
-     `skirt_*` 會跟大腿轉動的 60%，前後片只跟兩腿平均的 40%。所以腿外張時，衣襬兩側會跟著走，不會被腿穿出。
+     目前的服裝把所有下擺片都綁 3 / 4（左右兩片，前後中縫開衩），1 / 2 只剩中縫後面的窄內襯，所以這條規則只影響內襯。
    - 再剔除被遮住的身體面：從身體頂點沿法線往外射線，`--reach` 範圍內（預設 0.05 m）打到 `outfit` 面就算被遮住。三個頂點都被遮住的面刪掉，用來省面數、避免穿模。
 3. 減面，COLLAPSE、X 軸對稱、三角化，分兩段：
    1. 先只減雙手：權重群組 `hands`，不反轉，比例算到手剩 30%（`HAND_KEEP`）。
    2. 再減全身：`Head`、`neck_01`、雙手反轉後當保護權重（`--protect`，預設 8）。目標是 `--tris` 減掉服裝的面數。
    - 為什麼分兩段：臉受保護後目標常常達不到，沒保護的部位就會被減光。第一版就是這樣把雙手整個吃掉的。
-4. 每個頂點最多 4 個影響骨並正規化，合併成一個網格後匯出。
+4. 每個頂點最多 4 個影響骨並正規化，合併成一個網格後匯出。LOD1 不在這裡做（Blender 的 COLLAPSE 會把平的下擺片收成大三角旗），改在 finish（§7）。
    `joints.json` 帶 `rest_pose: true`，並把布料骨合併進 `joints`。
 
 ## 7. finish 與執行時
@@ -177,23 +181,47 @@ AI 或外部網格沒有乾淨的權重時，仍然走擬合模式（§8）。
 - `finish.mjs` 用 UAL 的骨名與區域旋轉重建骨架（手指和 leaf 骨不要），依骨名重新對應 `JOINTS_0`，再 `prune → dedup → textureCompress(webp) → meshopt(high)`。
   - 靜止姿勢模式（`rest_pose: true`）：區域位置 = 父骨世界旋轉⁻¹ ·（關節 − 父關節），區域旋轉照抄 UAL。所以靜止 = 綁定。
   - 擬合模式：見 §8。
+  - LOD1（`--lod`，預設 0.45，0 = 不做）：複製 `character` 的每個 primitive，用 meshoptimizer 的 simplify（gltf-transform `simplifyPrimitive`）
+    減到 45%，誤差上限 0.01（相對於該 primitive 的尺寸）。UV 接縫和開放邊界由 meshopt 保住，所以下擺片的外形不會塌。
+    新節點叫 `character_lod1`，和 `character` 共用骨架、材質和貼圖。`lead` 目前是 20,921 → 9,412 三角形，GLB 多約 0.1 MB。
+  - meshopt 量化以網格為單位，所以兩個 LOD 各自拿到一份修正過反綁定矩陣的 skin。執行時每個網格用自己的 skin 反量化（`rig.dequant(mesh)`）。
 - 遊戲以 `?hero=<name>` 載入 `characters/<name>.glb`（名稱限 `[a-z0-9_-]`）。動作仍然來自 `cultivator.glb`。
-  - GLB 裡的每個 primitive 依材質名分組：`skin`（身體）、`outfit*`、`hair*`。合成一個 `SkinnedMesh`，用 geometry groups 對應材質陣列，每組一個 draw call。
-  - 身體材質（`createHeroMaterial`）：
+  - 依節點名稱分 LOD 層（`_lod<n>` 結尾；沒有就是 0）。每層的 primitive 依材質名分組：`skin`（身體）、`outfit*`、`hair*`。
+  - **一個英雄 = 一個 draw call + 一個陰影 draw call**（另加劍光、符文特效）。
+    - 每層合成一個 `SkinnedMesh`，只用一個材質（`createHeroMaterial`）。不合併貼圖圖集，雲紋才不會糊。
+    - 每頂點的 `surf.w` 是群組：2 = 皮膚、3 = 服裝、4 = 頭髮（`HERO_GROUP`）；程序化的劍與劍鞘維持原本的值（≤ 1）。
+    - shader 同時取樣三組貼圖，再用群組遮罩（`step` 夾出的 0/1）選擇。群組在三角形內是常數，不會在邊界混色。
+    - 只有頭髮群組做 alpha test（alpha > 0.5），和溶解遮罩一起寫進 `maskNode`。全部雙面；背面法線由 three 自動翻轉。
+  - 皮膚：
     - 顏色取貼圖 RGB，粗糙度取 alpha。alpha < 0.035 的地方當眼睛高光，輸出自發光。
     - 便宜的次表面散射：在明暗交界帶（N·L 約 −0.45 到 0）加一層「膚色 × 偏紅」的自發光，暗部也加一點常數，讓陰影偏暖，不會發灰。用 `context.ts` 的 `towardSun`。
     - 邊緣光降到 15%，耳朵就不會發白。
-  - 服裝材質（`createGarmentMaterial`）：雙面；baseColor；normal map（沒有切線屬性時，three 用螢幕空間導數建 TBN）；ORM 的 R 乘進 albedo，G 是粗糙度，B 是金屬度。
-    hair 另外用 alpha > 0.5 當 cutout，和溶解遮罩一起寫進 `maskNode`。
-    受擊閃白、溶解和邊緣光都和身體共用 `createCreatureMaterial`。
-  - 有服裝時，程序化漢服只保留劍和劍鞘（`weaponParts`）。
+  - 服裝與頭髮：
+    - baseColor；normal map 只在服裝群組套用（沒有切線屬性時，three 用螢幕空間導數建 TBN），其他群組用幾何法線。
+    - ORM：R 是 AO，G 是粗糙度，B 是金屬度。AO 只用 35% 乘進 albedo 當縫隙暗部（`CAVITY`），完整的 AO 給 `aoNode`，只壓間接光。
+      第一版把 AO 以 80% 乘進 albedo，肩甲下深色皮革疊上烘焙 AO 就變成黑塊；直射光本來就有陰影貼圖處理。
+    - 低彩度的金屬（銀冠、銀飾）乘上暖色 `WARM_SILVER`，粗糙度加 0.12。不然它們反射天空，在遊戲裡偏藍。
+    - 邊緣光 40%。受擊閃白、溶解和邊緣光都和身體共用 `createCreatureMaterial`。
+  - 有服裝時，程序化漢服只保留劍和劍鞘（`weaponParts`）。LOD1 也帶一份。
   - 沒有服裝時（過渡期）：
     - Head、頸、手和膚色區用貼圖（`surf.w = 2`）。
     - `spine_03` 和鎖骨在人體模型空間 NECK_Y − 0.03 以上的部分也用貼圖，讓接縫藏在領口底下。
     - 其餘頂點沿用 `bodySurface` 塗成長袍並稍微膨脹。
     - 程序化漢服建在人體模型的骨架上，再依每根骨的位移搬到主角身上。Head 的部件改用頭頂當錨點，`spine_03` 的部件（領口、劍鞘）改用頸部。
   - 動作：`pelvis.position` 軌道以「主角靜止位置 + 腿長比 × 相對位移」重算。步態的自然速度乘同一個比例（`stride`），背劍位置也一起平移（`backHilt`）。
+- LOD 切換（`character-lod.ts`，`HeroLod` 繼承 three 的 `LOD`，渲染器在每次投影時呼叫 `update(camera)`）：
+  - 只看透視相機。陰影相機（正交）不切換，所以陰影永遠和主畫面同一層，身上不會出現 LOD 不同造成的自陰影痘痕。
+  - 依螢幕大小而不是公尺：英雄投影高度 < 畫面高度的 8.5%（`farFraction`）就用 LOD1，遲滯 10%。
+    遊戲相機離玩家 16–20 m（桌機）、手機直式 27–34 m，固定「15 m 以外」會讓玩家自己幾乎一直是 LOD1。
+    在桌機 FOV 38° 下，8.5% 約等於 32 m。
+  - 人群：上一幀畫面內（球體對視錐）超過 12 位英雄時，只有最近的 4 位留在 LOD0（已在 LOD0 的放寬到前 6 位，避免來回跳）。
+  - 調台加 `?lod=<比例>` 可以改 `farFraction`；`lod=9` 強制 LOD1，`lod=0` 只剩人群規則。
 - 布料骨若已在 GLB 裡就直接用，否則執行時補上（人體模型的路徑就是這樣）。
+- 布料跟隨（`ClothTuning`，模板決定）：
+  - 程序化漢服：`skirt_*` 跟大腿轉動的 60%（上限 0.8 rad），大角度時把裙片往骨軸收 35%（`tuck`）。
+  - 服裝：`skirt_*` 跟 92%（上限 1.7 rad），大腿往前抬（膝蓋往前，相對靜止方向的前向分量增加）時再提高到 95%（上限 1.9 rad），不收裙片。
+    下擺片現在分左右、前後開衩，跟腿走才不會被大腿穿出；之前在弓步和抬膝時，黑色褲管會從青色外褂中間穿出來，看起來像黑斑。
+  - 前後片（`robe_f/b`）仍跟兩腿平均的 40%。
 
 ## 8. 外部 / AI 網格（D-047 留下的路徑）
 
@@ -219,7 +247,18 @@ AI 或外部網格沒有乾淨的權重時，仍然走擬合模式（§8）。
   - 嘴：較寬、唇薄、閉合，人中短。
   - 眉骨稍微前突、眉位稍低。
 - 過渡期漢服是照人體模型的尺寸做的，穿在較高的主角身上略鬆。有 `--outfit` 時就不用它。
-- 下一步：在 UAL 片段上檢查主角的腳步滑移（步幅已依腿長縮放）、飛行姿勢、30 位主角同屏的 CPU 成本。監製核可外觀後，把主角改成預設。
+- 腳步滑移（在瀏覽器裡驅動模板，取 `ball_l/r` 在支撐期的水平速度，再加上遊戲的地面速度 6 m/s × speed01）：
+  | speed01 | 地速 | 主角平均滑移 | 人體模型平均滑移 |
+  |---|---|---|---|
+  | 0.15 | 0.9 m/s | 0.10 m/s | 0.20 m/s |
+  | 0.3 | 1.8 m/s | 0.07 m/s | 0.15 m/s |
+  | 0.6 | 3.6 m/s | 0.13 m/s | 0.09 m/s |
+  | 1 | 6 m/s | 0.21 m/s | 0.13 m/s |
+  全速時約 3.6%，肉眼看不出來，不另外修。
+- 30 位英雄同屏（調台 `mode=crowd&n=30&hero=lead&measure=1`，雲端容器的 SwiftShader）：動作更新每幀 1.19 ms（每位 0.040 ms），
+  同樣 30 位人體模型修士是 1.31 ms，差異在雜訊內（CPU 成本在 mixer，不在網格）。102 個 draw call（每位約 3.4：本體、陰影、符文特效，揮劍時加劍光），
+  LOD0 6 位、LOD1 24 位，約 75 萬三角形（含陰影；人體模型修士是 56 萬）。
+- 監製核可外觀後，把主角改成預設（目前仍在 `?hero=lead` 後面）。
 
 ## 10. 服裝（技術美術 #4）
 
@@ -302,6 +341,7 @@ GLB 有兩個材質，都是雙面：
 | 頭飾（銀冠、髮簪） | 452 | 含在 9k 內 |
 | 頭髮 | 2,052 | 3k |
 | 合併後的主角（LOD0） | 20,921（身體 10,365） | 總數待總監決定 |
+| 合併後的主角（LOD1） | 9,412 | |
 
 貼圖：服裝 3 張 1024²，頭髮 1 張 1024²。
 
@@ -341,6 +381,14 @@ GLB 有兩個材質，都是雙面：
 
 ### LOD1
 
-- 我在 scratchpad 測過：對最終蒙皮後的 GLB 做 gltf-transform `weld` + `simplify`（MeshoptSimplifier，ratio 0.5，error 0.01）+ `meshopt`，結果是 21.8k → 10.9k，外形完整。
-- error 上限是重點：沒有它，平的下擺片會被收成幾個大三角形。
-- 目前 skin 步驟用 Blender DECIMATE 產生 LOD1（`--lod 0.45`），在調台的姿勢表裡，遠處角色的下擺在 LOD1 會變成大三角旗。已請技術美術 #2 處理。
+- LOD1 由 finish 步驟產生（見 §7）：對每個 primitive 做 meshopt simplify，ratio 0.45，error 0.01。`lead` 從 20,921 減到 9,412 三角形，下擺完整。
+- 改服裝時要注意 error 上限：沒有它，平的下擺片會被收成幾個大三角形（之前用 Blender DECIMATE 時就是這樣）。
+- 姿勢表有 18 個角色，超過擁擠門檻 12，所以只有最近的 4 個用 LOD0。要檢查 LOD1，看姿勢表就可以。
+
+### 一鍵重建
+
+```bash
+node scripts/char-pipeline/run.mjs lead --outfit=<lead_outfit.glb> --cap-edge=<lead_hair_cap_edge.json>
+```
+
+`--cap-edge` 會讓 `body.py` 依髮帽邊緣，把耳後到後頸的頭皮畫成髮色。

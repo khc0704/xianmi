@@ -59,12 +59,24 @@ export const CULTIVATOR_FX: CreatureFxOptions = {
   runeSize: 0.12,
 };
 
+export interface ClothTuning {
+  follow: number;
+  followForward: number;
+  limit: number;
+  limitForward: number;
+  tuck: number;
+}
+
+const DRESS_CLOTH: ClothTuning = { follow: 0.6, followForward: 0.6, limit: 0.8, limitForward: 0.8, tuck: 0.35 };
+const GARMENT_CLOTH: ClothTuning = { follow: 0.92, followForward: 0.95, limit: 1.7, limitForward: 1.9, tuck: 0 };
+
 export interface CultivatorTemplate {
   readonly root: Group;
   readonly clips: ReadonlyMap<ClipName, AnimationClip>;
   readonly geometry: BufferGeometry;
   readonly lods: readonly BufferGeometry[];
   readonly material: MeshStandardNodeMaterial;
+  readonly cloth: ClothTuning;
   readonly fx: BufferGeometry;
   readonly fxMat: MeshBasicNodeMaterial;
   readonly triangles: number;
@@ -297,6 +309,7 @@ function finishTemplate(
   stride: number,
   backHilt: Vec3,
   lods: BufferGeometry[] = [],
+  cloth: ClothTuning = DRESS_CLOTH,
 ): CultivatorTemplate {
   const mesh = new SkinnedMesh(geometry, material);
   mesh.name = BODY_NAME;
@@ -313,6 +326,7 @@ function finishTemplate(
     geometry,
     lods,
     material,
+    cloth,
     fx: createFxGeometry(CULTIVATOR_FX),
     fxMat: createFxMaterial(CULTIVATOR_FX),
     triangles: (geometry.index?.count ?? 0) / 3,
@@ -555,5 +569,5 @@ function buildHeroTemplate(base: GLTF, heroGltf: GLTF): CultivatorTemplate {
     m.removeFromParent();
     m.geometry.dispose();
   }
-  return finishTemplate(hero, geometry!, material, prepareClips(base.animations), stride, backHilt, lods);
+  return finishTemplate(hero, geometry!, material, prepareClips(base.animations), stride, backHilt, lods, outfit ? GARMENT_CLOTH : DRESS_CLOTH);
 }
