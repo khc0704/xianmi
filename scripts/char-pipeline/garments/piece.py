@@ -172,12 +172,10 @@ def mirror_x(piece, eps=1e-5):
     return out
 
 
-def ribbon(name, path, across, width, surf, lift=None, rows=2, bind=FOLLOW):
+def ribbon(name, path, across, width, surf, rows=2, bind=FOLLOW):
     path = np.asarray(path, float)
     across = normalize(np.asarray(across, float))
-    P = np.stack([path + across * width * k / (rows - 1) for k in range(rows)], 0)
-    if lift is not None:
-        P = P + np.asarray(lift)[None, :, :] * 0 + lift
+    P = np.stack([path + across * np.asarray(width).reshape(-1, 1) * k / (rows - 1) for k in range(rows)], 0)
     return grid(name, P, surf, bind=bind)
 
 

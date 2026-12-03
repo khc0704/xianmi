@@ -46,7 +46,7 @@ MH_BONE = mirror_names({
     **{f'toe{i}-1.L': 'ball_l' for i in range(1, 6)},
 })
 LASH_GROUPS = ('helper-l-eyelashes-1', 'helper-l-eyelashes-2', 'helper-r-eyelashes-1', 'helper-r-eyelashes-2')
-MARK_GROUPS = ('joint-l-eye', 'joint-r-eye', 'joint-mouth', 'joint-neck')
+MARKS = {'eye_l': 'eye.L____head', 'eye_r': 'eye.R____head', 'mouth': 'oris01____tail', 'neck': 'neck01____head'}
 LASH_UV = (0.996, 0.996)
 
 
@@ -107,6 +107,11 @@ def fit_proxy(path, V):
     return np.array(out), os.path.join(os.path.dirname(path), obj)
 
 
+def opaque(alpha, uv):
+    h, w = alpha.shape
+    return alpha[min(int(uv[1] * h), h - 1), min(int(uv[0] * w), w - 1)] > 0.5
+
+
 def ual_bone_of(mh_bone, bones):
     b = mh_bone
     while b is not None:
@@ -156,39 +161,45 @@ def paint(col, amount, rgb):
     return col * (1 - a) + np.asarray(rgb, np.float32) * a
 
 
+def noise(x, y, z, k):
+    return np.modf(np.abs(np.sin(x * 12.9898 * k + y * 78.233 * k + z * 37.719 * k) * 43758.5453))[0]
+
+
 def skin_texture(size, tri_uv, tri_p, marks, skin):
     P, mask = rasterize(size, tri_uv, tri_p)
     x, y, z = P[..., 0], P[..., 1], P[..., 2]
-    eye_l, eye_r, mouth, neck = (marks[g] for g in MARK_GROUPS)
+    eye_l, eye_r, mouth, neck = (marks[k] for k in ('eye_l', 'eye_r', 'mouth', 'neck'))
     ey, ez = (eye_l[1] + eye_r[1]) / 2, (eye_l[2] + eye_r[2]) / 2
     on_head = y > neck[1]
-    front = ss(ez - 0.055, ez - 0.025, z) * on_head
+    front = ss(ez - 0.06, ez - 0.03, z) * on_head
 
-    grain = np.sin(x * 211 + y * 37) * np.sin(y * 173 - z * 59) + np.sin(z * 301 + x * 97)
-    col = np.asarray(skin['tone'], np.float32) * (1 + 0.018 * grain[..., None])
-    col = paint(col, 0.05 * ss(0.4, 0.0, y), skin['shade'])
+    mottle = np.sin(x * 37 + y * 11) * np.sin(y * 29 - z * 17)
+    col = np.asarray(skin['tone'], np.float32) * (1 + 0.012 * mottle[..., None])
+    col = paint(col, 0.06 * ss(0.5, 0.0, y), skin['shade'])
 
     for e, side in ((eye_l, 1), (eye_r, -1)):
         u = (x - e[0]) * side
-        cheek = ss(1.0, 0.0, np.hypot((u - 0.012) / 0.03, (y - ey + 0.04) / 0.02)) * front
-        col = paint(col, 0.07 * cheek, skin['blush'])
-        socket = ss(1.0, 0.3, np.hypot(u / 0.024, (y - ey) / 0.014)) * front
-        col = paint(col, 0.08 * socket, skin['shade'])
-        rise = (u + 0.024) / 0.056
-        centre = ey + 0.019 + 0.008 * rise
-        half = 0.0036 - 0.0016 * rise
-        brow = ss(half, half * 0.35, np.abs(y - centre)) * ss(-0.026, -0.02, u) * ss(0.034, 0.027, u)
-        hairs = 0.8 + 0.2 * np.sin(u * 1800 + (y - centre) * 2400 * side)
-        col = paint(col, 0.92 * brow * hairs * front, skin['brows'])
+        cheek = ss(1.0, 0.0, np.hypot((u - 0.01) / 0.028, (y - ey + 0.042) / 0.02)) * front
+        col = paint(col, 0.06 * cheek, skin['blush'])
+        socket = ss(1.0, 0.2, np.hypot(u / 0.022, (y - ey - 0.002) / 0.013)) * front
+        col = paint(col, 0.07 * socket, skin['shade'])
+        t = np.clip((u + 0.017) / 0.05, 0, 1)
+        centre = ey + 0.018 + 0.011 * t - 0.004 * t * t
+        half = 0.0056 - 0.0036 * t
+        brow = ss(half * 1.1, half * 0.2, np.abs(y - centre)) * ss(-0.019, -0.013, u) * ss(0.036, 0.028, u)
+        strands = 0.75 + 0.25 * noise(x, y, z, 900.0)
+        col = paint(col, 0.9 * brow * strands * front, skin['brows'])
 
-    lips = ss(1.0, 0.7, np.hypot((x - mouth[0]) / 0.025, (y - mouth[1]) / 0.0095)) * ss(mouth[2] + 0.005, mouth[2] + 0.015, z)
-    col = paint(col, 0.55 * lips, skin['lips'])
+    lips = ss(1.0, 0.65, np.hypot((x - mouth[0]) / 0.021, (y - mouth[1] - 0.0015) / 0.0085))
+    lips = lips * ss(mouth[2] - 0.012, mouth[2] - 0.004, z)
+    col = paint(col, 0.5 * lips, skin['lips'])
 
-    turn = np.abs(np.arctan2(x, z - (ez - 0.09))) / np.pi
-    line = ey + 0.082 - 0.004 * ss(0.0, 0.03, np.abs(x)) - 0.046 * ss(0.12, 0.42, turn)
-    line = line + (neck[1] + 0.035 - (ey + 0.036)) * ss(0.6, 0.86, turn)
-    hair = ss(line - 0.002, line + 0.008, y) * on_head
-    col = paint(col, hair, skin['hair']) * (1 + 0.1 * hair * np.sin(x * 1500 + z * 400))[..., None]
+    side = np.abs(x)
+    turn = np.abs(np.arctan2(x, z - (ez - 0.085))) / np.pi
+    line = ey + 0.068 - 0.006 * ss(0.03, 0.055, side) - 0.04 * ss(0.3, 0.48, turn)
+    line = line + (neck[1] + 0.03 - (ey + 0.026)) * ss(0.62, 0.85, turn)
+    hair = ss(line - 0.003, line + 0.006, y) * on_head
+    col = paint(col, hair * (0.9 + 0.1 * noise(x, y, z, 600.0)), skin['hair'])
 
     rgba = np.concatenate([np.clip(col, 0, 1), np.ones((size, size, 1), np.float32)], axis=2)
     rgba = dilate(rgba, mask)
@@ -248,6 +259,10 @@ def main():
     skel = json.load(open(os.path.join(a.cache, 'rigs/default.mhskel')))
     eyes_v, eyes_obj = fit_proxy(os.path.join(a.cache, 'eyes/high-poly/high-poly.mhclo'), V)
     _, eVT, efaces = read_obj(eyes_obj)
+    eyes_img = bpy.data.images.load(os.path.join(a.cache, 'eyes/materials/brown_eye.png'))
+    alpha = np.array(eyes_img.pixels[:], np.float32).reshape(eyes_img.size[1], eyes_img.size[0], 4)[..., 3]
+    efaces = [f for f in efaces if opaque(alpha, eVT[f[1]].mean(0))]
+    eye_ids = sorted({i for vi, _, _ in efaces for i in vi})
 
     body_faces = [f for f in faces if f[2] == 'body']
     lash_faces = [f for f in faces if f[2] in LASH_GROUPS]
@@ -260,8 +275,9 @@ def main():
         return (np.asarray(p) + [0, lift, 0]) * scale
 
     remap = {old: new for new, old in enumerate(used)}
-    verts = np.concatenate([place(V[used]), place(eyes_v)])
+    verts = np.concatenate([place(V[used]), place(eyes_v[eye_ids])])
     eye0 = len(used)
+    eye_remap = {old: eye0 + new for new, old in enumerate(eye_ids)}
     polys, uvs, mats = [], [], []
     for vi, ti, _ in body_faces:
         polys.append([remap[i] for i in vi])
@@ -272,7 +288,7 @@ def main():
         uvs.append([LASH_UV] * len(vi))
         mats.append(0)
     for vi, ti, _ in efaces:
-        polys.append([eye0 + i for i in vi])
+        polys.append([eye_remap[i] for i in vi])
         uvs.append([eVT[t] for t in ti])
         mats.append(1)
 
@@ -286,18 +302,18 @@ def main():
             uv.data[li].uv = t
     me.validate()
 
-    marks = {g: place(V[sorted({i for vi, _, gg in faces if gg == g for i in vi})].mean(0)) for g in MARK_GROUPS}
+    J_mh = {name: V[idx].mean(0) for name, idx in skel['joints'].items()}
+    marks = {k: place(J_mh[j]) for k, j in MARKS.items()}
     tri_uv, tri_p = [], []
     for vi, ti, _ in body_faces:
         for j in range(1, len(vi) - 1):
             tri_uv.append(VT[[ti[0], ti[j], ti[j + 1]]])
             tri_p.append(place(V[[vi[0], vi[j], vi[j + 1]]]))
     skin = image(f"{design['name']}-skin", skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin']))
-    eyes = bpy.data.images.load(os.path.join(a.cache, 'eyes/materials/brown_eye.png'))
-    eyes.scale(256, 256)
-    eyes.pack()
+    eyes_img.scale(256, 256)
+    eyes_img.pack()
     me.materials.append(material('skin', skin, 0.5))
-    me.materials.append(material('eyes', eyes, 0.12))
+    me.materials.append(material('eyes', eyes_img, 0.12))
 
     obj = bpy.data.objects.new('body', me)
     bpy.context.scene.collection.objects.link(obj)
@@ -312,7 +328,6 @@ def main():
         groups[bone].add([vi], w, 'ADD')
     groups['Head'].add(list(range(eye0, len(verts))), 1.0, 'REPLACE')
 
-    J_mh = {name: V[idx].mean(0) for name, idx in skel['joints'].items()}
     arm = repose(obj, {n: place(J_mh[m]) for n, m in MH_JOINT.items()}, {n: place(J_mh[m]) for n, m in MH_TIP.items()}, ual)
     joints = {n: to_gltf(p) for n, p in posed_joints(arm).items()}
     rest_verts = np.array([to_gltf(v.co) for v in obj.data.vertices])

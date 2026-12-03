@@ -120,12 +120,38 @@ class Body:
             r = hull_radii(r, angles)
         return r, ref, side
 
-    def slab_hull(self, z, half, angles, center, xlim=None):
-        sel = np.abs(self.V[:, 2] - z) < half
-        if xlim is not None:
-            sel &= np.abs(self.V[:, 0]) < xlim
-        pts = self.V[sel][:, :2] - center[:2]
-        return polar_hull(pts, angles)
+    def section(self, origin, normal):
+        normal = normalize(np.asarray(normal, float))
+        d = (self.V - origin) @ normal
+        out = []
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = self.T[:, i], self.T[:, j]
+            da, db = d[a], d[b]
+            m = da * db < 0
+            s = (da[m] / (da[m] - db[m]))[:, None]
+            out.append(self.V[a[m]] + s * (self.V[b[m]] - self.V[a[m]]))
+        return np.concatenate(out) if out else np.zeros((0, 3))
+
+    def ring(self, origin, normal, ref, angles, keep=None, hull=True):
+        normal = normalize(np.asarray(normal, float))
+        ref = normalize(ref - normal * (ref @ normal))
+        side = np.cross(normal, ref)
+        pts = self.section(origin, normal)
+        if keep is not None:
+            pts = pts[keep(pts)]
+        rel = pts - origin
+        xy = np.stack([rel @ ref, rel @ side], 1)
+        if hull:
+            r = polar_hull(xy, angles)
+        else:
+            r = polar_max(xy, angles)
+        return r, ref, side
+
+    def ring_points(self, origin, normal, ref, angles, r):
+        normal = normalize(np.asarray(normal, float))
+        ref = normalize(ref - normal * (ref @ normal))
+        side = np.cross(normal, ref)
+        return origin + (np.cos(angles)[:, None] * ref + np.sin(angles)[:, None] * side) * np.asarray(r)[:, None]
 
 
 def hull_radii(r, angles):
@@ -165,6 +191,17 @@ def polar_hull(pts, angles):
         u = np.where(ok, (a[:, 0] * d[1] - a[:, 1] * d[0]) / np.where(ok, den, 1), -1)
         valid = ok & (s > 0) & (u >= -1e-9) & (u <= 1 + 1e-9)
         out[i] = s[valid].max() if valid.any() else 0.0
+    return out
+
+
+def polar_max(xy, angles, width=0.12):
+    a = np.arctan2(xy[:, 1], xy[:, 0])
+    r = np.hypot(xy[:, 0], xy[:, 1])
+    out = np.zeros(len(angles))
+    for i, t in enumerate(angles):
+        d = np.abs((a - t + np.pi) % (2 * np.pi) - np.pi)
+        m = d < width
+        out[i] = r[m].max() if m.any() else 0.0
     return out
 
 

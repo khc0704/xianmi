@@ -1,3 +1,4 @@
+import numpy as np
 import bpy
 from mathutils import Matrix, Vector
 
@@ -123,3 +124,34 @@ def export_glb(objects, path, attributes=False):
         export_yup=True,
         export_attributes=attributes,
     )
+
+
+def apply_modifier(obj, mod):
+    with bpy.context.temp_override(object=obj, active_object=obj):
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def weight_matrix(obj, names):
+    index = {vg.index: names.index(vg.name) for vg in obj.vertex_groups if vg.name in names}
+    W = np.zeros((len(obj.data.vertices), len(names)))
+    for v in obj.data.vertices:
+        for g in v.groups:
+            if g.group in index:
+                W[v.index, index[g.group]] = g.weight
+    return W
+
+
+def write_weights(obj, W, names, fallback='pelvis'):
+    top = np.argsort(-W, axis=1)[:, :4]
+    for vg in list(obj.vertex_groups):
+        obj.vertex_groups.remove(vg)
+    groups = [obj.vertex_groups.new(name=n) for n in names]
+    for i in range(W.shape[0]):
+        w = W[i, top[i]]
+        total = w.sum()
+        if total < 1e-8:
+            groups[names.index(fallback)].add([i], 1.0, 'REPLACE')
+            continue
+        for j, wj in zip(top[i], w / total):
+            if wj > 1e-4:
+                groups[j].add([i], float(wj), 'REPLACE')

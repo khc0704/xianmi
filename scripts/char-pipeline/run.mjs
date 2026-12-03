@@ -1,16 +1,31 @@
 // Usage (see docs/tech/char-pipeline.md):
+//   node scripts/char-pipeline/run.mjs lead [--outfit=<outfit.glb>] [--tris=16000] [--texture=1024]
+//   node scripts/char-pipeline/run.mjs body <design.json> <out-dir> [--texture=2048]
+//   node scripts/char-pipeline/run.mjs skin <name-rest.glb> <name-rest.json> <out.glb> [--outfit=<outfit.glb>] [--tris=16000] [--texture=1024]
+//   node scripts/char-pipeline/run.mjs fetch | pin <design.json>...
 //   node scripts/char-pipeline/run.mjs rig <in.glb> <out.glb> [--facing=auto|+z|-z|+x|-x] [--tris=18000] [--texture=1024] [--weights=auto|direct|proxy] [--height=1.8292]
 //   node scripts/char-pipeline/run.mjs standin <UAL2_Standard.glb> <out.glb>
 //   node scripts/char-pipeline/run.mjs tools
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '../..');
-const UAL_SKELETON = join(ROOT, 'apps/client/public/assets/characters/cultivator.glb');
+const CHARACTERS = join(ROOT, 'apps/client/public/assets/characters');
+const UAL_SKELETON = join(CHARACTERS, 'cultivator.glb');
+const MANIFEST = join(HERE, 'makehuman.json');
+const BASE_FILES = [
+  '3dobjs/base.obj',
+  'rigs/default.mhskel',
+  'rigs/default_weights.mhw',
+  'eyes/high-poly/high-poly.mhclo',
+  'eyes/high-poly/high-poly.obj',
+  'eyes/materials/brown_eye.png',
+];
 const TOOLS = resolve(process.env.XIANMI_TOOLS ?? tmpdir());
 const VENV = join(TOOLS, 'xianmi-bpy-5.3.0');
 const NODE_TOOLS = join(TOOLS, 'xianmi-gltf-transform-4.5.1');
@@ -51,20 +66,85 @@ function nodeTools() {
   return NODE_TOOLS;
 }
 
+const manifest = () => JSON.parse(readFileSync(MANIFEST, 'utf8'));
+const cacheDir = (m) => join(TOOLS, `xianmi-makehuman-${m.commit.slice(0, 12)}`);
+const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+function download(m, rel) {
+  const file = join(cacheDir(m), rel);
+  mkdirSync(dirname(file), { recursive: true });
+  execFileSync('curl', ['--fail', '--silent', '--show-error', '--location', '--output', `${file}.part`, m.base_url + rel]);
+  renameSync(`${file}.part`, file);
+  return file;
+}
+
+function fetchMakeHuman() {
+  const m = manifest();
+  for (const [rel, hash] of Object.entries(m.files)) {
+    const file = join(cacheDir(m), rel);
+    if (!existsSync(file)) download(m, rel);
+    if (sha256(file) !== hash) throw new Error(`checksum mismatch for ${rel} in ${cacheDir(m)}`);
+  }
+  return cacheDir(m);
+}
+
+function pin(designs) {
+  const m = manifest();
+  const wanted = [...BASE_FILES, ...designs.flatMap((d) => Object.keys(JSON.parse(readFileSync(d, 'utf8')).targets).map((t) => `targets/${t}.target`))];
+  for (const rel of wanted) if (!m.files[rel]) m.files[rel] = sha256(download(m, rel));
+  m.files = Object.fromEntries(Object.entries(m.files).sort(([a], [b]) => a.localeCompare(b)));
+  writeFileSync(MANIFEST, `${JSON.stringify(m, null, 1)}\n`);
+  console.log(`${Object.keys(m.files).length} files pinned at ${m.commit}`);
+}
+
 const bpyRun = (script, args) => execFileSync(python(), ['-I', join(HERE, script), ...args], { stdio: 'inherit' });
+const nodeRun = (script, args) => execFileSync(process.execPath, [join(HERE, script), nodeTools(), ...args], { stdio: 'inherit' });
+
+function body(design, outDir, texture) {
+  const cache = fetchMakeHuman();
+  const name = JSON.parse(readFileSync(design, 'utf8')).name;
+  mkdirSync(outDir, { recursive: true });
+  const skeleton = join(outDir, 'ual-skeleton.json');
+  nodeRun('skeleton.mjs', [UAL_SKELETON, skeleton]);
+  const glb = join(outDir, `${name}-rest.glb`);
+  const json = join(outDir, `${name}-rest.json`);
+  bpyRun('body.py', [cache, design, skeleton, glb, '--joints', json, '--texture', String(texture ?? 2048)]);
+  return { glb, json };
+}
+
+function skin(restGlb, restJson, output, { outfit, tris, texture }) {
+  const work = mkdtempSync(join(TOOLS, 'xianmi-skin-'));
+  const rigged = join(work, 'rigged.glb');
+  const joints = join(work, 'joints.json');
+  bpyRun('skin.py', [restGlb, restJson, rigged, '--joints', joints, ...(outfit ? ['--outfit', outfit] : []), ...(tris ? ['--tris', tris] : [])]);
+  nodeRun('finish.mjs', [rigged, joints, UAL_SKELETON, output, `--texture=${texture ?? 1024}`]);
+  console.log(`work files kept in ${work}`);
+}
 
 const [command, ...rest] = process.argv.slice(2);
 const flags = rest.filter((a) => a.startsWith('--'));
 const args = rest.filter((a) => !a.startsWith('--')).map((a) => resolve(a));
 const flag = (name) => flags.find((f) => f.startsWith(`--${name}=`))?.slice(name.length + 3);
+const opts = () => ({ outfit: flag('outfit') && resolve(flag('outfit')), tris: flag('tris'), texture: flag('texture') });
 
 if (command === 'tools') {
   python();
   nodeTools();
   console.log(`tools ready in ${TOOLS}`);
+} else if (command === 'fetch') {
+  console.log(`MakeHuman data verified in ${fetchMakeHuman()}`);
+} else if (command === 'pin' && args.length > 0) {
+  pin(args);
+} else if (command === 'body' && args.length === 2) {
+  body(args[0], args[1], flag('texture'));
+} else if (command === 'skin' && args.length === 3) {
+  skin(args[0], args[1], args[2], opts());
+} else if (command === 'lead' && args.length === 0) {
+  const out = join(TOOLS, 'char-out');
+  const rest = body(join(HERE, 'lead.json'), out);
+  skin(rest.glb, rest.json, join(CHARACTERS, 'lead.glb'), opts());
 } else if (command === 'standin' && args.length === 2) {
-  const work = mkdtempSync(join(TOOLS, 'xianmi-standin-'));
-  bpyRun('standin.py', [args[0], args[1], '--work', work]);
+  bpyRun('standin.py', [args[0], args[1], '--work', mkdtempSync(join(TOOLS, 'xianmi-standin-'))]);
 } else if (command === 'rig' && args.length === 2) {
   const [input, output] = args;
   const work = mkdtempSync(join(TOOLS, 'xianmi-rig-'));
@@ -72,15 +152,9 @@ if (command === 'tools') {
   const joints = join(work, 'joints.json');
   const passed = ['facing', 'tris', 'texture', 'weights', 'height'].flatMap((n) => (flag(n) ? [`--${n}`, flag(n)] : []));
   bpyRun('rig.py', [input, rigged, '--joints', joints, ...passed]);
-  execFileSync(
-    process.execPath,
-    [join(HERE, 'finish.mjs'), nodeTools(), rigged, joints, UAL_SKELETON, output, `--texture=${flag('texture') ?? 1024}`],
-    { stdio: 'inherit' },
-  );
+  nodeRun('finish.mjs', [rigged, joints, UAL_SKELETON, output, `--texture=${flag('texture') ?? 1024}`]);
   console.log(`work files kept in ${work}`);
 } else {
-  console.error('usage: node scripts/char-pipeline/run.mjs rig <in.glb> <out.glb> [--facing=..] [--tris=..] [--texture=..] [--weights=..]');
-  console.error('       node scripts/char-pipeline/run.mjs standin <UAL2_Standard.glb> <out.glb>');
-  console.error('       node scripts/char-pipeline/run.mjs tools');
+  console.error(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).join('\n'));
   process.exit(1);
 }
