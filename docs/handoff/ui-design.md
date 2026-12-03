@@ -26,6 +26,14 @@
 - 截圖（`screenshots/`，不進版控）：`ui-lab-desktop.png`、`ui-lab-mobile.png`、`ui-lab-desktop-en.png`、`ui-lab-mobile-en.png`、
   `ui-game-desktop.png`、`ui-game-mobile.png`、`ui-game-portrait.png`、`ui-banner-anim.png`、`ui-art.png`、`ui-zoom-*.png`。
 
+## 追加：玩家名牌（連線模式，已完成）
+
+- `combat-hud.css`：`.xm-ebar-name` 楷書名字 + 深色描邊 + 柔光 + 前置記號；`.is-friendly` 玉白名字、圓形玉珠、玉色血條、隱藏雷印；
+  `.is-hostile` 朱紅名字、紅色微光、菱形朱砂記號。玩家血條 `.xm-ebar-cultivator .xm-bar-enemy` 84px、5 段。
+- 實驗台加了三個遠端玩家（`ui-lab.ts` 的 `f`、`h`、`p`）。
+- 截圖：`screenshots/ui-lab-desktop.png`、`ui-lab-mobile.png`、`ui-zoom-names-friendly.png`、`ui-zoom-names-hostile.png`。
+- 沒有改任何 TS 邏輯；class 由客戶端 #1 的 `combat-hud.ts` 提供。
+
 ## 進行中
 
 - 無。

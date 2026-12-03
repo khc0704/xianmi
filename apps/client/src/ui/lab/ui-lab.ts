@@ -35,11 +35,44 @@ const enemies: EnemyBarInfo[] = [
     marks: 2,
     dying: false,
   },
+  {
+    id: 'f',
+    kind: 'cultivator',
+    hp: 820,
+    maxHp: 1000,
+    marks: 0,
+    dying: false,
+    name: '青嵐',
+    hostile: false,
+  },
+  {
+    id: 'h',
+    kind: 'cultivator',
+    hp: 610,
+    maxHp: 1000,
+    marks: 1,
+    dying: false,
+    name: 'Kestrel',
+    hostile: true,
+  },
+  {
+    id: 'p',
+    kind: 'cultivator',
+    hp: 1000,
+    maxHp: 1000,
+    marks: 0,
+    dying: false,
+    name: '雲中君',
+    hostile: false,
+  },
 ];
 const anchors: Record<string, [number, number]> = {
   a: [0.24, 0.5],
   b: [0.38, 0.44],
   g: [0.62, 0.47],
+  f: [0.13, 0.37],
+  h: [0.87, 0.3],
+  p: [0.2, 0.25],
 };
 
 const floatSet: Array<[FloatStyle, string, number, number, string?]> = [

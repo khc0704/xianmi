@@ -163,6 +163,16 @@ D-024 允許的三套書法字（`zhi-mang-xing` 志莽行書、`ma-shan-zheng` 
 - **精英（石魈，`.xm-ebar-stoneGolem`）**：金管框 150×12，10 段，小如意端飾；下方玉色破防條（金細框），破防（`.is-broken`）時紅金交替閃。
 - **雷印**：三枚菱形符文；點亮時換成 `rune-lit.svg` 並以 1.4 s 呼吸發藍光。暗的符文仍看得見，玩家才知道還差幾枚。
 
+### 玩家名牌（連線模式）
+
+遠端玩家共用怪物血條的 DOM：`.xm-ebar.xm-ebar-cultivator`，第一個子元素 `.xm-ebar-name` 是名字；未受傷時只顯示名字。
+
+- **名字**：楷書 13px、深色 3px 描邊（`paint-order: stroke fill`）＋柔光，在亮石板、草地、雲上都讀得到。名字前一個小記號。
+- **友方（`.is-friendly`）**：白中帶玉的名字（#effff8）、深綠描邊、玉色微光，記號是**圓形**玉珠；血條改玉色，並隱藏雷印列（友方不會被上雷印）。
+- **敵方（`.is-hostile`）**：朱紅名字（#ff6b4e）、深褐描邊、紅色微光，記號是**菱形**朱砂；血條維持紅色。
+- 敵友除了顏色，記號形狀也不同（圓 / 菱），色弱玩家也分得出來。
+- 玩家血條比墨妖寬（84px、5 段），沒有端飾。怪物也會帶 `.is-hostile`，但牠們沒有名字，所以不受影響。
+
 ### 傷害數字（`damage-numbers.css`）
 
 數字一律襯線 900、深色描邊；字級乘 `--k`（矮螢幕 `max-height: 480px` 時 0.84）。動態（彈出、上飄）由 `damage-numbers.ts` 控制。
@@ -244,7 +254,7 @@ D-024 允許的三套書法字（`zhi-mang-xing` 志莽行書、`ma-shan-zheng` 
 
 ### 實驗台
 
-- `http://localhost:<port>/src/ui/lab/ui-lab.html?backend=webgl2`：明亮草地河流背景（`ui/lab/backdrop.svg`）上擺出全部 HUD。
+- `http://localhost:<port>/src/ui/lab/ui-lab.html?backend=webgl2`：明亮草地河流背景（`ui/lab/backdrop.svg`）上擺出全部 HUD，包含三個遠端玩家名牌（友方未受傷、友方受傷、敵方受傷）。
 - 參數：
 
 | 參數                         | 說明                                                |
