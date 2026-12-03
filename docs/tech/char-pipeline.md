@@ -220,3 +220,127 @@ AI 或外部網格沒有乾淨的權重時，仍然走擬合模式（§8）。
   - 眉骨稍微前突、眉位稍低。
 - 過渡期漢服是照人體模型的尺寸做的，穿在較高的主角身上略鬆。有 `--outfit` 時就不用它。
 - 下一步：在 UAL 片段上檢查主角的腳步滑移（步幅已依腿長縮放）、飛行姿勢、30 位主角同屏的 CPU 成本。監製核可外觀後，把主角改成預設。
+
+## 10. 服裝（技術美術 #4）
+
+主角的服裝和配件都在無頭 Blender（bpy 5.3）裡用程式建模，輸出一個未蒙皮的 `lead_outfit.glb`，交給 §6 的 skin 步驟合併。不需要手動建模，也不用 AI 生成。
+
+### 指令
+
+```bash
+node scripts/char-pipeline/garments/fetch-textures.mjs <tex-dir>
+<bpy-python> -I scripts/char-pipeline/garments/build.py <lead-rest.glb> <lead-rest.json> <out>/lead_outfit.glb \
+  --textures <tex-dir> [--preview <prefix> --views front,three_quarter,back,portrait,closeup,back_head --res 600x1000 --samples 24]
+node scripts/char-pipeline/run.mjs skin <lead-rest.glb> <lead-rest.json> <out.glb> --outfit=<out>/lead_outfit.glb
+```
+
+- 不加 `--textures` 時只輸出純色，約 3 秒，用來調形狀。完整流程約 50 秒。
+- `--only a,b` 只保留指定部件。
+- stdout 的 JSON 報告每個部件的三角面數、`garments`、`head_gear`、`hair`，以及 `atlas_coverage`。
+
+### 模組
+
+| 檔案 | 內容 |
+|---|---|
+| `garments/build.py` | 主流程：建幾何 → UV → 著色 → AO → 輸出貼圖與 GLB、預覽 |
+| `garments/fitting.py` | 讀 rest 身體（`Body`）、BVH 表面（`Surface`）、投射、推出、鬆弛 |
+| `garments/piece.py` | `Piece` 資料結構、格網、鏡像、細分、綁定類別常數 |
+| `garments/outfit.py` | 長袍下擺、內襯、外褂（軀幹與下擺）、腰封、褲、綁腿、袖、護腕 |
+| `garments/accessories.py` | 交領、外褂領緣、肩甲、斜背帶、皮帶、玉珮、靴 |
+| `garments/atlas.py` | UV 展開、打包、柵格化、縮圖與補邊 |
+| `garments/shading.py` | 程序化花紋（雲紋、金邊、縫線、圓形背紋）加上 Poly Haven 材質取樣 |
+| `garments/palette.json` | 每種表面的底色與粗糙度 |
+| `garments/preview.py` | Cycles 預覽（暖色主光、冷色補光、輪廓光） |
+
+### 建模規則
+
+- 部件是格網：每列是一圈（或半圈）點。
+  - 先在 rest 身體上量出半徑，再加上偏移、外擴和褶。
+  - 左右對稱的部件只建左半（+X），由 `finish_geometry` 鏡像，中線上的點共用。
+- 層次由內到外：褲／綁腿 → 長袍下擺與內襯 → 外褂下擺 → 腰封 → 皮帶、玉珮。
+  - 長袍和外褂下擺用同一個褶場（`FOLD_K`、`FOLD_SEED`），也用同樣以絕對 z 計算的外擴。這樣兩層的褶同步，不會互相穿插。
+  - 內襯也用同一個褶場，比長袍內縮約 5 mm。
+- 肩甲的每一片都會從袖子表面推出 1.2–1.8 cm，免得手臂放下時袖子的蓬鬆處穿出肩甲。
+
+### 四開衩袍與綁定類別
+
+下擺做成四開衩：前、後中線各留一道細縫（`VENT`），兩側也開衩。
+
+- 長袍和外褂的每一片下擺都綁 `SIDE_L`，鏡像後是 `SIDE_R`，所以每一半跟自己那條腿走。這樣跑步、翻滾時腿不會穿出前後片。
+- 前後中縫後面各有一片窄內襯（`robe_lining_f`／`robe_lining_b`，寬 ±12°）。它們綁 `PANEL_F`／`PANEL_B`，在兩半分開時遮住褲子。
+- 玉珮綁 `SIDE_R`（它在角色右側）。
+- 其餘部件綁 `FOLLOW`。頭髮帽、鬢髮、銀冠、髮簪綁 `HEAD`，馬尾綁 `HAIR`。
+- `_XM_RAMP` 是布料骨的影響度：從開衩上方 4 cm 處的 0 漸變到其下 32 cm 處的 1。
+
+類別編號見 `piece.py`：0 FOLLOW、1 PANEL_F、2 PANEL_B、3 SIDE_L、4 SIDE_R、5 HAIR、6 HEAD、7 RIGID。
+
+### 貼圖流程
+
+1. UV：先用 `rectify_uv` 讓格網部件的每格是矩形；籠狀部件（外褂軀幹、靴）沿接縫做 CONFORMAL 展開。外褂軀幹另外有肩線接縫。
+2. 打包：Blender `pack_islands`，CONCAVE、CARDINAL 旋轉、間距 0.002。利用率約 0.68。
+3. 柵格化到 2048，每個 texel 記錄位置、法線、表面和部件。
+4. 著色：先依表面取樣 Poly Haven 材質，再疊上各部件的花紋。裝飾用鏡像前的半邊（`V_tex`）計算，兩半共用 UV。
+5. AO：每 4 texel 投 16 條射線，範圍 0.2 m，數值下限 0.35（`AO_FLOOR`）。
+   - 鏡像部件只用對稱的遮擋物（鏡像部件加髮帽）來算，不然肩甲和斜背帶的陰影會被複製到另一側的袖子和外褂上。
+   - 非鏡像部件用全部遮擋物。
+6. 高度圖轉法線（OpenGL 慣例），再按覆蓋率加權縮到 1024，然後補邊。
+7. 輸出 `lead_outfit_basecolor.png`（手動轉 sRGB）、`lead_outfit_normal.png`、`lead_outfit_orm.png`（R 是 AO，G 是粗糙度，B 是金屬度），以及 `lead_hair_basecolor.png`（RGBA）。
+   finish 會轉成 WebP。
+
+GLB 有兩個材質，都是雙面：
+
+- `outfit`：baseColor、normal、ORM。
+- `hair`：alpha MASK 0.5。
+
+每個頂點帶 `_XM_BIND`、`_XM_RAMP` 兩個屬性。
+
+### 預算
+
+| 項目 | 三角面 | 上限 |
+|---|---|---|
+| 服裝 | 8,052 | 9k |
+| 頭飾（銀冠、髮簪） | 452 | 含在 9k 內 |
+| 頭髮 | 2,052 | 3k |
+| 合併後的主角（LOD0） | 20,921（身體 10,365） | 總數待總監決定 |
+
+貼圖：服裝 3 張 1024²，頭髮 1 張 1024²。
+
+### 坑
+
+- Workbench 在容器裡不能算圖（沒有 EGL），預覽一律用 Cycles CPU。
+- 預覽匯入身體 GLB 時，只刪掉新匯入的小網格，不然會連小的服裝部件一起刪掉。
+- 用 `?hero=<name>` 測試時，不要加 `freeze=1`：模板還沒載入就凍結了，結果會是 T-pose。
+- 在 swiftshader 跑遊戲截圖要加 `quality=low` 和 `--wait=25000`。
+
+## 11. 頭髮（技術美術 #4）
+
+頭髮在 `hair/hair.py`，由 `garments/build.py` 一起輸出。部件有：
+
+- **髮帽（`hair_cap`）**：24×10 的格網，貼著頭皮。
+  - 第一列是固定 1.6 cm 寬的髮緣（`CAP_FRINGE`），貼圖用 V 0–0.15 畫髮根漸淡的短髮絲，所以髮際線是柔的，沒有硬邊。
+- **掃髮卡（`hair_sweep_*`，13 片）**：從髮際線往後梳到髻，蓋掉髮帽上的格網感。
+- **髻、銀冠、髮簪**。
+  - 方向由 `bun_axes` 決定：前方是 FORWARD 投影到髻軸的垂直面。
+  - 髮簪斜穿過髻，簪頭是一節帶銀和玉色環的管。
+- **馬尾**：4 束，每束 3 片交叉的卡（各 11 列），中間有一根實心芯管。每束有自己的扭轉和波浪。
+- **鬢髮（`hair_lock_*`）**：從中分的額角出發，沿臉頰垂到下巴以下，每側 3 片，貼著臉側。
+- **太陽穴碎髮（`hair_wisp_*`）**：每側 2 片短卡。
+
+### 髮際線協議（和技術美術 #2）
+
+- `lead-rest.json` 的 `hairline` 是技術美術 #2 在頭皮貼圖上畫的髮際線。
+- 在 |方位角| ≤ 約 100° 的範圍，髮帽邊緣沿用這條線再往下 1.1 cm（`CAP_OVERLAP`）。
+- 耳後到後頸改用 `NAPE_KEYS`，在 100°–108° 之間平滑過渡。原因是畫的線在耳上翻過去，到 130° 才往下，耳後會露出頭皮。
+- 每次輸出都會寫 `lead_hair_cap_edge.json`（48 點，glTF 座標），給技術美術 #2 在耳後重畫頭皮的髮色。
+
+### 著色
+
+- 髮色是暖黑 `#16100C`，不是灰。
+- 底色貼圖裡畫了一條暖色光澤帶（`sheen`），在遊戲的一般光照下看起來像各向異性高光。
+- 粗糙度 0.55。髮絲沿 V 方向。材質用 alpha test 0.5、雙面；如果用各向異性，旋轉設 π/2。
+
+### LOD1
+
+- 我在 scratchpad 測過：對最終蒙皮後的 GLB 做 gltf-transform `weld` + `simplify`（MeshoptSimplifier，ratio 0.5，error 0.01）+ `meshopt`，結果是 21.8k → 10.9k，外形完整。
+- error 上限是重點：沒有它，平的下擺片會被收成幾個大三角形。
+- 目前 skin 步驟用 Blender DECIMATE 產生 LOD1（`--lod 0.45`），在調台的姿勢表裡，遠處角色的下擺在 LOD1 會變成大三角旗。已請技術美術 #2 處理。

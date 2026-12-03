@@ -7,6 +7,8 @@ from atlas import load_image
 from fitting import normalize, smoothstep
 from piece import SURF
 
+PAULDRON_LEATHER = '#4F3826'
+
 
 def srgb_to_linear(c):
     c = np.asarray(c, float)
@@ -479,6 +481,8 @@ class Shader:
         self.leather_edges(sel, [p.lower], stitch_inset=0.026)
 
     def piece_pauldron_1(self, sel, p):
+        leather = sel[self.td['surf'][sel] == SURF['leather_dark']]
+        self.albedo[leather] *= hex_rgb(PAULDRON_LEATHER) / self.albedo[leather].mean(0)
         self.lames_detail(sel, p)
 
     piece_pauldron_2 = piece_pauldron_1

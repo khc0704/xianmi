@@ -362,6 +362,12 @@ const CULTIVATOR_LOOK = {
   dissolveScale: 2,
 };
 
+export const HERO_GROUP = { skin: 2, outfit: 3, hair: 4 } as const;
+
+type Mask = SurfaceOut['roughness'];
+
+const inGroup = (w: Mask, group: number): Mask => step(group - 0.5, w).sub(step(group + 0.5, w));
+
 const SKIN_SCATTER = vec3(0.95, 0.32, 0.18);
 
 interface SkinLayer {
@@ -400,8 +406,6 @@ export function createCultivatorMaterial(): MeshStandardNodeMaterial {
   return createCreatureMaterial({ name: 'creature-cultivator', ...CULTIVATOR_LOOK, surface: cultivatorSurface(null) });
 }
 
-export const HERO_GROUP = { skin: 2, outfit: 3, hair: 4 } as const;
-
 export interface TextureSet {
   map: Texture;
   normalMap: Texture | null;
@@ -414,9 +418,7 @@ export interface HeroMaps {
   hair: TextureSet | null;
 }
 
-type Mask = SurfaceOut['roughness'];
-
-const inGroup = (w: Mask, group: number): Mask => step(group - 0.5, w).sub(step(group + 0.5, w));
+const CAVITY = 0.35;
 
 function textureLayer(base: SurfaceOut, set: TextureSet, k: Mask, cutout: boolean): SurfaceOut {
   const color = texture(set.map, uv());
@@ -424,11 +426,12 @@ function textureLayer(base: SurfaceOut, set: TextureSet, k: Mask, cutout: boolea
   const normal = set.normalMap ? mix(base.normal ?? normalView, normalMap(texture(set.normalMap, uv())), k).normalize() : base.normal;
   return {
     ...base,
-    albedo: mix(base.albedo, orm ? color.rgb.mul(mix(float(1), orm.r, 0.8)) : color.rgb, k),
+    albedo: mix(base.albedo, orm ? color.rgb.mul(mix(float(1), orm.r, CAVITY)) : color.rgb, k),
     roughness: mix(base.roughness, orm ? orm.g : float(0.6), k),
     metalness: mix(base.metalness, orm ? orm.b : float(0), k),
     rim: mix(base.rim ?? float(1), float(0.4), k),
     ...(normal ? { normal } : {}),
+    ...(orm ? { ao: mix(base.ao ?? float(1), orm.r, k) } : {}),
     ...(cutout ? { cutout: k.lessThan(0.5).or(color.a.greaterThan(0.5)) } : {}),
   };
 }

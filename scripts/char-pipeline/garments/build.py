@@ -24,6 +24,7 @@ from shading import Library, Shader, hex_rgb, linear_to_srgb  # noqa: E402
 
 PALETTE = json.load(open(os.path.join(HERE, 'palette.json')))
 START = time.time()
+AO_FLOOR = 0.35
 
 
 def log(msg):
@@ -69,12 +70,13 @@ def occluders(body, pieces):
     return Surface(np.concatenate(V), np.concatenate(T))
 
 
-def bake_ao(td, scene, step, rays=16, reach=0.2):
+def bake_ao(td, scenes, which, step, rays=16, reach=0.2):
     sel = np.nonzero((td['x'] % step == 0) & (td['y'] % step == 0))[0]
     rng = np.random.default_rng(5)
     u1, u2 = (np.arange(rays) + rng.random(rays)) / rays, rng.random(rays)
     local = np.stack([np.sqrt(u1) * np.cos(2 * np.pi * u2), np.sqrt(u1) * np.sin(2 * np.pi * u2), np.sqrt(1 - u1)], 1)
     P, N = td['P_final'][sel], td['N_final'][sel]
+    which = which[sel]
     helper = np.where(np.abs(N[:, 2:3]) < 0.9, [[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])
     A = normalize(np.cross(N, helper))
     B = np.cross(N, A)
@@ -83,7 +85,7 @@ def bake_ao(td, scene, step, rays=16, reach=0.2):
         o = Vector(P[k] + N[k] * 0.003)
         blocked = 0.0
         for d in local[:, :1] * A[k] + local[:, 1:2] * B[k] + local[:, 2:] * N[k]:
-            hit = scene.bvh.ray_cast(o, Vector(d), reach)
+            hit = scenes[which[k]].bvh.ray_cast(o, Vector(d), reach)
             if hit[0] is not None:
                 blocked += 1.0 - 0.6 * (hit[3] / reach) ** 2
         open_sky[k] = 1.0 - blocked / rays
@@ -110,9 +112,13 @@ def outfit_textures(pieces, body, lm, tex_dir, out_dir, size, ao_step):
     shader = Shader(td, views, Library(tex_dir), PALETTE, lm)
     shader.run()
     log('shaded')
-    ao = bake_ao(td, occluders(body, [p for p in pieces if p.mat == 'outfit' or p.name == 'hair_cap']), ao_step)
-    shader.ao *= np.clip(ao, 0.15, 1.0) ** 1.2
-    shader.albedo *= (0.6 + 0.4 * np.clip(ao, 0, 1) ** 0.7)[:, None]
+    casters = [p for p in pieces if p.mat == 'outfit' or p.name == 'hair_cap']
+    symmetric = [p for p in casters if getattr(p, 'mirror_half', False) or p.name == 'hair_cap']
+    mirrored = np.array([getattr(v, 'mirror_half', False) for v in views], int)[td['piece']]
+    ao = bake_ao(td, (occluders(body, casters), occluders(body, symmetric)), mirrored, ao_step)
+    ao = np.clip(ao ** 1.2, AO_FLOOR, 1.0)
+    shader.ao *= ao
+    shader.albedo *= (0.6 + 0.4 * ao ** 0.7)[:, None]
     log('ao baked')
     albedo, nrm, orm, mask = shader.maps(hi)
     albedo, lo_mask = atlas.downsample_covered(albedo, mask)
@@ -260,7 +266,8 @@ def main():
     body = Body(a.body, a.joints)
     lm, sk, pieces = outfit.build(body)
     coat = next(p for p in pieces if p.name == 'coat_torso')
-    pieces += accessories.build(body, lm, sk, coat)
+    sleeve = next(p for p in pieces if p.name == 'sleeve')
+    pieces += accessories.build(body, lm, sk, coat, sleeve)
     pieces += hair.build(body)
     log('geometry built')
 

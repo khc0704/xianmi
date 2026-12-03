@@ -6,13 +6,13 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
+  SkinnedMesh,
   Sphere,
   Vector3,
   Vector4,
   type AnimationAction,
   type Bone,
   type Object3D,
-  type SkinnedMesh,
 } from 'three/webgpu';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { COMBAT, MOVEMENT, getSkill, type ActionState, type SkillId } from '@xianmi/shared';
@@ -24,6 +24,7 @@ import { RuneOrbit, clamp01, damp, instanceSeed, newAnim, readAnim, smooth } fro
 import { createSwordTrail } from './character-trail';
 import { BACK_DIR } from './character-skinned-dress';
 import { BODY_NAME, type ClipName, type CultivatorTemplate } from './character-skinned-assets';
+import { HeroLod } from './character-lod';
 
 const TICK = 1 / COMBAT.tickRate;
 
@@ -185,13 +186,23 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
   root.add(rig);
 
   const mesh = rig.getObjectByName(BODY_NAME) as SkinnedMesh;
-  mesh.boundingSphere = new Sphere(new Vector3(0, 1, 0), 2.3);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  const far = tpl.lods.map((g) => {
+    const m = new SkinnedMesh(g, mesh.material);
+    m.name = `${BODY_NAME}-lod`;
+    m.bind(mesh.skeleton, mesh.bindMatrix);
+    return m;
+  });
   const bodyFx = new Vector4(0, 0, 0, seed);
   const bodyGlow = new Vector4(1, 1, 0, 0);
-  mesh.userData[FX_KEY] = bodyFx;
-  mesh.userData[GLOW_KEY] = bodyGlow;
+  for (const m of [mesh, ...far]) {
+    m.boundingSphere = new Sphere(new Vector3(0, 1, 0), 2.3);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData[FX_KEY] = bodyFx;
+    m.userData[GLOW_KEY] = bodyGlow;
+  }
+  const lod = far[0] ? new HeroLod(mesh, far[0]) : null;
+  if (lod) rig.add(lod);
 
   const bone = (name: string) => {
     const b = rig.getObjectByName(name);
@@ -515,6 +526,7 @@ export function createSkinnedCultivator(tpl: CultivatorTemplate, grip: Matrix4 =
       mixer.stopAllAction();
       mixer.uncacheRoot(rig);
       mesh.skeleton.dispose();
+      lod?.release();
       root.removeFromParent();
       trail.dispose();
     },

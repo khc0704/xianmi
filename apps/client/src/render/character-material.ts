@@ -207,6 +207,7 @@ export interface SurfaceOut {
   height: FloatNode | null;
   rim?: FloatNode;
   normal?: Vec3Node;
+  ao?: FloatNode;
   cutout?: Node<'bool'>;
 }
 
@@ -274,6 +275,7 @@ export function createCreatureMaterial(o: CreatureMaterialOptions): MeshStandard
     .add(vcol(o.emberColor).mul(edge.mul(2.5)));
   if (s.normal) m.normalNode = s.normal;
   else if (s.height && o.bump) m.normalNode = bumpedNormal(s.height, o.bump);
+  if (s.ao) m.aoNode = s.ao;
   const visible = keep.greaterThan(dissolve);
   m.maskNode = s.cutout ? visible.and(s.cutout) : visible;
   return m;

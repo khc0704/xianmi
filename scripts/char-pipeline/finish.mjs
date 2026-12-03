@@ -135,17 +135,28 @@ for (const b of bones) {
 const doc = await io.read(riggedPath);
 const root = doc.getRoot();
 const oldSkin = root.listSkins()[0];
-const meshNode = root.listNodes().find((n) => n.getMesh() && n.getSkin() === oldSkin);
-if (!meshNode) throw new Error('rigged input has no skinned mesh');
-const m = meshNode.getWorldMatrix();
-if (m.some((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) > 1e-5)) throw new Error('skinned mesh node must have an identity world transform');
+const triangles = (node) =>
+  node
+    .getMesh()
+    .listPrimitives()
+    .reduce((s, p) => s + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);
+const meshNodes = root
+  .listNodes()
+  .filter((n) => n.getMesh() && n.getSkin() === oldSkin)
+  .sort((a, b) => triangles(b) - triangles(a));
+if (meshNodes.length === 0) throw new Error('rigged input has no skinned mesh');
+for (const node of meshNodes) {
+  const m = node.getWorldMatrix();
+  if (m.some((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) > 1e-5)) throw new Error('skinned mesh nodes must have an identity world transform');
+}
+const kept = new Set(meshNodes);
 const oldNames = oldSkin.listJoints().map((n) => n.getName());
 const oldNodes = new Set(oldSkin.listJoints());
-for (const n of root.listNodes()) if (n.listChildren().includes(meshNode)) n.removeChild(meshNode);
-for (const scene of root.listScenes()) for (const n of scene.listChildren()) if (n !== meshNode) scene.removeChild(n);
+for (const n of root.listNodes()) for (const child of n.listChildren()) if (kept.has(child)) n.removeChild(child);
+for (const scene of root.listScenes()) for (const n of scene.listChildren()) if (!kept.has(n)) scene.removeChild(n);
 for (const n of oldNodes) n.dispose();
 oldSkin.dispose();
-for (const n of root.listNodes()) if (n !== meshNode && !n.getMesh() && n.listChildren().length === 0) n.dispose();
+for (const n of root.listNodes()) if (!kept.has(n) && !n.getMesh() && n.listChildren().length === 0) n.dispose();
 
 const armature = doc.createNode('Armature');
 const nodes = new Map();
@@ -154,7 +165,7 @@ for (const b of bones) {
   nodes.set(b.name, n);
   (b.parent ? nodes.get(b.parent) : armature).addChild(n);
 }
-armature.addChild(meshNode);
+for (const node of meshNodes) armature.addChild(node);
 for (const scene of root.listScenes()) scene.addChild(armature);
 
 const buffer = root.listBuffers()[0];
@@ -165,24 +176,25 @@ const ibm = doc
   .setBuffer(buffer);
 const skin = doc.createSkin('UAL').setSkeleton(nodes.get(bones[0].name)).setInverseBindMatrices(ibm);
 for (const b of bones) skin.addJoint(nodes.get(b.name));
-meshNode.setSkin(skin);
 
 const remap = oldNames.map((n) => {
   const i = bones.findIndex((b) => b.name === n);
   if (i < 0) throw new Error(`rigged joint ${n} is not on the UAL skeleton`);
   return i;
 });
-for (const prim of meshNode.getMesh().listPrimitives()) {
-  const joints = prim.getAttribute('JOINTS_0');
-  const array = new Uint8Array(joints.getCount() * 4);
-  const el = [];
-  for (let i = 0; i < joints.getCount(); i++) {
-    joints.getElement(i, el);
-    for (let k = 0; k < 4; k++) array[i * 4 + k] = remap[el[k]];
+meshNodes.forEach((node, level) => {
+  node.setSkin(skin).setName(level === 0 ? 'character' : `character_lod${level}`);
+  for (const prim of node.getMesh().listPrimitives()) {
+    const joints = prim.getAttribute('JOINTS_0');
+    const array = new Uint8Array(joints.getCount() * 4);
+    const el = [];
+    for (let i = 0; i < joints.getCount(); i++) {
+      joints.getElement(i, el);
+      for (let k = 0; k < 4; k++) array[i * 4 + k] = remap[el[k]];
+    }
+    prim.setAttribute('JOINTS_0', doc.createAccessor().setType('VEC4').setArray(array).setBuffer(buffer));
   }
-  prim.setAttribute('JOINTS_0', doc.createAccessor().setType('VEC4').setArray(array).setBuffer(buffer));
-}
-meshNode.setName('character');
+});
 for (const m of root.listMaterials()) m.setAlphaMode('OPAQUE');
 
 await doc.transform(
@@ -193,8 +205,5 @@ await doc.transform(
   meshopt({ encoder: MeshoptEncoder, level: 'high' }),
 );
 await io.write(outPath, doc);
-const tris = meshNode
-  .getMesh()
-  .listPrimitives()
-  .reduce((s, p) => s + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);
+const tris = meshNodes.map(triangles);
 console.log(JSON.stringify({ out: outPath, joints: bones.length, tris, textures: root.listTextures().map((t) => `${t.getName() || t.getURI()} ${t.getSize()?.join('x')} ${t.getMimeType()}`) }));

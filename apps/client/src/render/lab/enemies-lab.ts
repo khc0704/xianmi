@@ -32,8 +32,9 @@ import {
 import { detectQuality } from '../../platform/quality';
 import { noiseAt } from '../character-material';
 import { createCultivator, type CharacterVisual } from '../characters';
-import { loadCultivatorTemplate } from '../character-skinned-assets';
+import { BODY_NAME, loadCultivatorTemplate } from '../character-skinned-assets';
 import { createSkinnedCultivator } from '../character-skinned';
+import { LOD_TUNING } from '../character-lod';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
 import { createRenderer } from '../renderer';
@@ -376,6 +377,7 @@ async function main(): Promise<void> {
   const gfx = await createRenderer({ container, quality, scene, camera });
   gfx.renderer.shadowMap.enabled = q.get('shadows') !== '0';
   gfx.renderer.toneMappingExposure = num('exposure', 1);
+  LOD_TUNING.farFraction = num('lod', LOD_TUNING.farFraction);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
   const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero' || mode === 'poses' || mode === 'grip');
@@ -533,6 +535,13 @@ async function main(): Promise<void> {
         perKind.set(st.kind, Math.round(tris));
       }
       console.info(`[enemies-lab] triangles per kind ${JSON.stringify(Object.fromEntries(perKind))}`);
+      const levels = { near: 0, far: 0 };
+      for (const st of stations)
+        st.visual.root.traverse((o) => {
+          if (o.visible && o.name === BODY_NAME) levels.near++;
+          if (o.visible && o.name === `${BODY_NAME}-lod`) levels.far++;
+        });
+      console.info(`[enemies-lab] hero LOD ${JSON.stringify(levels)}`);
       void loadCultivatorTemplate().then((tpl) => console.info(`[enemies-lab] skinned cultivator triangles=${tpl.triangles}`));
       const t0 = performance.now();
       for (let i = 0; i < 60; i++) step(1 / 60);

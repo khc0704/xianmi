@@ -65,3 +65,9 @@
 | 角色模型＋動作（衍生） | Universal Animation Library 1 + 2（Quaternius）衍生檔 | `characters/cultivator.glb`（UAL2 人體模型與骨架 + 修士用到的 20 個動作，UAL1 動作已改名對到 UAL2 骨架；294 KB，由 `scripts/build-cultivator-glb.mjs` 產生） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library 、 https://opengameart.org/content/universal-animation-library-2 |
 | 字體 | LXGW WenKai TC Bold 的 HUD 子集（改名 Xianmi HUD Kai） | `apps/client/src/ui/fonts/xianmi-hud-kai-700.woff2`（授權 `apps/client/src/ui/fonts/OFL.txt`） | The LXGW WenKai Project Authors | SIL OFL 1.1 | https://github.com/lxgw/LxgwWenkaiTC |
 | 角色模型 | UAL2 Female Mannequin（Quaternius） | `characters/mannequin_f.glb` | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
+| 材質（服裝貼圖來源） | Rough Linen | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | colormass、Rico Cilliers | CC0 | https://polyhaven.com/a/rough_linen |
+| 材質（服裝貼圖來源） | Crepe Satin | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | colormass、Rico Cilliers | CC0 | https://polyhaven.com/a/crepe_satin |
+| 材質（服裝貼圖來源） | Floral Jacquard | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | colormass、Rico Cilliers | CC0 | https://polyhaven.com/a/floral_jacquard |
+| 材質（服裝貼圖來源） | Brown Leather | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | Rob Tuytel | CC0 | https://polyhaven.com/a/brown_leather |
+| 材質（服裝貼圖來源） | Fabric Leather 02 | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | Rob Tuytel | CC0 | https://polyhaven.com/a/fabric_leather_02 |
+| 材質（服裝貼圖來源） | Hessian 380 | `characters/lead.glb`（烘進主角服裝貼圖集，非獨立檔） | colormass、Rico Cilliers | CC0 | https://polyhaven.com/a/hessian_380 |

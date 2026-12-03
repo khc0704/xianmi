@@ -160,12 +160,13 @@ def surf_normal(surf, P):
     return n
 
 
-def pauldron(body, lm):
+def pauldron(body, lm, sleeve):
     a = lm.J['upperarm_l']
     axis = normalize(lm.J['hand_l'] - a)
+    over = Surface.from_faces(sleeve.V, sleeve.F)
     pieces = []
-    lames = [(0.085, 0.27, 1.5, 0.042, 'bronze'), (0.225, 0.33, 1.42, 0.036, 'leather_dark'), (0.29, 0.385, 1.32, 0.031, 'leather_dark')]
-    for k, (x0, x1, half, off, surf) in enumerate(lames):
+    lames = [(0.085, 0.27, 1.5, 0.042, 'bronze', 0.012), (0.225, 0.33, 1.42, 0.036, 'leather_dark', 0.018), (0.29, 0.385, 1.32, 0.031, 'leather_dark', 0.018)]
+    for k, (x0, x1, half, off, surf, gap) in enumerate(lames):
         cols, rows = 11, 4
         phis = np.linspace(-half, half, cols)
         P = []
@@ -183,7 +184,7 @@ def pauldron(body, lm):
                 dome = 0.012 * np.sin(np.pi * s) * np.cos(phi / half * 1.2)
                 row.append(hit + d * (off + dome))
             P.append(row)
-        P = np.array(P)
+        P = over.push_out(np.reshape(P, (-1, 3)), gap).reshape(rows, cols, 3)
         c_end = (a + axis * (x1 - a[0]) / axis[0])
         rim = P[-1] + normalize(P[-1] - c_end) * -0.006
         P = np.concatenate([P, rim[None]], 0)
@@ -357,11 +358,11 @@ def boots(body, lm):
     return [p]
 
 
-def build(body, lm, sk, coat):
+def build(body, lm, sk, coat, sleeve):
     pieces = []
     pieces += collars(body, lm)
     pieces += coat_collar(body, lm, coat)
-    pieces += pauldron(body, lm)
+    pieces += pauldron(body, lm, sleeve)
     pieces += chest_strap(body, lm)
     pieces += belt(body, lm, sk)
     pieces += pendant(body, lm, sk)
