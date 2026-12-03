@@ -1,6 +1,6 @@
 # 交接：世界外觀（技術美術 #1）
 
-> 最後更新：2026-12-03，第三輪：出生點仙台構圖、北岩台瀑布、紅漆牌坊。
+> 最後更新：2026-12-03，第三輪後的石材修飾（石板降亮、整石倒角與石紋、北岩台碎石）。
 > 接手者先讀本檔，再讀 `docs/tech/rendering.md`（管線、API、旋鈕、陷阱）與 `docs/art-direction.md`。
 > 前一份交接（M0 水墨）已由本檔取代；角色工作交給技術美術 #2，見 `docs/handoff/ta-character-combat.md`。
 
@@ -56,14 +56,23 @@
   - 紅漆牌坊：圓柱、清漆、木紋、磨損露底漆、銅柱腳與銅箍、金色樑頭。
   - 石板：太極＋八卦銅嵌（凹邊與亮芯）、每塊石頭明度與冷暖色偏、髒污、石縫邊緣壓暗、窄深灰縫、苔從邊緣長入、地面落花落葉。
   - 仙台道具改成每材質一個合併網格（7＋踏石 1），省下的 draw 拿去付新道具。
-  - 北岩台（7.2, −17）：5 根岩柱 3.4–7.2 m、岩層平台、岩肩、灰色石灰岩貼圖、頂上 2 棵小松；岩台腳 2 顆大岩（2.6, −14.4）、（5.7, −13.5）。原本（7.5, −15）的大岩在岩台範圍內，已移除。
+  - 北岩台（5.6, −16.4）：5 根岩柱 3.4–7.2 m、岩層平台、岩肩、灰色石灰岩貼圖、頂上 2 棵小松。原本（7.5, −15）的大岩在岩台範圍內，已移除；岩台腳的 GLB 大岩偏紅褐，也已拿掉（改用下面的碎石）。
   - 第二道瀑布從 4.8 m 的岩柱頂落進既有溪流（不改溪形），水霧在落點；`waterfall.ts` 改成 `FallSpec` 清單，兩道瀑布共用 3 個 draw。
   - 出生點量測（HUD，素材載入完）：桌面 medium 84 → 80 draws / 98 萬面；手機 medium 81 / 104.6 萬 → 87 / 107.4 萬；桌面 low 42 / 43.8 萬。截圖 `screenshots/ta-r3-*.png`（gitignored）：`after-desktop`、`after-mobile`、`after-low`、`walk-north`（KeyD:14000,KeyW:42000，負載高時約走到 (3, −7)）、`terrace3`（lookdev `cam=game&at=0,-12.5`）。
   - 南崖瀑布崖口細線修正：水幕改從崖緣外 2 cm 開始（之前在崖內 0.3 m 就下墜、穿過地面），崖口一段加白、加不透明度。
 
+- 石材修飾（技術美術 #3 的 ACES / GTAO look-dev 之後）：
+  - 石板：`plazaGround` 底色明度乘 0.61–0.90（原 0.72–1.06，約 −15%），冷暖色偏不變；畫面平均亮度約 −5%，不再刺白。
+  - 整石材質：花崗岩 / 青石不再用 `marble_01`（方磚牆貼圖，貼在整石上變成一格一格的磚）。改成固定底色（`COLORS.granite` / `COLORS.bluestone`）× `rock_face_03` 亮度紋理與 AO＋其法線。`courtyard.useTextures` 的參數從 `marble` 改成 `rock`（`scenery.ts` 載入 `rock_face_03`，與懸崖共用快取）。
+  - 接地 AO：石材 `ink.z`（`grounded()`，見 rendering.md）讓每塊石頭底部 16 cm 變暗，階梯交接處讀得出來。
+  - 倒角幾何：`chamferedBox`（石碑底座兩層、旗杆底座兩層與夾石、牌坊柱礎、路緣石）；鼎座改三層八角倒角台（`plinthTier`）。石燈底座兩層也加了接地 AO。
+  - 北岩台：主柱朝南腳下的碎石（每柱約 10 塊）＋柱 0、柱 2 各一塊斜倚石板，合併進岩台網格。
+  - 量測（桌面 high 1280×720 DPR 2，HUD 穩定值）：67 draws / 35.6 萬面 → 67 / 36.7 萬面。`pnpm test` 39 檔 453 測試全過（含 combat golden），`pnpm build` 通過。
+  - 截圖（gitignored）：`screenshots/ta-polish-before.png` / `ta-polish-after.png`（遊戲出生點）、`ta-polish-cmp.png`（上前下後）、`ta-polish-crops.png`（鼎、旗杆、石碑特寫，上前下後）、`ta-polish-before-ld.png` / `ta-polish-after-ld.png`（lookdev 無 UI）、`ta-polish-after-scree.png`（岩台腳）、`ta-polish-after-low.png`。DPR 2 截圖腳本在 scratchpad（`polish-shot.mjs`：1280×720、`deviceScaleFactor: 2`，並印出 HUD 的 draws 行）。
+
 ## 進行中 / 下一步
 
-1. 北岩台：岩柱仍偏圓柱感，可再加一兩根斜倚的岩片或把柱腳做成碎石坡；岩台頂的小溝目前只在瀑布那根柱上。
+1. 北岩台：柱腳已有碎石與斜倚石板；柱身中段仍偏圓柱感，可再加縱向裂隙或把岩層做得更不對稱。岩台頂的小溝目前只在瀑布那根柱上。
 2. 瀑布落點可加一圈浮沫貼片（目前只有水霧與水幕底部加白）。
 3. 石碑與旗杆在出生畫面左右緣；若 UI 改版擋到，可往內 0.5 m。
 4. 樹：圖集可再加一格「松針側視」給遠景輪廓。
