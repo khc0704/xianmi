@@ -185,7 +185,7 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
         socket = ss(1.0, 0.2, np.hypot(u / 0.022, (y - ey - 0.002) / 0.013)) * front
         col = paint(col, 0.07 * socket, skin['shade'])
         t = np.clip((u + 0.017) / 0.05, 0, 1)
-        centre = ey + 0.018 + 0.011 * t - 0.004 * t * t
+        centre = ey + 0.019 + 0.007 * t - 0.003 * t * t
         half = 0.0056 - 0.0036 * t
         brow = ss(half * 1.1, half * 0.2, np.abs(y - centre)) * ss(-0.019, -0.013, u) * ss(0.036, 0.028, u)
         strands = 0.75 + 0.25 * noise(x, y, z, 900.0)
@@ -193,7 +193,7 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
 
     lips = ss(1.0, 0.65, np.hypot((x - mouth[0]) / 0.021, (y - mouth[1] - 0.0015) / 0.0085))
     lips = lips * ss(mouth[2] - 0.012, mouth[2] - 0.004, z)
-    col = paint(col, 0.5 * lips, skin['lips'])
+    col = paint(col, 0.6 * lips, skin['lips'])
 
     side = np.abs(x)
     turn = np.abs(np.arctan2(x, z - (ez - 0.085))) / np.pi
@@ -215,6 +215,29 @@ def image(name, rgba):
     img.pixels.foreach_set(rgba.astype(np.float32).ravel())
     img.pack()
     return img
+
+
+def bake_ao(obj, size, distance, samples):
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.samples = samples
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new('bake')
+    scene.world.light_settings.distance = distance
+    ao = bpy.data.images.new('ao', size, size)
+    nodes = obj.data.materials[0].node_tree.nodes
+    node = nodes.new('ShaderNodeTexImage')
+    node.image = ao
+    nodes.active = node
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.bake(type='AO', margin=8, use_clear=True)
+    nodes.remove(node)
+    out = np.array(ao.pixels[:], np.float32).reshape(size, size, 4)[..., 0]
+    bpy.data.images.remove(ao)
+    return out
 
 
 def material(name, img, roughness):
@@ -251,6 +274,7 @@ def main():
     ap.add_argument('out', help='output GLB: the body skinned in the UAL rest pose')
     ap.add_argument('--joints', required=True, help='output JSON: rest joints and cloth-bone anchors, glTF axes')
     ap.add_argument('--texture', type=int, default=2048)
+    ap.add_argument('--ao', type=float, default=0.75, help='strength of baked ambient occlusion in the skin texture')
     a = ap.parse_args()
 
     design = json.load(open(a.design))
@@ -307,11 +331,13 @@ def main():
             tri_uv.append(VT[[ti[0], ti[j], ti[j + 1]]])
             tri_p.append(place(V[[vi[0], vi[j], vi[j + 1]]]))
     rgba = skin_texture(a.texture, np.array(tri_uv), np.array(tri_p), marks, design['skin'])
+    lashes = rgba[-8:, -8:].copy()
     n = int(EYE_RECT[2] * a.texture)
     eyes_img.scale(n, n)
     u0, v0 = int(EYE_RECT[0] * a.texture), int(EYE_RECT[1] * a.texture)
     rgba[v0:v0 + n, u0:u0 + n, :3] = np.array(eyes_img.pixels[:], np.float32).reshape(n, n, 4)[..., :3]
-    me.materials.append(material('skin', image(f"{design['name']}-skin", rgba), 0.5))
+    skin = image(f"{design['name']}-skin", rgba)
+    me.materials.append(material('skin', skin, 0.5))
 
     obj = bpy.data.objects.new('body', me)
     bpy.context.scene.collection.objects.link(obj)
@@ -329,6 +355,13 @@ def main():
     arm = repose(obj, {n: place(J_mh[m]) for n, m in MH_JOINT.items()}, {n: place(J_mh[m]) for n, m in MH_TIP.items()}, ual)
     joints = {n: to_gltf(p) for n, p in posed_joints(arm).items()}
     rest_verts = np.array([to_gltf(v.co) for v in obj.data.vertices])
+    if a.ao > 0:
+        ao = bake_ao(obj, a.texture // 2, 0.12, 24)
+        occlusion = np.kron(ao, np.ones((2, 2), np.float32))[..., None]
+        rgba[..., :3] *= 1 - a.ao * (1 - occlusion)
+        rgba[-8:, -8:] = lashes
+        skin.pixels.foreach_set(rgba.astype(np.float32).ravel())
+        skin.pack()
     export_glb([obj, arm], a.out)
     report = {
         'design': design['name'],

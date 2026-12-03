@@ -44,27 +44,21 @@ def mesh_arrays(objects):
     return np.concatenate(verts), np.concatenate(faces)
 
 
-class Body:
-    def __init__(self, glb_path, joints_path):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=glb_path)
-        for o in bpy.data.objects:
-            if o.type == 'ARMATURE':
-                o.data.pose_position = 'REST'
-        meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 200]
-        self.V, self.T = mesh_arrays(meshes)
-        for o in list(bpy.data.objects):
-            bpy.data.objects.remove(o)
-        info = json.load(open(joints_path))
-        self.J = {k: from_gltf(v) for k, v in info['joints'].items()}
-        self.cloth = {k: from_gltf(v) for k, v in info.get('cloth', {}).items()}
-        self.H = float(self.V[:, 2].max())
+class Surface:
+    def __init__(self, V, T):
+        self.V = np.asarray(V, float)
+        self.T = np.asarray(T, int)
         self.bvh = BVHTree.FromPolygons(self.V.tolist(), self.T.tolist())
         fn = np.cross(self.V[self.T[:, 1]] - self.V[self.T[:, 0]], self.V[self.T[:, 2]] - self.V[self.T[:, 0]])
         vn = np.zeros_like(self.V)
         for k in range(3):
             np.add.at(vn, self.T[:, k], fn)
         self.N = normalize(vn)
+
+    @staticmethod
+    def from_faces(V, faces):
+        tris = [[f[0], f[i], f[i + 1]] for f in faces for i in range(1, len(f) - 1)]
+        return Surface(V, tris)
 
     def nearest(self, P):
         P = np.asarray(P, float)
@@ -271,3 +265,21 @@ def cast(body, origin, direction, far=2.0):
     if hit[0] is None:
         return None, None
     return np.array(hit[0]), body.smooth_normal(hit[0], hit[2])
+
+
+class Body(Surface):
+    def __init__(self, glb_path, joints_path):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.gltf(filepath=glb_path)
+        for o in bpy.data.objects:
+            if o.type == 'ARMATURE':
+                o.data.pose_position = 'REST'
+        meshes = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 200]
+        V, T = mesh_arrays(meshes)
+        for o in list(bpy.data.objects):
+            bpy.data.objects.remove(o)
+        super().__init__(V, T)
+        info = json.load(open(joints_path))
+        self.J = {k: from_gltf(v) for k, v in info['joints'].items()}
+        self.cloth = {k: from_gltf(v) for k, v in info.get('cloth', {}).items()}
+        self.H = float(self.V[:, 2].max())

@@ -377,11 +377,11 @@ def sleeves(body, lm):
     x0, x1 = a - 0.035, e + 0.1
     s = np.array([0.0, 0.1, 0.22, 0.36, 0.5, 0.63, 0.75, 0.85, 0.93, 1.0])
     xs = x0 + (x1 - x0) * s
-    offs = np.array([0.016, 0.02, 0.027, 0.034, 0.04, 0.042, 0.04, 0.036, 0.03, 0.009])
+    offs = np.array([0.006, 0.009, 0.02, 0.03, 0.036, 0.04, 0.04, 0.036, 0.03, 0.009])
 
     def shape(x, th):
         t = (x - x0) / (x1 - x0)
-        back = np.clip(np.sin(th), 0, None) * 0.35 + np.clip(-np.cos(th), 0, None) * 0.25
+        back = np.clip(np.sin(th), 0, None) * 0.45 + np.clip(np.cos(th), 0, None) * 0.35
         folds = np.sin(6 * th + 3.0 * t) * 0.6 + np.sin(4 * th + 1.3 - 2 * t) * 0.4
         amp = 0.012 * np.sin(np.pi * np.clip(t * 1.05, 0, 1)) ** 1.5 * (t < 0.97)
         return back * 0.02 * np.sin(np.pi * t) + folds * amp
@@ -432,4 +432,4 @@ def build(body):
     pieces += robe_bib(body, lm)
     pieces += sleeves(body, lm)
     pieces += bracers(body, lm)
-    return lm, pieces
+    return lm, sk, pieces

@@ -4,12 +4,15 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {
-    'front': (0.0, 1.0, 1.0, 34),
-    'three_quarter': (-38.0, 1.0, 1.0, 34),
-    'back': (180.0, 1.0, 1.0, 34),
-    'side': (-90.0, 1.0, 1.0, 34),
-    'closeup': (-24.0, 0.42, 1.3, 50),
-    'game': (-20.0, 1.0, 1.0, 38),
+    'front': (0.0, 0.5, 1.25, 34, 0.04),
+    'three_quarter': (-38.0, 0.5, 1.25, 34, 0.04),
+    'back': (180.0, 0.5, 1.25, 34, 0.04),
+    'side': (-90.0, 0.5, 1.25, 34, 0.04),
+    'closeup': (-24.0, 0.78, 0.5, 50, 0.08),
+    'portrait': (-18.0, 0.87, 0.28, 50, 0.05),
+    'feet': (-30.0, 0.1, 0.35, 50, 0.4),
+    'shoulder': (-55.0, 0.78, 0.4, 50, 0.3),
+    'top': (-25.0, 0.5, 1.4, 38, 0.9),
 }
 
 
@@ -62,19 +65,18 @@ def lights(sc):
     add('fill', 'SUN', 0.9, (0.8, 0.88, 1.0), (75, 0, 70), 10)
 
 
-def camera(sc, yaw, frac, height, lens, H):
+def camera(sc, view, H):
+    yaw, height, dist, lens, tilt = VIEWS[view]
     cam = sc.camera
     if cam is None:
         cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
         sc.collection.objects.link(cam)
         sc.camera = cam
     cam.data.lens = lens
-    target = Vector((0, 0, H * (0.52 if frac >= 1 else 0.83)))
-    dist = (H * 1.18 if frac >= 1 else H * 0.48) * 50 / lens * (1.0 if frac >= 1 else 1.0)
-    dist = dist * 34 / 50 if frac >= 1 else dist
+    target = Vector((0, 0, H * height))
+    d = H * dist * lens / 34
     a = math.radians(yaw)
-    tilt = 0.06 if frac >= 1 else 0.1
-    pos = target + Vector((math.sin(a) * dist, -math.cos(a) * dist, dist * tilt))
+    pos = target + Vector((math.sin(a) * d * math.cos(tilt), -math.cos(a) * d * math.cos(tilt), d * math.sin(tilt)))
     cam.location = pos
     cam.rotation_euler = (target - pos).to_track_quat('-Z', 'Y').to_euler()
     return cam
@@ -85,8 +87,7 @@ def render(out_prefix, H, views=('front', 'three_quarter', 'back', 'closeup'), e
     scene(engine, samples, res)
     paths = []
     for name in views:
-        yaw, frac, _, lens = VIEWS[name]
-        camera(sc, yaw, frac, 0, lens, H)
+        camera(sc, name, H)
         sc.render.filepath = f'{out_prefix}_{name}.png'
         bpy.ops.render.render(write_still=True)
         paths.append(sc.render.filepath)

@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'hair'))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
+import accessories  # noqa: E402
 import outfit  # noqa: E402
 import preview  # noqa: E402
 from fitting import Body  # noqa: E402
@@ -88,7 +89,9 @@ def main():
     a = ap.parse_args(argv)
 
     body = Body(a.body, a.joints)
-    lm, pieces = outfit.build(body)
+    lm, sk, pieces = outfit.build(body)
+    coat = next(p for p in pieces if p.name == 'coat_torso')
+    pieces += accessories.build(body, lm, sk, coat)
     pieces = finish_geometry(pieces, lm)
     if a.only:
         pieces = [p for p in pieces if p.name in a.only.split(',')]

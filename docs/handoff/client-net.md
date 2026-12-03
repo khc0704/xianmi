@@ -5,16 +5,21 @@
 ## 目標
 
 1. `?server=ws://host:7300/ws` 時改用伺服器權威的 `NetSession`；沒有這個參數時單機模式完全不變。（完成）
-2. 第二輪：挂機開關（T / 觸控按鈕、HUD「挂機中」）、線上「按下就播」、連線狀態提示、HUD 字體預載。（完成，待設計師上樣式）
+2. 第二輪：挂機開關（T / 觸控按鈕、HUD「挂機中」）、線上「按下就播」、連線狀態提示、HUD 字體預載。（完成，已上樣式）
+3. 第三輪：D-049 用字「掛機」、冷卻掃描從預測出手開始、位移（衝刺）預測、touch-check 飛行放開改以模擬 tick 計時、
+   桌機技能列接線（D-054）。（完成，見下方）
 
 ## 負責檔案
 
 - `apps/client/src/game/online.ts`：`createNetSessionFromUrl()`（`?server=`、`?name=`、`?codec=json`）、`linkState()`。
 - `apps/client/src/game/autoplay.ts`（新）：`LocalAutoplay`、`isManualControl`（單機挂機）。
-- `apps/client/src/game/optimistic.ts`（新）：`OptimisticActions`（按下就播）。
+- `apps/client/src/game/optimistic.ts`（新）：`OptimisticActions`（按下就播、預測冷卻 `cooldowns()`、`PredictedSkill` 結果）。
+- `apps/client/src/game/predicted-motion.ts`（新，第三輪）：`PredictedMotion`（位移預測與自己的修正偏移）。
 - `apps/client/src/game/game.ts`：`tickOnline` / `tickLocal` / `tickHold`、`updateLink`、`fallBackToLocal`、`toggleAutoplay`、`syncAutoplay`。
 - `apps/client/src/game/entities.ts`、`dev-hook.ts`。
-- `apps/client/src/input/{device,keyboard,gamepad,input,touch}.ts`：`autoplayPresses`、`InputFrame.toggleAutoplay`、`InputSource.setAutoplay`、觸控 `.xm-auto-btn`。
+- `apps/client/src/input/{device,keyboard,gamepad,input,touch}.ts`：`autoplayPresses`、`InputFrame.toggleAutoplay`、`InputSource.setAutoplay`、觸控 `.xm-auto-btn`；
+  `input.ts` 在非觸控裝置建立桌機技能列並轉送冷卻 / 戰鬥 / 御劍狀態（`ui/skill-bar.ts` 的樣式與 DOM 歸設計師）。
+- `scripts/touch-check.mjs`：只改了飛行放開那一項的等待（`waitForTicks`）。
 - `apps/client/src/ui/combat-hud.ts`：名牌、`.xm-auto-badge`、`.xm-net-status`；`ui/strings.ts`；`ui/fonts.ts`（新）。
 - `apps/client/src/main.ts`（總監檔，最小改動）：`const net = createNetSessionFromUrl(); net?.connect();`，`new Game({ …, net })`。
 
@@ -77,12 +82,41 @@
   另用 `scratchpad/fly-release.mjs` 單獨重現：放開後約 0.6 s 歸零。原因是機器負載高、約 2 fps，`maxFrameDt = 0.25` 讓模擬時間只有實際時間的一半，
   跟本任務無關（移動和搖桿都沒改）。
 
+## 已完成（第三輪，2026-12-03 03:50 UTC）
+
+- **D-049 用字**：`strings.ts` 三個字串改「掛機 / 掛機中 / 掛機結束」；`node scripts/build-hud-font.mjs` 重切子集字（161 字、32 656 B），
+  `--check` 通過。文件裡的「挂」沒動（總監統一處理）。
+- **預測冷卻**：`OptimisticActions.cooldowns(selfTick)` 給每個槽位本地預測的剩餘秒數；`Game.controlCooldowns` 取
+  `max(伺服器, 預測)` 餵給觸控鈕、桌機技能列與雷勁條。收回時 `slotReady` 還原 → 掃描一起消失。`reset()` 會把未決預測標成收回。
+- **位移預測**：`PredictedMotion`（規則見 client-loop.md「位移預測」）。每個預測出手跑一段本地 `Replay`，畫面跟著本地軌跡；
+  確認或收回時把差距交給 80 ms 半衰期的修正偏移，不跳。`online.ts` 匯出 `walkableConstrain`，網路預測與本地軌跡用同一個限制。
+- **touch-check**：「放開搖桿後停下」改成等 36 個模擬 tick（`waitForTicks`），不再用 1.2 s 實際時間。
+  飛行放開到速度歸零只要 11 tick；在約 1 fps 的負載下 1.2 s 只夠 5 tick 左右，才會偶爾失敗。
+- **桌機技能列（D-054）**：`createInput` 在非觸控時 `createSkillBar(container)`，轉送 `setCooldowns` / `setCombatEnabled` /
+  `setFlightActive` / `dispose`。血條靠 `combat-hud.css` 的 `:has(> .xm-skillbar)` 自動抬高。
+- 開發掛勾 `presentedSelf` 多了 `x`、`z`（畫面上自己的位置）。
+
+## 驗證紀錄（第三輪）
+
+- 單元測試：`optimistic.test.ts` 13 項（新增：零延遲對照真模擬時每 tick 冷卻剩餘完全相同；收回時冷卻歸零；確認標記）；
+  `predicted-motion.test.ts`（新）7 項：`FakeServer` + `NetSession` 在 0 / 120 ms RTT 下每個快照 tick 畫面位置與權威位置差 < 1 cm、
+  每幀位移 ≤ 1 m（衝刺速度，確認時不跳）、120 ms 時第 5 tick 已衝出 3 m（網路預測那時還不到 0.5 m）；伺服器在衝刺後推回 0.8 m 時
+  每幀修正 < 0.3 m 並收斂；交還 / 收回 / 瞬移歸零的單元測試。
+- `pnpm test` 39 檔 453 項全過；`pnpm typecheck` 全綠；`pnpm build` 通過（03:2x UTC）。
+- 實機（凍結 Vite 5202 + `scratchpad/ce1/lag-proxy.mjs` 每向 +60 ms = 120 ms RTT；機器負載高，頁面約 0.7–1 fps）：
+  - 衝刺（桌機 Q）：共用伺服器 7300 與無刷怪伺服器 7310 各跑一次 `scratchpad/ce1/round3-check.mjs dash`，6 項全過。
+    本地位置第一個取樣就 2.0 m、下一個 5.6 m，原本的網路畫面同時還是 0；確認後兩者相差 0.000 m；predicted 1 / confirmed 1 / rejected 0。
+  - 觸控冷卻（`round3-check.mjs touch`）：掃描與預測在同一幀出現、早於伺服器確認、從滿格（`--cd` 1.000）開始；觸控挂機鍵顯示「掛機」。
+  - 觸控冷卻截圖要用 `scale: 'css'`：這種負載下全解析度截圖要 9–10 s，冷卻早就跑完了。
+- 截圖：`screenshots/ce-dash-online.png`（無刷怪伺服器，衝刺中）、`ce-dash-online-crowd.png`（共用伺服器，石魈旁衝刺）、
+  `ce-touch-cooldown.png`（線上觸控，天雷引冷卻 4 s、掛機鍵）、`ce-desktop-skillbar.png`（桌機技能列）。
+
 ## 下一步
 
-1. UI 視覺設計師：`.xm-auto-btn`、`.xm-auto-badge*`、`.xm-net-status.*` 的樣式（目前無樣式）；新字已在子集字內。
-2. 線上冷卻顯示仍等伺服器（本地預測的冷卻沒有餵給技能鈕），可改成取 `max(伺服器, 預測)`。
-3. 技能的位移（驚雷步衝刺）仍在伺服器確認後才開始（預測沒有 root motion 的「開始」，見 netcode §17）；動畫先播、身體晚一個 RTT 才衝。
-4. 開發掛勾的 `fake()` 仍用本地世界找目標，線上只適合 `inject()`。
+1. 開發掛勾的 `fake()` 仍用本地世界找目標，線上只適合 `inject()`。
+2. 可考慮把位移預測下放到 `net/`（例如 `Prediction` 接受「暫定技能」並在快照回來時自然對帳），可省掉 game 層自己的修正偏移；
+   要等後端排程，介面改動需總監決定。
+3. 合成 `skillStart` 的 x / z 仍取 `NetFrame.self`（含 `renderOffset`），與畫面位置可能差幾公分；特效目前看不出來。
 
 ## 注意事項
 
@@ -95,5 +129,10 @@
   （之後連上會自動切回線上）。
 - 確認期限用 `frame.tick`（每個模擬 tick +1）計，低幀率時 `FixedStepClock` 每幀最多補到 `maxFrameDt`，模擬時間會比實際時間慢，
   所以期限另外以 RTT 放寬（`max(15 tick, 2×RTT+300 ms)`）。
-- 玩家可見字串「挂機」沿用專案文件的寫法；正體標準字是「掛機」，要改只需改 `strings.ts` 並重切子集字。
+- `strings.ts` 每次改字都要跑 `node scripts/build-hud-font.mjs`（輸出在設計師的 `ui/fonts/`），再跑 `--check`。
+- 畫面上的自己不再用 `NetFrame.self.movement`，而是 `PredictedMotion` 的輸出（`net.predicted` + 自己的偏移）；
+  改 `NetSession` 的偏移規則（半衰期 80 ms、瞬移 4 m）時要同步改 `predicted-motion.ts`。
+- 共用伺服器（7300）出生點附近常有整波墨妖與石魈，實機檢查的角色會被打倒或擊退，干擾冷卻 / 位置判斷；
+  乾淨的檢查另開 `PORT=7310 SPAWNERS=false npx tsx src/main.ts`（在 `apps/server`）。
+- 背景指令預設 30 分鐘會被停掉；長時間開的 Vite / 代理要給最長逾時，否則會在檢查途中斷線。
 - 不可執行任何改變 git 狀態的指令。

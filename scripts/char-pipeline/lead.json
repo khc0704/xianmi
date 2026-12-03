@@ -28,7 +28,7 @@
     "nose/nose-width1-decr": 0.2,
     "mouth/mouth-scale-horiz-decr": 0.1,
     "eyebrows/eyebrows-trans-down": 0.25,
-    "eyebrows/eyebrows-angle-up": 0.3,
+    "eyebrows/eyebrows-angle-up": 0.1,
     "neck/neck-scale-horiz-incr": 0.15,
     "measure/measure-hips-circ-decr": 0.25,
     "torso/torso-muscle-pectoral-incr": 0.35,
@@ -58,7 +58,7 @@
     "head/head-invertedtriangular": 0.2
   },
   "skin": {
-    "tone": [0.9, 0.74, 0.62],
+    "tone": [0.88, 0.71, 0.58],
     "shade": [0.72, 0.5, 0.42],
     "blush": [0.92, 0.6, 0.55],
     "lips": [0.76, 0.48, 0.44],

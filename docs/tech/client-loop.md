@@ -107,7 +107,27 @@
 - 出手後到 `moveCancelFromTick` 前送給伺服器的移動輸入歸零（帶按鍵的那一 tick 除外）：伺服器在施法中本來就忽略移動，這樣本地預測
   不會在揮劍時滑步、確認後被拉回。
 - 挂機中不預測（自己的角色是內插的權威狀態）。
-- 驗證：`optimistic.test.ts` 在零延遲下拿真正的 `stepCombat` 對照，連段、緩衝、冷卻、閃避、連打的出手 tick 與技能完全一致。
+- 冷卻顯示（觸控技能鈕、桌機技能列、雷勁條）取 `max(伺服器冷卻, 本地預測冷卻)`：按下那一幀就從滿格開始掃，
+  不等回聲；收回時本地冷卻還原，掃描也跟著消失（`OptimisticActions.cooldowns(selfTick)`，`Game.controlCooldowns`）。
+- 驗證：`optimistic.test.ts` 在零延遲下拿真正的 `stepCombat` 對照，連段、緩衝、冷卻、閃避、連打的出手 tick、技能與每 tick 冷卻剩餘完全一致。
+
+### 位移預測（`game/predicted-motion.ts`）
+
+`NetSession` 的預測只在伺服器快照帶回技能後才重放 root motion，所以驚雷步衝刺、閃避、普攻小踏步的身體會晚一個 RTT 才動，
+接著被平滑偏移拉過去。`PredictedMotion` 讓身體跟動畫同時動：
+
+- 每個預測出手（`OptimisticResult.started`）都在本地開一段 `Replay`（`net/prediction.ts`，與 `NetSession` 同一份 root motion /
+  可走區域規則），用合成的 `CombatView { action, skillId, as = 出手 tick }`，從按鍵前的預測狀態、朝向 = 施放方向開始，
+  每 tick 餵與送出相同的（線上量化過的）移動輸入。施法中又預測了下一招就接在同一條本地軌跡上。
+- 這段期間畫面上的自己 = 本地軌跡 + 修正偏移；`NetSession` 的預測照跑（不知道這招）。
+- 回聲確認（最後一招確認）或任何一招被收回時交還：把「本地軌跡 − 網路預測」加進修正偏移，所以確認時不跳；伺服器結果不同
+  （牆、擺設、被擠開）或被收回時，以 80 ms 半衰期滑到權威位置。
+- 平常（沒有本地軌跡）用 `net.predicted` + 自己的修正偏移：快照校正（`tick` 前後的預測差）加進偏移，超過 4 m 視為瞬移直接歸零。
+  規則與 `NetSession.renderOffset` 相同，但由這裡統一管理，避免兩個偏移互相抵消。`NetFrame.self.movement`（含 `renderOffset`）只剩 HUD、退路位置等非畫面用途。
+- 挂機中直接用 `frame.self.movement`（伺服器內插），`follow()` 記住它，關閉挂機時從那裡平滑接回。
+- 驗證：`predicted-motion.test.ts` 用 `net/test-harness.ts` 的 `FakeServer`（真模擬）+ `NetSession`，在 0 ms 與 120 ms RTT 下
+  比對每個快照 tick 畫面位置與權威位置（誤差 < 1 cm）、每幀位移不超過衝刺速度（確認時無跳動）；伺服器在衝刺後把人推回 0.8 m 時，
+  每幀修正 < 0.3 m、最後收斂。
 
 ### HUD 字體預載（`ui/fonts.ts`）
 
@@ -128,6 +148,8 @@
 - 戰鬥 HUD（`combat-hud.ts`，樣式見 `ui.md`）：左上「氣血」分段紅條（受傷殘影停 0.4 s 後以 0.6/s 消退）與「雷勁」閃電線（天雷引充能）；
   怪物頭上血條只在受傷、有雷印或破防值減少時顯示（池化 24 個），石魈血條較寬、下方有破防條，三顆雷印菱形；
   中央橫幅（波次「墨妖來襲」、倒地「力竭」）與底部小提示（靜音）。
+- 桌機技能列（`ui/skill-bar.ts`，設計師負責樣式）：非觸控裝置由 `createInput` 建立在 `#app` 下，`setCooldowns` / `setCombatEnabled` /
+  `setFlightActive` 與觸控鈕一起轉送；`combat-hud.css` 的 `:has(> .xm-skillbar)` 讓血條自動抬到技能列上方。
 - 所有玩家可見文字走 `ui/strings.ts`（zh-Hant + en，`?lang=` 覆寫，否則依瀏覽器語言）。
 
 ## 音效整合
@@ -141,5 +163,5 @@
 
 ## 開發掛勾 `window.__xianmi`（僅 dev）
 
-- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`online`、`link`、`autoplay`、`optimistic`（predicted / confirmed / rejected 計數）、`presentedSelf`（畫面上自己的動作）、`entities()`（線上讀伺服器的 views）、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
+- 讀：`state`、`ticks`、`frames`、`lastInput`、`cameraPosition`、`playerId`、`wave`、`aliveEnemies`、`pressed`（送進模擬的按鍵次數）、`eventCounts`、`muted`、`cameraZoom`、`cameraLookAt`、`online`、`link`、`autoplay`、`optimistic`（predicted / confirmed / rejected 計數）、`presentedSelf`（畫面上自己的動作與 x / z）、`entities()`（線上讀伺服器的 views）、`screenOf(id)`、`project(x, y, z)`（世界座標 → 螢幕像素）。
 - 寫：`shake()`、`press(slot, n)`、`toggleAutoplay()`、`fake(kind, target?)`、`inject(events)`（假事件只走表現層，不改模擬狀態；`kill` 例外，會真的移除實體）。
