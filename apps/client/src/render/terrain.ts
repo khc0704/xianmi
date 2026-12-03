@@ -17,10 +17,12 @@ import {
   abs,
   atan,
   attribute,
+  clamp,
   cos,
   dot,
   float,
   length,
+  luminance,
   max,
   min,
   mix,
@@ -34,6 +36,7 @@ import {
   step,
   texture,
   vec2,
+  vec3,
 } from 'three/tsl';
 import { LAKE, STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance, rimRadius, waterDistance } from '@xianmi/shared';
 import { GROUND_EXTENT } from './layout';
@@ -46,8 +49,11 @@ import {
   surfaceNodes,
   groundNormalView,
   groundUV,
+  heightBlend,
+  meadowFields,
   mixLayers,
   pbrLayer,
+  pbrLayerRotated,
   pbrTriplanar,
   surfaceNoiseAt,
 } from './surfaces';
@@ -273,17 +279,31 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const opts = { normals };
 
   const tint = colorUniform(JADE_TINT);
-  const grassNear = pbrLayer(maps.grass, groundUV(4.2), { ...opts, tint });
-  const grassFar = pbrLayer(maps.grass, groundUV(9.7).add(vec2(0.37, 0.61)), { ...opts, tint });
-  let ground = mixLayers(grassNear, grassFar, smoothstep(0.3, 0.7, n2).mul(0.6));
-  ground = { ...ground, color: ground.color.mul(mix(float(0.82), float(1.18), macro)) };
-  const leafy = pbrLayer(maps.leafy, groundUV(3.6), opts);
-  ground = mixLayers(ground, leafy, smoothstep(0.35, 0.8, max(shade.mul(0.8), contact)).mul(0.65));
-  const dirt = pbrLayer(maps.dirt, groundUV(4.5), opts);
-  const bank = float(1).sub(smoothstep(0.2, 2.2, wd.add(n2.sub(0.5).mul(1.4)))).mul(step(-0.3, wd));
-  ground = mixLayers(ground, dirt, bank);
+  const meadow = meadowFields(p);
+  const grassOpts = { ...opts, tint, normalScale: 1.35 };
+  const grassNear = pbrLayer(maps.grass, groundUV(4.2), grassOpts);
+  const grassFar = pbrLayerRotated(maps.grass, 7.3, 0.61, [0.37, 0.61], grassOpts);
+  let ground = heightBlend(grassNear, grassFar, smoothstep(0.25, 0.75, n2));
+  const lush = float(1).sub(smoothstep(0.25, 0.7, meadow.meadow));
+  const hue = mix(vec3(1), vec3(0.82, 1.0, 0.86), lush.mul(0.6)).mul(mix(vec3(1), vec3(1.28, 1.06, 0.72), meadow.dry.mul(0.65)));
+  ground = {
+    ...ground,
+    color: ground.color.mul(hue).mul(mix(float(0.84), float(1.14), macro)),
+    roughness: ground.roughness.mul(mix(float(0.86), float(1.08), n2)),
+  };
+  const leafy = pbrLayerRotated(maps.leafy, 3.6, -0.83, [0.13, 0.52], opts);
+  const gaps = float(1).sub(meadow.density).mul(0.75);
+  ground = heightBlend(ground, leafy, clamp(max(max(shade.mul(0.8), contact), gaps).mul(0.8), 0, 1));
   const rock = pbrLayer(maps.rock, groundUV(3.2), opts);
-  ground = mixLayers(ground, rock, smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6))));
+  const mossDetail = luminance(rock.color);
+  const mossMask = smoothstep(0.3, 0.75, shade.add(n3.sub(0.5).mul(0.5)).add(meadow.clover.mul(0.35)));
+  const mossColor = surfaceColor('moss').mul(mossDetail.mul(2.4).add(0.35));
+  ground = { ...ground, color: mix(ground.color, mossColor, mossMask.mul(0.75)), roughness: mix(ground.roughness, float(0.95), mossMask) };
+  const dirt = pbrLayer(maps.dirt, groundUV(4.5), opts);
+  const bank = float(1).sub(smoothstep(0.15, 1.5, wd.add(n2.sub(0.5).mul(1.1)))).mul(step(-0.3, wd));
+  const bankMoss = smoothstep(0.35, 0.75, n3.add(wd.mul(0.25)));
+  ground = heightBlend(ground, { ...dirt, color: mix(dirt.color.mul(0.66), mossColor.mul(0.8), bankMoss.mul(0.55)) }, bank, 0.25);
+  ground = mixLayers(ground, rock, float(1).sub(smoothstep(0.5, 2.8, rd.add(n3.sub(0.5).mul(1.6)))));
 
   const pave = pavingTSL(p, { distance: wd, side: step(0, st.s) });
   const dry = smoothstep(0.4, 0.8, wd);
@@ -295,9 +315,13 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const flow = riverFlow(inLake);
   const ripple = rippleField(flow);
   const refract = ripple.slope.mul(0.06);
-  const bedDirt = texture(maps.dirt.diff, groundUV(2.3).add(refract)).bias(1.5).rgb;
-  const bedStones = texture(maps.rock.diff, groundUV(1.5).add(refract)).bias(1.5).rgb;
-  const bed = mix(bedDirt, bedStones, smoothstep(0.35, 0.65, n3)).mul(0.7);
+  const bed = normals
+    ? mix(
+        texture(maps.dirt.diff, groundUV(2.3).add(refract)).bias(1.5).rgb,
+        texture(maps.rock.diff, groundUV(1.5).add(refract)).bias(1.5).rgb,
+        smoothstep(0.35, 0.65, n3),
+      ).mul(0.7)
+    : dirt.color.mul(0.7);
   const river = riverShading({ distance: wd, flow, ripple, bed, obstacles: smoothstep(0.25, 0.6, contact) });
 
   const ao = ground.ao.mul(float(1).sub(contact.mul(0.3)));

@@ -4,12 +4,10 @@ import {
   Color,
   FrontSide,
   InstancedMesh,
-  LinearMipmapLinearFilter,
   MeshStandardNodeMaterial,
-  SRGBColorSpace,
-  TextureLoader,
+  Texture,
   type Node,
-  type Texture,
+  type TextureNode,
 } from 'three/webgpu';
 import {
   abs,
@@ -35,6 +33,7 @@ import {
   vec3,
 } from 'three/tsl';
 import type { QualityTier } from '../platform/quality';
+import { loadSpriteAtlas } from './assets';
 import { focusPoint, windVector } from './context';
 import { pavingTSL } from './courtyard';
 import { colorUniform } from './materials';
@@ -48,37 +47,17 @@ type Vec2Node = Node<'vec2'>;
 type Vec3Node = Node<'vec3'>;
 
 export const GRASS_TIERS: Record<QualityTier, { side: number; patch: number; accents: number }> = {
-  low: { side: 60, patch: 30, accents: 0 },
-  medium: { side: 96, patch: 44, accents: 72 },
-  high: { side: 120, patch: 52, accents: 96 },
+  low: { side: 64, patch: 30, accents: 0 },
+  medium: { side: 110, patch: 44, accents: 80 },
+  high: { side: 140, patch: 52, accents: 100 },
 };
 
-const ATLAS_URL = `${import.meta.env.BASE_URL}assets/textures/meadow_atlas/diff.webp`;
 const DENSE_CELLS = 5;
 const TUFT_CELLS = 7;
 const FLOWER_CELLS = 3;
 const LEAF_CELLS = 5;
 const GRASS_TINT = new Color(0.86, 1.85, 1.75);
 const LEAF_TINT = new Color(0.9, 1.15, 1.4);
-
-let atlas: { texture: Texture; ready: Promise<void> } | null = null;
-
-function meadowAtlas(): { texture: Texture; ready: Promise<void> } {
-  if (!atlas) {
-    let resolve!: () => void;
-    let reject!: (err: unknown) => void;
-    const ready = new Promise<void>((res, rej) => {
-      resolve = res;
-      reject = rej;
-    });
-    const t = new TextureLoader().load(ATLAS_URL, () => resolve(), undefined, (err) => reject(err));
-    t.colorSpace = SRGBColorSpace;
-    t.minFilter = LinearMipmapLinearFilter;
-    t.anisotropy = 4;
-    atlas = { texture: t, ready };
-  }
-  return atlas;
-}
 
 const grassCellUV = (cell: FloatNode, local: Vec2Node): Vec2Node =>
   vec2(cell.mod(4).add(local.x).div(4), float(1).sub(floor(cell.div(4)).add(1).div(8)).add(local.y.div(8)));
@@ -133,14 +112,14 @@ function cellPosition(side: number, patch: number, salt: number): { world: Vec2N
   return { world, id, edge };
 }
 
-export interface GroundCover {
+interface GroundCover {
   bare: FloatNode;
   bank: FloatNode;
   pave: FloatNode;
   fields: MeadowFields;
 }
 
-export function groundCover(p: Vec2Node): GroundCover {
+function groundCover(p: Vec2Node): GroundCover {
   const st = streamTSL(p);
   const wd = min(st.sdf, lakeTSL(p));
   const rim = smoothstep(0.6, 1.8, rimTSL(p));
@@ -172,7 +151,12 @@ export function createGrassField(tier: QualityTier): GrassField {
   const cfg = GRASS_TIERS[tier];
   const meshes: InstancedMesh[] = [];
   const disposables: { dispose(): void }[] = [];
-  const { texture: atlasTex, ready } = meadowAtlas();
+  const samplers: TextureNode[] = [];
+  const atlasSample = (at: Vec2Node): TextureNode => {
+    const node = texture(new Texture(), at);
+    samplers.push(node);
+    return node;
+  };
   const smoothEdges = tier !== 'low';
 
   {
@@ -188,7 +172,7 @@ export function createGrassField(tier: QualityTier): GrassField {
     const { meadow, density, dry } = cover.fields;
     const k = cover.bare.mul(edge).mul(max(density, cover.bank.mul(0.8)));
     const present = smoothstep(0.08, 0.25, k);
-    const height = mix(float(0.2), float(0.46), meadow)
+    const height = mix(float(0.3), float(0.62), meadow)
       .mul(h1.mul(0.55).add(0.7))
       .mul(mix(float(0.55), float(1), smoothstep(0.1, 0.6, cover.bare)))
       .add(cover.bank.mul(0.18));
@@ -208,7 +192,7 @@ export function createGrassField(tier: QualityTier): GrassField {
     const sway = vec3(windVector.x, 0, windVector.y).mul(gust.mul(0.2)).add(vec3(push.x, 0, push.y)).mul(bend);
     m.positionNode = vec3(world.x, 0, world.y).add(card).add(sway).sub(vec3(0, bend.mul(length(push)).mul(0.3), 0));
 
-    const sample = texture(atlasTex, atlasUV);
+    const sample = atlasSample(atlasUV);
     const lush = float(1).sub(smoothstep(0.25, 0.7, meadow));
     const tint = colorUniform(GRASS_TINT)
       .mul(mix(vec3(1), vec3(0.62, 0.8, 0.72), lush.mul(0.7)))
@@ -251,9 +235,9 @@ export function createGrassField(tier: QualityTier): GrassField {
     const isFlower = step(cloverField, flowerField);
     const k = cover.bare.mul(edge).mul(max(flowerField, cloverField)).mul(float(1).sub(cover.pave));
     const present = smoothstep(0.15, 0.35, k).mul(step(0.25, h2));
-    const size = mix(mix(float(0.11), float(0.17), h2), mix(float(0.09), float(0.14), h2), isFlower).mul(present);
-    const spread = mix(float(0.28), float(0.16), isFlower);
-    const lift = isFlower.mul(mix(float(0.1), float(0.26), h1));
+    const size = mix(mix(float(0.15), float(0.23), h2), mix(float(0.13), float(0.2), h2), isFlower).mul(present);
+    const spread = mix(float(0.32), float(0.2), isFlower);
+    const lift = isFlower.mul(mix(float(0.14), float(0.32), h1));
     const tilt = mix(float(1.35), float(0.9), isFlower);
     const g = positionGeometry;
     const yaw = h1.mul(6.283).add(sub.z);
@@ -265,7 +249,7 @@ export function createGrassField(tier: QualityTier): GrassField {
     m.positionNode = vec3(world.x, lift, world.y).add(offset).add(rotateY(tilted.add(vec3(0, 0, size.mul(0.5).mul(float(1).sub(isFlower)))), leafYaw)).add(sway);
 
     const cell = mix(floor(h2.mul(LEAF_CELLS)).add(FLOWER_CELLS), floor(h2.mul(FLOWER_CELLS)), isFlower);
-    const sample = texture(atlasTex, accentCellUV(cell, uv()));
+    const sample = atlasSample(accentCellUV(cell, uv()));
     const species = hash12(floor(world.mul(0.085)).add(4.2));
     const petal = mix(
       mix(surfaceColor('flowerWhite'), surfaceColor('flowerYellow'), step(0.35, species)),
@@ -292,9 +276,11 @@ export function createGrassField(tier: QualityTier): GrassField {
   }
 
   let alive = true;
-  void ready
-    .then(() => {
-      if (alive) for (const mesh of meshes) mesh.visible = true;
+  void loadSpriteAtlas('meadow_atlas')
+    .then((atlas) => {
+      if (!alive) return;
+      for (const node of samplers) node.value = atlas;
+      for (const mesh of meshes) mesh.visible = true;
     })
     .catch((err: unknown) => console.warn('[grass] meadow atlas unavailable', err));
 

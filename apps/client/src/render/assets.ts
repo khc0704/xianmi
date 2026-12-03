@@ -30,6 +30,8 @@ export type TextureSetId =
   | 'grey_roof_tiles_02'
   | 'dark_wooden_planks';
 
+export type SpriteAtlasId = 'meadow_atlas';
+
 export type ModelId =
   | 'rock_moss_set_01'
   | 'rock_moss_set_02'
@@ -85,6 +87,17 @@ export function loadTextureSet(id: TextureSetId): Promise<PbrMaps> {
       loadTexture(`${dir}/arm.webp`, false),
     ]).then(([diff, nor, arm]) => ({ diff, nor, arm }));
     textureSets.set(id, p);
+  }
+  return p;
+}
+
+const spriteAtlases = new Map<SpriteAtlasId, Promise<Texture>>();
+
+export function loadSpriteAtlas(id: SpriteAtlasId): Promise<Texture> {
+  let p = spriteAtlases.get(id);
+  if (!p) {
+    p = loadTexture(`${BASE}/textures/${id}/diff.webp`, true);
+    spriteAtlases.set(id, p);
   }
   return p;
 }

@@ -8,8 +8,8 @@ import {
   Vector3,
   type Node,
 } from 'three/webgpu';
-import { attribute, cameraPosition, cross, float, length, max, mix, normalize, smoothstep, step, time, uv, vec2, vec3 } from 'three/tsl';
-import { rimRadius } from '@xianmi/shared';
+import { attribute, cameraPosition, cross, float, length, max, mix, normalize, positionWorld, smoothstep, step, time, uv, vec2, vec3 } from 'three/tsl';
+import { STREAM_DIR, rimRadius } from '@xianmi/shared';
 import { blob } from './flora';
 import { mergeGeometries, paint } from './geometry';
 import { applyTransparentMRT, colorUniform } from './materials';
@@ -21,6 +21,12 @@ const WATERFALL_THETA = 1.25;
 const RIM_RUNNEL = 7;
 const TAU_SCALE = 3.6;
 const RUNNEL_SCALE = 90;
+const POOL_SEGMENTS = 14;
+const POOL_RINGS = 3;
+const POOL_LENGTH = 1.5;
+const POOL_WIDTH = 0.95;
+const POOL_DRIFT = 0.45;
+const POOL_HEIGHT = 0.035;
 
 export interface FallSpec {
   at: Vector3;
@@ -93,10 +99,45 @@ function sheetGeometry(falls: FallSpec[]): BufferGeometry {
       }
     }
   }
+  const pools = new Array<number>(pos.length / 3).fill(0);
+  const along = new Vector3(STREAM_DIR.x, 0, STREAM_DIR.z);
+  const across = new Vector3(-STREAM_DIR.z, 0, STREAM_DIR.x);
+  for (const f of falls) {
+    if (f.plunge <= 0) continue;
+    const reach = f.fallTime * (f.launch + 0.25);
+    const centre = f.at.clone().addScaledVector(f.flow, reach).addScaledVector(along, POOL_DRIFT);
+    const base = pos.length / 3;
+    for (let k = 0; k <= POOL_RINGS; k++) {
+      const r = k / POOL_RINGS;
+      for (let s = 0; s < POOL_SEGMENTS; s++) {
+        const a = (s / POOL_SEGMENTS) * Math.PI * 2;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        p.copy(centre)
+          .addScaledVector(along, x * POOL_LENGTH * (x > 0 ? 1.4 : 0.7))
+          .addScaledVector(across, z * POOL_WIDTH);
+        pos.push(p.x, POOL_HEIGHT, p.z);
+        uvs.push(x, z);
+        looks.push(1, 1);
+        pools.push(1);
+        if (k === 0) break;
+      }
+    }
+    for (let s = 0; s < POOL_SEGMENTS; s++) idx.push(base, base + 1 + ((s + 1) % POOL_SEGMENTS), base + 1 + s);
+    for (let k = 1; k < POOL_RINGS; k++) {
+      const a0 = base + 1 + (k - 1) * POOL_SEGMENTS;
+      const b0 = base + 1 + k * POOL_SEGMENTS;
+      for (let s = 0; s < POOL_SEGMENTS; s++) {
+        const s1 = (s + 1) % POOL_SEGMENTS;
+        idx.push(a0 + s, a0 + s1, b0 + s, a0 + s1, b0 + s1, b0 + s);
+      }
+    }
+  }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   g.setAttribute('look', new BufferAttribute(new Float32Array(looks), 2));
+  g.setAttribute('pool', new BufferAttribute(new Float32Array(pools), 1));
   g.setIndex(idx);
   g.computeVertexNormals();
   g.computeBoundingSphere();
@@ -117,11 +158,24 @@ function sheetMaterial(): MeshStandardNodeMaterial {
   const foam = smoothstep(0.3, 0.7, streak.mul(0.7).add(fine.mul(0.3)));
   const onGround = step(fall, 0);
   const whiten = foam.mul(mix(float(0.6), float(0.22), onGround)).add(fall.mul(0.5)).add(look.y).clamp(0, 1);
-  m.colorNode = mix(surfaceColor('water'), surfaceColor('foam'), whiten);
-  m.roughnessNode = float(0.3);
-  m.metalnessNode = float(0);
+  const body = mix(surfaceColor('riverDeep'), surfaceColor('riverShallow'), 0.32);
   const edges = smoothstep(0, 0.2, across).mul(float(1).sub(smoothstep(0.8, 1, across)));
-  m.opacityNode = edges.mul(mix(float(0.55), float(1), max(foam, look.y))).mul(look.x);
+  const sheetOpacity = edges.mul(mix(float(0.55), float(1), max(foam, look.y))).mul(look.x);
+
+  const pool = attribute<'float'>('pool', 'float');
+  const drift = vec2(STREAM_DIR.x, STREAM_DIR.z).mul(time.mul(0.55));
+  const wp = positionWorld.xz;
+  const churn = surfaceNoiseAt(wp.sub(drift).mul(1.1), 'b')
+    .mul(0.6)
+    .add(surfaceNoiseAt(wp.sub(drift.mul(1.6)).mul(2.7).add(vec2(0.3, 0.8)), 'g').mul(0.4));
+  const radius = length(uv());
+  const core = float(1).sub(smoothstep(0, 0.45, radius));
+  const poolOpacity = smoothstep(0.38, 0.68, churn.add(core.mul(0.35))).mul(float(1).sub(smoothstep(0.35, 1, radius))).mul(0.85);
+
+  m.colorNode = mix(mix(body, surfaceColor('riverFoam'), whiten), surfaceColor('riverFoam'), pool);
+  m.roughnessNode = mix(float(0.3), float(0.6), pool);
+  m.metalnessNode = float(0);
+  m.opacityNode = mix(sheetOpacity, poolOpacity, pool);
   applyTransparentMRT(m);
   return m;
 }

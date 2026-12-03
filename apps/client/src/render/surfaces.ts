@@ -8,6 +8,7 @@ import {
   dFdy,
   dot,
   float,
+  luminance,
   mix,
   normalView,
   normalWorld,
@@ -101,7 +102,7 @@ export function meadowFields(p: Node<'vec2'>): MeadowFields {
   return {
     meadow,
     clumps,
-    density: smoothstep(0.34, 0.56, clumps.mul(0.7).add(meadow.mul(0.3))),
+    density: smoothstep(0.26, 0.5, clumps.mul(0.7).add(meadow.mul(0.3))),
     flowers: smoothstep(0.6, 0.72, surfaceNoiseAt(p.mul(0.085).add(0.37), 'r')),
     clover: smoothstep(0.56, 0.7, surfaceNoiseAt(p.mul(0.11).add(vec2(0.61, 0.13)), 'a')),
     dry: smoothstep(0.62, 0.88, surfaceNoiseAt(p.mul(0.031), 'g')),
@@ -389,6 +390,29 @@ export function mixLayers(a: PbrLayer, b: PbrLayer, t: FloatNode): PbrLayer {
     ao: mix(a.ao, b.ao, t),
     normal: mix(a.normal, b.normal, t),
   };
+}
+
+export function heightBlend(a: PbrLayer, b: PbrLayer, t: FloatNode, sharpness = 0.2): PbrLayer {
+  const ha = luminance(a.color).mul(2).add(a.ao.mul(0.5));
+  const hb = luminance(b.color).mul(2).add(b.ao.mul(0.5));
+  const w = clamp(hb.add(t).sub(ha.add(float(1).sub(t))).div(sharpness).mul(0.5).add(0.5), 0, 1);
+  return mixLayers(a, b, w);
+}
+
+export function pbrLayerRotated(
+  maps: PbrMaps,
+  metresPerTile: number,
+  angle: number,
+  offset: [number, number],
+  opts: PbrLayerOptions = {},
+): PbrLayer {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const g = groundUV(metresPerTile);
+  const uvNode = vec2(g.x.mul(c).sub(g.y.mul(s)), g.x.mul(s).add(g.y.mul(c))).add(vec2(offset[0], offset[1]));
+  const layer = pbrLayer(maps, uvNode, opts);
+  const n = layer.normal;
+  return { ...layer, normal: vec3(n.x.mul(c).add(n.y.mul(s)), n.y.mul(c).sub(n.x.mul(s)), n.z) };
 }
 
 export function groundUV(scale: number): Node<'vec2'> {
