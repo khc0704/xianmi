@@ -19,11 +19,13 @@ REGIONS = {
 }
 CARD_REGIONS = ('card_a', 'card_b', 'card_c', 'card_d')
 CAP_OVERLAP = 0.011
+CAP_FRINGE = 0.016
+FRINGE_V = 0.15
 
 
 def fallback_hairline(az):
     a = np.degrees(np.abs((az + np.pi) % (2 * np.pi) - np.pi))
-    keys = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -20), (150, -40), (180, -46)]
+    keys = [(0, 36), (30, 29), (55, 14), (75, 4), (95, 0), (118, -26), (150, -50), (180, -56)]
     return np.radians(np.interp(a, [k for k, _ in keys], [v for _, v in keys]))
 
 
@@ -86,13 +88,14 @@ def region_uv(name, u, v):
     return (u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
 
 
-def grid_uv(piece, region, rows, cols, closed=False):
+def grid_uv(piece, region, rows, cols, closed=False, vs=None):
+    vs = np.linspace(0, 1, rows) if vs is None else vs
     uvs = []
     ncol = cols if closed else cols - 1
     for r in range(rows - 1):
         for c in range(ncol):
             corners = [(r, c), (r, c + 1), (r + 1, c + 1), (r + 1, c)]
-            uvs.append([region_uv(region, cc / ncol, rr / (rows - 1)) for rr, cc in corners])
+            uvs.append([region_uv(region, cc / ncol, vs[rr]) for rr, cc in corners])
     piece.uv = uvs
     piece.atlas = 'hair'
     piece.mat = 'hair'
@@ -135,23 +138,46 @@ def bun_axes(axis):
     return front, side
 
 
-def cap(head):
-    cols, rows = 24, 10
+def cap_offset(t):
+    return 0.0008 + 0.013 * smoothstep(0.0, 0.4, t) * (1 - 0.3 * smoothstep(0.6, 1.0, t)) + 0.003 * t
+
+
+def cap_ends(head, az, el0):
     base, axis = bun_frame(head)
     front, side = bun_axes(axis)
-    P = []
+    return head.dir(az, el0), base + (np.cos(az) * front + np.sin(az) * side) * 0.034 - head.center
+
+
+def cap_path(head, az, el0, t, lift):
+    d0, ring_pt = cap_ends(head, az, el0)
+    return np.array([head.surface(normalize(slerp(d0, ring_pt, tt ** 0.9)), cap_offset(tt) + lift(tt)) for tt in t])
+
+
+def sweep_cards(head):
+    pieces = []
+    rows = 8
+    t = np.linspace(0, 1, rows)
+    for k, deg in enumerate((-150, -118, -90, -64, -40, -18, 0, 18, 40, 64, 90, 118, 150)):
+        az = np.radians(deg) + np.radians(5) * np.sin(k * 2.3)
+        path = cap_path(head, az, head.edge(az) + np.radians(5), t, lambda tt: 0.002 + 0.003 * np.sin(np.pi * tt))
+        T = normalize(np.gradient(path, axis=0))
+        across = normalize(np.cross(normalize(path - head.center), T))
+        width = (0.026 - 0.006 * np.sin(abs(az))) * (1 - 0.55 * t) + 0.004
+        pieces.append(card(f'hair_sweep_{k}', path, across, width, 0.12, CARD_REGIONS[k % len(CARD_REGIONS)], HEAD))
+    return pieces
+
+
+def cap(head):
+    cols, rows = 24, 10
     azs = np.linspace(-np.pi, np.pi, cols, endpoint=False) + np.pi / cols
-    for t in np.linspace(0, 1, rows):
-        row = []
-        for az in azs:
-            d0 = head.dir(az, head.edge(az))
-            ring_pt = base + (np.cos(az) * front + np.sin(az) * side) * 0.034 - head.center
-            d = slerp(d0, ring_pt, t ** 0.9)
-            off = 0.003 + 0.011 * np.sin(np.pi * min(t * 1.3, 1)) + 0.003 * t
-            row.append(head.surface(normalize(d), off))
-        P.append(row)
-    p = grid('hair_cap', np.array(P), 'hair_solid', closed=True)
-    grid_uv(p, 'cap', rows, cols, closed=True)
+    columns = []
+    for az in azs:
+        d0, ring_pt = cap_ends(head, az, head.edge(az))
+        arc = np.arccos(np.clip(normalize(d0) @ normalize(ring_pt), -1, 1)) * 0.1
+        t1 = np.clip(CAP_FRINGE / arc, 0.04, 0.25)
+        columns.append(cap_path(head, az, head.edge(az), np.concatenate([[0.0], t1 + (1 - t1) * np.linspace(0, 1, rows - 1)]), lambda tt: 0.0))
+    p = grid('hair_cap', np.stack(columns, 1), 'hair_solid', closed=True)
+    grid_uv(p, 'cap', rows, cols, closed=True, vs=np.concatenate([[0.0], FRINGE_V + (1 - FRINGE_V) * np.linspace(0, 1, rows - 1)]))
     p.bind[:] = HEAD
     p.orient_from(head.center)
     return p
@@ -252,7 +278,7 @@ def ponytail(head, body):
     t = np.linspace(0, 1, n)
     T, A, B = transport_frames(main, np.array([1.0, 0, 0]))
     ramp = np.clip(t * 1.25, 0, 1) ** 0.8
-    spread = 0.004 + 0.011 * np.sin(np.pi * np.clip(t * 1.25, 0, 1)) * (1 - 0.35 * t)
+    spread = 0.004 + 0.014 * np.sin(np.pi * np.clip(t * 1.25, 0, 1)) * (1 - 0.35 * t)
     pieces = []
     for j, (phase, length, scale) in enumerate(CLUMPS):
         ang = phase + 1.5 * np.pi * t
@@ -261,7 +287,7 @@ def ponytail(head, body):
         s = np.linspace(0, length, n)
         path = np.stack([np.interp(s, t, path[:, k]) for k in range(3)], 1)
         _, cA, cB = transport_frames(path, A[0])
-        width = (0.009 + 0.011 * np.sin(np.pi * np.clip(s * 1.3, 0, 1))) * (1 - 0.8 * (s / length) ** 2) * scale + 0.0015
+        width = (0.01 + 0.013 * np.sin(np.pi * np.clip(s * 1.3, 0, 1))) * (1 - 0.8 * (s / length) ** 2) * scale + 0.0015
         for k, rot in enumerate((0.0, np.pi / 3, 2 * np.pi / 3)):
             across = np.cos(rot + 0.6 * s)[:, None] * cA + np.sin(rot + 0.6 * s)[:, None] * cB
             region = CARD_REGIONS[(j + k) % len(CARD_REGIONS)]
@@ -313,30 +339,36 @@ def side_locks(head):
 def build(body):
     head = Head(body)
     pieces = [cap(head), bun(head)]
+    pieces += sweep_cards(head)
     pieces += crown(head)
     pieces += ponytail(head, body)
     pieces += side_locks(head)
     return pieces
 
 
-def strands(h, w, n, rng, color, wave=2.0, clump=0, opaque=False, edge=0.0, tip=None):
+def strands(h, w, n, rng, color, wave=2.0, clump=0, opaque=False, edge=0.0, tip=None, start=(0.0, 0.06), length=(0.45, 1.0), fade_root=False):
     acc = np.zeros((h, w), np.float32)
     col = np.zeros((h, w, 3), np.float32)
     ys = np.arange(h)
     centers = rng.uniform(0.2 * w, 0.8 * w, max(clump, 1))
     for _ in range(n):
         x0 = rng.uniform(0, w) if not clump else rng.choice(centers) + rng.normal(0, w * 0.16)
-        start = 0 if opaque else int(rng.uniform(0, 0.06) * h)
-        length = h if opaque else int(h * rng.uniform(0.45, 1.0))
-        y = ys[start:start + length]
-        drift = rng.normal(0, 0.03) * (y - start) * 0.05
+        y0 = 0 if opaque else int(rng.uniform(*start) * h)
+        span = h if opaque else max(int(h * rng.uniform(*length)), 2)
+        y = ys[y0:y0 + span]
+        drift = rng.normal(0, 0.03) * (y - y0) * 0.05
         x = x0 + wave * np.sin(y * rng.uniform(0.01, 0.03) + rng.uniform(0, 6.28)) + drift
         x = x % w
         xi = np.floor(x).astype(int)
         fx = x - xi
         tone = rng.uniform(0.55, 1.6)
         cov = 0.9 if opaque else rng.uniform(0.5, 0.9)
-        taper = np.ones_like(y, np.float32) if opaque else np.clip((start + length - y) / (0.3 * length), 0, 1)
+        if opaque:
+            taper = np.ones_like(y, np.float32)
+        elif fade_root:
+            taper = np.clip((y - y0) / (0.5 * span), 0, 1)
+        else:
+            taper = np.clip((y0 + span - y) / (0.3 * span), 0, 1)
         for dx, wgt in ((0, 1 - fx), (1, fx)):
             xx = (xi + dx) % w
             np.add.at(acc, (y, xx), wgt * cov * taper)
@@ -365,9 +397,8 @@ def texture(size, palette_rgb):
         if name in ('cap', 'bun', 'tail_core'):
             tile = strands(h, w, int(w * 2.5), rng, base, wave=1.5, opaque=True)
             if name == 'cap':
-                fringe = smoothstep(0.0, 0.1, v)
-                ragged = strands(h, w, int(w * 2.2), rng, base, wave=1.0)
-                tile[..., 3] = np.where(v[:, None] > 0.12, 1.0, np.maximum(fringe[:, None] ** 2, ragged[..., 3] * (v[:, None] > 0.015)))
+                roots = strands(h, w, int(w * 2.5), rng, base, wave=0.8, start=(0.0, FRINGE_V * 0.7), length=(0.06, 0.18), fade_root=True)
+                tile[..., 3] = np.maximum(smoothstep(0.45, 1.0, v / FRINGE_V)[:, None], roots[..., 3])
         elif name.startswith('lock'):
             tile = strands(h, w, int(w * 2.4), rng, base, wave=1.2, clump=3, edge=0.3, tip=smoothstep(1.0, 0.8, v))
         else:

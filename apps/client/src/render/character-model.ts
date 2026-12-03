@@ -384,7 +384,7 @@ const cultivatorSurface =
     if (!skin) return { ...b, albedo, roughness, emissive };
     const ndl = dot(normalWorld, towardSun);
     const terminator = ndl.add(0.45).div(1.45).clamp(0, 1).sub(ndl.clamp(0, 1));
-    const scatter = skin.rgb.mul(SKIN_SCATTER).mul(terminator.mul(0.55).add(0.07)).mul(textured);
+    const scatter = skin.rgb.mul(SKIN_SCATTER).mul(terminator.mul(0.6).add(0.12)).mul(textured);
     const catchlight = smoothstep(0.035, 0.015, skin.rough).mul(textured).mul(1.6);
     return {
       ...b,

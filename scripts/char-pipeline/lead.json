@@ -47,10 +47,10 @@
     "nose/nose-flaring-decr": 0.3,
     "nose/nose-scale-depth-incr": 0.25,
     "nose/nose-volume-decr": 0.15,
-    "eyes/l-eye-scale-incr": 0.4,
-    "eyes/r-eye-scale-incr": 0.4,
-    "eyes/l-eye-height2-incr": 0.45,
-    "eyes/r-eye-height2-incr": 0.45,
+    "eyes/l-eye-scale-incr": 0.6,
+    "eyes/r-eye-scale-incr": 0.6,
+    "eyes/l-eye-height2-incr": 0.7,
+    "eyes/r-eye-height2-incr": 0.7,
     "eyes/l-eye-corner2-up": 0.25,
     "eyes/r-eye-corner2-up": 0.25,
     "mouth/mouth-cupidsbow-incr": 0.4,
@@ -63,7 +63,11 @@
     "cheek/l-cheek-inner-decr": 0.25,
     "cheek/r-cheek-inner-decr": 0.25,
     "mouth/mouth-upperlip-height-incr": 0.15,
-    "mouth/mouth-philtrum-volume-incr": 0.25
+    "mouth/mouth-philtrum-volume-incr": 0.25,
+    "eyes/l-eye-bag-decr": 0.5,
+    "eyes/r-eye-bag-decr": 0.5,
+    "mouth/mouth-upperlip-middle-down": 0.25,
+    "mouth/mouth-lowerlip-middle-up": 0.2
   },
   "skin": {
     "tone": [0.88, 0.71, 0.58],

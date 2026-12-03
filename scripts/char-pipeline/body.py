@@ -47,7 +47,8 @@ MH_BONE = mirror_names({
 })
 LASH_GROUPS = {'l': ('helper-l-eyelashes-1', 'helper-l-eyelashes-2'), 'r': ('helper-r-eyelashes-1', 'helper-r-eyelashes-2')}
 LASH_HUG = 0.55
-WARM_AO = np.array([0.72, 1.0, 1.0], np.float32)
+LIP_SEAM = 0.0021
+WARM_AO = np.array([0.55, 0.95, 1.05], np.float32)
 MARKS = {'eye_l': 'eye.L____head', 'eye_r': 'eye.R____head', 'mouth': 'oris01____tail', 'neck': 'neck01____head'}
 LASH_UV = (0.996, 0.996)
 EYE_RECT = (0.75, 0.875, 0.125)
@@ -220,8 +221,11 @@ def skin_texture(size, tri_uv, tri_p, marks, skin):
     lips = lips * ss(mouth[2] - 0.012, mouth[2] - 0.004, z)
     col = paint(col, 0.6 * lips, skin['lips'])
     rough -= 0.2 * lips
-    inner = ss(1.0, 0.6, np.hypot((x - mouth[0]) / 0.026, (y - mouth[1]) / 0.014)) * ss(mouth[2] - 0.008, mouth[2] - 0.016, z)
+    cavity = ss(1.0, 0.6, np.hypot((x - mouth[0]) / 0.026, (y - mouth[1]) / 0.014)) * ss(mouth[2] - 0.003, mouth[2] - 0.01, z)
+    seam = ss(0.0024, 0.0009, np.abs(y - mouth[1] - LIP_SEAM)) * ss(0.026, 0.02, np.abs(x - mouth[0])) * ss(mouth[2] + 0.0006, mouth[2] - 0.0012, z)
+    inner = np.maximum(cavity, seam)
     col = paint(col, 0.85 * inner, skin['mouth'])
+    rough += (0.8 - rough) * inner
 
     hair = hair_cover(x, y, z, marks)
     col = paint(col, hair * (0.9 + 0.1 * noise(x, y, z, 600.0)), skin['hair'])
@@ -260,16 +264,16 @@ def eye_texture(src, skin):
 
 
 def catchlights(rgba, eye_points, eye_uvs, marks, size):
-    for e, side in (('eye_l', 1), ('eye_r', -1)):
+    for e in ('eye_l', 'eye_r'):
         c = np.asarray(marks[e])
         d = eye_points - c
         near = np.linalg.norm(d, axis=1) < 0.02
         radius = np.linalg.norm(d[near], axis=1).max()
-        target = c + radius * np.array([-0.24 * side, 0.16, 0.96])
+        target = c + radius * np.array([0.22, 0.08, 0.97])
         i = np.argmin(np.linalg.norm(eye_points - target, axis=1))
         u, v = eye_uvs[i]
         yy, xx = np.mgrid[0:size, 0:size]
-        dot = np.hypot(xx - u * size, yy - v * size) < 0.0032 * size
+        dot = np.hypot(xx - u * size, yy - v * size) < 0.0026 * size
         rgba[dot] = [1.0, 1.0, 1.0, 0.02]
     return rgba
 
@@ -488,4 +492,5 @@ def main():
     print(json.dumps({k: report[k] for k in ('design', 'vertices', 'triangles')}))
 
 
-main()
+if __name__ == '__main__':
+    main()
