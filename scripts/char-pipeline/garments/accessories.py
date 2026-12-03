@@ -296,7 +296,7 @@ def disc_piece(name, c, facing, r_out, r_in, thick, surf):
     facing = normalize(facing)
     a = normalize(np.cross(facing, UP))
     b = np.cross(facing, a)
-    n = 16
+    n = 12
     ang = np.linspace(0, 2 * np.pi, n, endpoint=False)
     circle = lambda r, f: c + (np.cos(ang)[:, None] * a + np.sin(ang)[:, None] * b) * r + facing * f
     P = np.array([circle(r_in, -thick / 2), circle(r_out, -thick / 2), circle(r_out + 0.002, 0), circle(r_out, thick / 2), circle(r_in, thick / 2), circle(r_in - 0.001, 0), circle(r_in, -thick / 2)])

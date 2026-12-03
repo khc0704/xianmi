@@ -248,7 +248,7 @@ def crown(head):
     return out
 
 
-def tail_path(head, body, n=14):
+def tail_path(head, body, n=11):
     base, axis = bun_frame(head)
     start = base + axis * 0.012 + np.array([0, 0.035, -0.01])
     pts = [start]

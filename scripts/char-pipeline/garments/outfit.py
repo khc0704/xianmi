@@ -1,7 +1,7 @@
 import numpy as np
 
 from fitting import cast, normalize, relax, smoothstep
-from piece import SIDE_L, SURF, Piece, grid, half, mirror_cage, rectify_uv, subdivide
+from piece import PANEL_B, PANEL_F, SIDE_L, SURF, Piece, grid, half, mirror_cage, rectify_uv, subdivide
 
 UP = np.array([0.0, 0.0, 1.0])
 FRONT = np.array([0.0, -1.0, 0.0])
@@ -115,11 +115,25 @@ def robe_skirt(body, lm, sk):
     pieces = []
     for name, lo, hi, bind in (('robe_skirt_f', VENT, theta_s, SIDE_L), ('robe_skirt_b', theta_s, np.pi - VENT, SIDE_L)):
         cols = 12
-        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.07, 0.12, 0.13), 15)
+        P, T = sk.surface(lm.sash_hi - 0.02, lm.ankle + 0.055, lm.ankle + 0.01, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, cols), (0.008, 0.018), (0.07, 0.12, 0.13), 11)
         P = hem_rim(P, lm, 0.006)
         p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
         rectify_uv(p)
         p.trims.append(('hem', P[-2]))
+        p.orient(body)
+        p.mirror_half = True
+        p.post = lambda q: apply_folds(q, lm, 0.03)
+        pieces.append(p)
+    return pieces
+
+
+def robe_vent_linings(body, lm, sk):
+    width = np.radians(12)
+    pieces = []
+    for name, lo, hi, bind in (('robe_lining_f', 0.0, width, PANEL_F), ('robe_lining_b', np.pi - width, np.pi, PANEL_B)):
+        P, T = sk.surface(lm.hip, lm.ankle + 0.07, lm.ankle + 0.025, lambda s, lo=lo, hi=hi: np.linspace(lo, hi, 3), (0.003, 0.012), (0.07, 0.12, 0.13), 9)
+        p = grid(name, P, 'robe_celadon', bind=bind, ramp=panel_ramp(lm, P[..., 2]))
+        rectify_uv(p)
         p.orient(body)
         p.mirror_half = True
         p.post = lambda q: apply_folds(q, lm, 0.03)
@@ -137,7 +151,7 @@ def coat_skirt(body, lm, sk):
         cols = 11
         hem = lm.knee - 0.12
         bell = lambda th, z: (0.025 + 0.03 * np.sin(th) ** 2) * np.clip((lm.seat - z) / (lm.seat - hem), 0, 1) ** 2
-        P, T = sk.surface(lm.sash_hi - 0.03, hem + 0.02, hem - 0.02, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), (0.02, 0.036), (0.07, 0.12, 0.13), 12, extra=bell)
+        P, T = sk.surface(lm.sash_hi - 0.03, hem + 0.02, hem - 0.02, lambda s, lo_fn=lo_fn, hi=hi: np.linspace(lo_fn(s), hi, cols), (0.02, 0.036), (0.07, 0.12, 0.13), 9, extra=bell)
         P = hem_rim(P, lm, 0.007)
         if name == 'coat_skirt_f':
             rel = P[:, 0] - np.array([0.0, lm.cy, 0.0])
@@ -199,7 +213,7 @@ def leg_rings(body, lm, side, zs, offsets, n, phase=0.0):
 def trousers(body, lm):
     zs = np.array([lm.hip + 0.05, lm.slit, lm.slit - 0.1, lm.slit - 0.2, (lm.slit - 0.2 + lm.knee) / 2, lm.knee + 0.06, lm.knee - 0.02])
     offs = np.array([0.006, 0.01, 0.013, 0.014, 0.013, 0.011, 0.007])
-    P = leg_rings(body, lm, 'l', zs, offs, 14)
+    P = leg_rings(body, lm, 'l', zs, offs, 10)
     p = grid('trousers', P, 'trousers', closed=True)
     p.orient(body)
     p.mirror_half = True
@@ -212,7 +226,7 @@ def leg_wraps(body, lm):
     bottom = lm.ankle + 0.07
     bands = 7
     pitch = (top - bottom) / bands
-    n = 12
+    n = 10
     rows = []
     th = np.linspace(0, 2 * np.pi, n, endpoint=False)
     zs, offs = [], []
@@ -235,29 +249,6 @@ def leg_wraps(body, lm):
     p.mirror_half = True
     p.density = 0.8
     return [p]
-
-
-def boots(body, lm):
-    foot = lm.J['foot_l']
-    ball = lm.J['ball_l']
-    heel_y = foot[1] + 0.06
-    toe_y = ball[1] - 0.075
-    top = lm.ankle + 0.1
-    n = 14
-    th = np.linspace(0, 2 * np.pi, n, endpoint=False)
-    shaft = leg_rings(body, lm, 'l', np.array([top, lm.ankle + 0.05]), np.array([0.016, 0.012]), n)
-    rings = [shaft[0], shaft[1]]
-    xs = foot[0]
-    steps = np.linspace(0, 1, 6)
-    for s in steps:
-        y = heel_y + (toe_y - heel_y) * s
-        c = np.array([xs + 0.004 * s, y, 0.045])
-        r, _, _ = body.ring(c, FRONT, UP, th, keep=lambda p: (p[:, 0] > 0.0) & (p[:, 2] < 0.16))
-        pts = c + (np.cos(th)[:, None] * UP + np.sin(th)[:, None] * np.cross(-FRONT, UP)) * (r + 0.009)[:, None]
-        pts[:, 2] = np.maximum(pts[:, 2], 0.0)
-        rings.append(pts)
-    p = None
-    return []
 
 
 def torso_ring(body, lm, z, thetas, offset):
@@ -458,6 +449,7 @@ def build(body):
     sk = Skirt(body, lm)
     pieces = []
     pieces += robe_skirt(body, lm, sk)
+    pieces += robe_vent_linings(body, lm, sk)
     pieces += coat_skirt(body, lm, sk)
     pieces += sash(body, lm, sk)
     pieces += trousers(body, lm)

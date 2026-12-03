@@ -11,7 +11,7 @@ import {
   type MeshStandardNodeMaterial,
   type Texture,
 } from 'three/webgpu';
-import { dot, float, mix, normalMap, normalWorld, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
+import { dot, float, mix, normalMap, normalView, normalWorld, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -372,8 +372,8 @@ interface SkinLayer {
 const cultivatorSurface =
   (skin: SkinLayer | null) =>
   (i: SurfaceInput, b: SurfaceOut): SurfaceOut => {
-    const textured = skin ? step(1.5, i.surf.w) : float(0);
-    const cloth = i.surf.w.clamp(0, 1).mul(float(1).sub(textured));
+    const textured = skin ? inGroup(i.surf.w, HERO_GROUP.skin) : float(0);
+    const cloth = i.surf.w.clamp(0, 1).mul(step(i.surf.w, 1.5));
     const blade = step(i.surf.w, -0.5);
     const weave = triplanar(i.p, i.n, 9, 0.3);
     const folds = triplanar(i.p, i.n, 2.6, 0.6);
@@ -400,33 +400,51 @@ export function createCultivatorMaterial(): MeshStandardNodeMaterial {
   return createCreatureMaterial({ name: 'creature-cultivator', ...CULTIVATOR_LOOK, surface: cultivatorSurface(null) });
 }
 
-export interface GarmentMaps {
+export const HERO_GROUP = { skin: 2, outfit: 3, hair: 4 } as const;
+
+export interface TextureSet {
   map: Texture;
   normalMap: Texture | null;
   orm: Texture | null;
-  cutout: boolean;
 }
 
-export function createGarmentMaterial(name: string, g: GarmentMaps): MeshStandardNodeMaterial {
-  const color = texture(g.map, uv());
-  const orm = g.orm ? texture(g.orm, uv()) : null;
+export interface HeroMaps {
+  skin: Texture;
+  outfit: TextureSet | null;
+  hair: TextureSet | null;
+}
+
+type Mask = SurfaceOut['roughness'];
+
+const inGroup = (w: Mask, group: number): Mask => step(group - 0.5, w).sub(step(group + 0.5, w));
+
+function textureLayer(base: SurfaceOut, set: TextureSet, k: Mask, cutout: boolean): SurfaceOut {
+  const color = texture(set.map, uv());
+  const orm = set.orm ? texture(set.orm, uv()) : null;
+  const normal = set.normalMap ? mix(base.normal ?? normalView, normalMap(texture(set.normalMap, uv())), k).normalize() : base.normal;
+  return {
+    ...base,
+    albedo: mix(base.albedo, orm ? color.rgb.mul(mix(float(1), orm.r, 0.8)) : color.rgb, k),
+    roughness: mix(base.roughness, orm ? orm.g : float(0.6), k),
+    metalness: mix(base.metalness, orm ? orm.b : float(0), k),
+    rim: mix(base.rim ?? float(1), float(0.4), k),
+    ...(normal ? { normal } : {}),
+    ...(cutout ? { cutout: k.lessThan(0.5).or(color.a.greaterThan(0.5)) } : {}),
+  };
+}
+
+export function createHeroMaterial(maps: HeroMaps): MeshStandardNodeMaterial {
+  const skin = texture(maps.skin, uv());
+  const layered = cultivatorSurface({ rgb: skin.rgb, rough: skin.a });
   return createCreatureMaterial({
-    name,
+    name: 'creature-hero',
     ...CULTIVATOR_LOOK,
     side: DoubleSide,
-    surface: (_i, b) => ({
-      ...b,
-      albedo: orm ? color.rgb.mul(mix(float(1), orm.r, 0.8)) : color.rgb,
-      roughness: orm ? orm.g : float(0.6),
-      metalness: orm ? orm.b : float(0),
-      rim: float(0.4),
-      ...(g.normalMap ? { normal: normalMap(texture(g.normalMap, uv())) } : {}),
-      ...(g.cutout ? { cutout: color.a.greaterThan(0.5) } : {}),
-    }),
+    surface: (i, b) => {
+      let s = layered(i, b);
+      if (maps.outfit) s = textureLayer(s, maps.outfit, inGroup(i.surf.w, HERO_GROUP.outfit), false);
+      if (maps.hair) s = textureLayer(s, maps.hair, step(HERO_GROUP.hair - 0.5, i.surf.w), true);
+      return s;
+    },
   });
-}
-
-export function createHeroMaterial(map: Texture): MeshStandardNodeMaterial {
-  const sample = texture(map, uv());
-  return createCreatureMaterial({ name: 'creature-hero', ...CULTIVATOR_LOOK, surface: cultivatorSurface({ rgb: sample.rgb, rough: sample.a }) });
 }
