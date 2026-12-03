@@ -206,7 +206,7 @@ function acesCompensate(radiance: Vec3Node): Vec3Node {
   return mix(radiance, encoded, TOON_KNOBS.toneKeep);
 }
 
-interface SunSample {
+export interface SunSample {
   color: Vec3Node;
   dir: Vec3Node;
   vis: FloatNode;
@@ -218,9 +218,9 @@ interface LightNodeInternals {
   shadowNode: FloatNode | null;
 }
 
-type Shading = (sun: SunSample | null, irradiance: Vec3Node) => Vec3Node;
+export type Shading = (sun: SunSample | null, irradiance: Vec3Node) => Vec3Node;
 
-class ToonLightingModel extends LightingModel {
+export class ToonLightingModel extends LightingModel {
   private sun: SunSample | null = null;
 
   constructor(
@@ -258,13 +258,41 @@ const towardCameraFlat = (): Vec3Node => {
   return h.div(length(h).max(1e-3));
 };
 
-const flatAmbientNormal = (): Vec3Node => {
+export const flatAmbientNormal = (): Vec3Node => {
   const up = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz;
   const n = normalWorldGeometry.mul(faceDirection);
   return normalize(mix(cameraViewMatrix.mul(vec4(n, 0)).xyz, up, TOON_KNOBS.ambientFlatten));
 };
 
-abstract class ToonNodeMaterial extends NodeMaterial {
+/** Shadow lookup offset toward the sun: environment shadows land on the character, its own limbs do not. */
+export const toonShadowPosition = (): Vec3Node => positionWorld.add(towardSun.mul(TOON_KNOBS.selfShadowDepth));
+
+/**
+ * Per-surface look fed to `surfaceShading`. `a` = (edge, soft, rim, unlit), `b` = (ring, metal, gloss, bleed),
+ * `shade` = shadow-side multiplier (linear), `keyToCamera` = how far the key light bends toward the camera.
+ * `cel` optionally replaces the N·L terminator (lit amount 0–1 before cast shadows), e.g. the face SDF.
+ */
+export interface ToonLook {
+  a: Vec4Node;
+  b: Vec4Node;
+  shade: Vec3Node;
+  keyToCamera: FloatNode;
+  cel?: (key: Vec3Node, ndl: FloatNode) => FloatNode;
+}
+
+/** Look of the hero's per-vertex groups (`toon` / `shade` attributes, `TOON_LOOK` uniforms). */
+export function groupLook(): ToonLook {
+  const gi = group.add(0.5).toInt();
+  const isFace = groupIs(TOON_GROUP.face);
+  return {
+    a: lookA.element(gi) as unknown as Vec4Node,
+    b: lookB.element(gi) as unknown as Vec4Node,
+    shade: attribute<'vec3'>('shade', 'vec3'),
+    keyToCamera: mix(TOON_KNOBS.keyToCamera, TOON_KNOBS.faceToCamera, isFace),
+  };
+}
+
+export abstract class ToonNodeMaterial extends NodeMaterial {
   declare emissiveNode: Node | null;
 
   protected abstract shading(): { model: LightingModel };
@@ -308,7 +336,7 @@ class ToonSurfaceMaterial extends ToonNodeMaterial {
     const glow = objectVec4(GLOW_KEY);
     const glowAttr = attribute<'vec2'>('glow', 'vec2');
     this.normalNode = flatAmbientNormal();
-    this.receivedShadowPositionNode = positionWorld.add(towardSun.mul(TOON_KNOBS.selfShadowDepth));
+    this.receivedShadowPositionNode = toonShadowPosition();
     this.maskNode = fade.visible.and(toon.z.lessThan(0.5).or(base.alpha.greaterThan(0.5)));
     const swordGlow = glowAttr.x.mul(mix(float(1), glow.z, glowAttr.y)).mul(1.6).mul(glow.x);
     this.emissiveNode = vec3(...new Color(THUNDER_GLOW).toArray())
@@ -323,13 +351,10 @@ class ToonSurfaceMaterial extends ToonNodeMaterial {
   }
 }
 
-function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3Node): Vec3Node {
+export function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3Node, look: ToonLook = groupLook()): Vec3Node {
   const fx = objectVec4(FX_KEY);
   const rimGain = objectVec4(GLOW_KEY).y;
-  const gi = group.add(0.5).toInt();
-  const a = lookA.element(gi) as unknown as Vec4Node;
-  const b = lookB.element(gi) as unknown as Vec4Node;
-  const shade = attribute<'vec3'>('shade', 'vec3');
+  const { a, b, shade } = look;
   const ambientE = irradiance.mul(TOON_KNOBS.ambientGain).mul(LIGHT_SCALE);
   if (!sun) return base.mul(ambientE);
 
@@ -338,10 +363,10 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   const sunE = sun.color.mul(TOON_KNOBS.sunGain).mul(LIGHT_SCALE);
   const l = toWorld(sun.dir);
   const h = towardCameraFlat();
-  const isFace = groupIs(TOON_GROUP.face);
-  const key = normalize(l.add(h.mul(mix(TOON_KNOBS.keyToCamera, TOON_KNOBS.faceToCamera, isFace))));
+  const key = normalize(l.add(h.mul(look.keyToCamera)));
   const ndl = dot(n, key);
-  const lit = smoothstep(a.x.sub(a.y), a.x.add(a.y), ndl).mul(smoothstep(0.2, 0.8, sun.vis));
+  const cel = look.cel ? look.cel(key, ndl) : smoothstep(a.x.sub(a.y), a.x.add(a.y), ndl);
+  const lit = cel.mul(smoothstep(0.2, 0.8, sun.vis));
   const level = sunE.mul(mix(TOON_KNOBS.shadowFloor, float(1), sun.vis)).add(ambientE);
   const shadeHue = shade.div(max(shade.x, max(shade.y, shade.z)).max(1e-3));
   const terminator = lit.mul(float(1).sub(lit)).mul(4).mul(b.w).mul(TOON_KNOBS.terminatorTint);
@@ -378,6 +403,32 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   return mix(color, vec3(1, 0.97, 0.92).mul(level), fx.x.mul(0.55));
 }
 
+/**
+ * Inverted-hull extrusion along `normalLocal` (after skinning): about `outlinePixels` 1080p pixels wide, clamped
+ * to [outlineMin, outlineMax] metres, faded out toward `outlineFadeFar`. `scale` = per-vertex width (0 = none);
+ * `shown` is the faded width as a varying, for discarding hidden fragments.
+ */
+export function outlineExtrusion(scale: FloatNode): { position: Vec3Node; shown: FloatNode } {
+  const viewZ = modelViewMatrix.mul(vec4(positionLocal, 1)).z.negate().max(0.05);
+  const focal = (cameraProjectionMatrix as unknown as { element(i: number): Vec4Node }).element(1).y;
+  const pixel = viewZ.mul(2).div(focal.mul(1080));
+  const fadeFar = float(1).sub(smoothstep(TOON_KNOBS.outlineFadeFar.mul(0.8), TOON_KNOBS.outlineFadeFar, viewZ));
+  const faded = scale.mul(fadeFar);
+  const width = clamp(pixel.mul(TOON_KNOBS.outlinePixels), TOON_KNOBS.outlineMin, TOON_KNOBS.outlineMax).mul(faded);
+  return { position: positionLocal.add(normalLocal.mul(width)), shown: varying(faded, 'vToonOutline') };
+}
+
+/** Outline colour `line` lit flat by the sun and sky (no terminator). */
+export function outlineShading(line: Vec3Node): Shading {
+  return (sun, irradiance) => {
+    const ambientE = irradiance.mul(TOON_KNOBS.ambientGain).mul(LIGHT_SCALE);
+    return line.mul(sun ? sun.color.mul(TOON_KNOBS.sunGain).mul(LIGHT_SCALE).add(ambientE) : ambientE);
+  };
+}
+
+/** Outline colour from a base colour: darkened and slightly saturated, never black. */
+export const outlineColor = (base: Vec3Node): Vec3Node => max(base.mul(base).mul(TOON_KNOBS.outlineDarken), base.mul(0.06));
+
 class ToonOutlineMaterial extends ToonNodeMaterial {
   private readonly line: Vec3Node;
 
@@ -385,27 +436,17 @@ class ToonOutlineMaterial extends ToonNodeMaterial {
     super();
     this.name = 'toon-outline';
     this.side = BackSide;
-    const viewZ = modelViewMatrix.mul(vec4(positionLocal, 1)).z.negate().max(0.05);
-    const focal = (cameraProjectionMatrix as unknown as { element(i: number): Vec4Node }).element(1).y;
-    const pixel = viewZ.mul(2).div(focal.mul(1080));
-    const fadeFar = float(1).sub(smoothstep(TOON_KNOBS.outlineFadeFar.mul(0.8), TOON_KNOBS.outlineFadeFar, viewZ));
-    const scale = toon.w.mul(fadeFar);
-    const width = clamp(pixel.mul(TOON_KNOBS.outlinePixels), TOON_KNOBS.outlineMin, TOON_KNOBS.outlineMax).mul(scale);
-    this.positionNode = positionLocal.add(normalLocal.mul(width));
-    const shown = varying(scale, 'vToonOutline');
+    const extrusion = outlineExtrusion(toon.w);
+    this.positionNode = extrusion.position;
+    const shown = extrusion.shown;
     const base = baseColor(maps);
-    this.line = max(base.rgb.mul(base.rgb).mul(TOON_KNOBS.outlineDarken), base.rgb.mul(0.06));
+    this.line = outlineColor(base.rgb);
     this.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz;
     this.maskNode = dissolve().visible.and(shown.greaterThan(0.02)).and(toon.z.lessThan(0.5).or(base.alpha.greaterThan(0.5)));
   }
 
   protected override shading(): { model: LightingModel } {
-    const line = this.line;
-    const shading: Shading = (sun, irradiance) => {
-      const ambientE = irradiance.mul(TOON_KNOBS.ambientGain).mul(LIGHT_SCALE);
-      return line.mul(sun ? sun.color.mul(TOON_KNOBS.sunGain).mul(LIGHT_SCALE).add(ambientE) : ambientE);
-    };
-    return { model: new ToonLightingModel(shading, line) };
+    return { model: new ToonLightingModel(outlineShading(this.line), this.line) };
   }
 }
 
