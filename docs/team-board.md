@@ -38,3 +38,4 @@
 | 程式建模角色：MakeHuman（CC0）身體 + 綁到 UAL 骨架流程（D-050） | 技術美術 #2 | M1 | `scripts/char-pipeline/`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
 | 掛機正字、觸控冷卻預測、衝刺位移預測、桌機技能列 | 客戶端 #1 | M2 | `game/`、`input/`、`ui/*.ts` | 完成 | `handoff/client-net.md` |
 | 角色服裝、頭髮、配件（bpy 程式建模 + 布料模擬，D-050） | 技術美術 #4（角色服裝） | M1 | `scripts/char-pipeline/garments/`、`scripts/char-pipeline/hair/`、`public/assets/characters/`（新檔） | 進行中 | `handoff/char-garments.md` |
+| 石材細修：鋪面降亮、碑座 / 鼎座倒角花崗岩、高台碎石 | 技術美術 #1 | M1 | `courtyard.ts`、`terrace.ts`、`scenery.ts` | 完成（draws 不變） | `handoff/ta-world.md` |
