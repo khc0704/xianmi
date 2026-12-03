@@ -6,7 +6,8 @@
     "leg": 1.1,
     "shoulder": 1.4,
     "chest": 1.05,
-    "head": 0.98
+    "head": 0.98,
+    "hand": 0.9
   },
   "expression": {
     "8": 0.3,
@@ -100,5 +101,31 @@
     0.02,
     0.02
   ],
-  "hair_normal_blend": 1.0
+  "hair_normal_blend": 1.0,
+  "hands": {
+    "curl": [
+      14,
+      20,
+      14
+    ],
+    "spread": 0.5,
+    "fingers": {
+      "Thumb": 0.4,
+      "Index": 0.8,
+      "Middle": 1.0,
+      "Ring": 1.15,
+      "Little": 1.3
+    }
+  },
+  "skin_flat": {
+    "keep": 0.3,
+    "radius": 0.016,
+    "lum": 0.16,
+    "sat": 0.16,
+    "body_tolerance": 2.5
+  },
+  "contact_shadow": {
+    "desaturate": 0.5,
+    "feather": 0.006
+  }
 }

@@ -276,9 +276,19 @@ def face_texture(face, design, marks):
         red = np.clip(rgb[..., 0] - rgb[..., 1] - (skin[0] - skin[1]), 0, None)
         calm = paint.ss(0.034, 0.018, d) * paint.ss(0.02, 0.12, red) * 0.55
         rgb[near] = paint.mix(rgb[near], skin, calm[near])
-    img[..., :3] = rgb
+    img[..., :3] = flatten_skin(rgb, inside, design['skin_flat'])
     img[..., 3] = 1.0
     return img
+
+
+def flatten_skin(rgb, region, flat, tolerance=1.0):
+    lum, sat = paint.luminance(rgb), paint.saturation(rgb)
+    base = np.median(rgb[region], axis=0)
+    dl, ds = flat['lum'] * tolerance, flat['sat'] * tolerance
+    weight = region * paint.ss(dl, dl * 0.6, np.abs(lum - paint.luminance(base))) * paint.ss(ds, ds * 0.6, np.abs(sat - paint.saturation(base)))
+    soft = paint.masked_blur(rgb, weight, rgb.shape[1] * flat['radius'])
+    even = base + (soft - base) * flat['keep']
+    return paint.mix(rgb, even, weight)
 
 
 def downscale(img, size):
@@ -294,9 +304,31 @@ def pose_proportions(arm, p):
         pose[f'J_Bip_{s}_UpperLeg'].scale = (1, p['leg'], 1)
         pose[f'J_Bip_{s}_LowerLeg'].scale = (1, p['leg'], 1)
         pose[f'J_Bip_{s}_Shoulder'].scale = (1, p['shoulder'], 1)
+    for s in 'LR':
+        pose[f'J_Bip_{s}_Hand'].scale = (p.get('hand', 1.0),) * 3
     bones['J_Bip_C_Neck'].inherit_scale = 'NONE'
     pose['J_Bip_C_UpperChest'].scale = (p['chest'], 1, 1)
     pose['J_Bip_C_Head'].scale = (p['head'],) * 3
+    bpy.context.view_layer.update()
+
+
+def relax_fingers(arm, spec):
+    bones, pose = arm.data.bones, arm.pose.bones
+    palm = Vector((0, 0, -1))
+    for s in 'LR':
+        mid = (bones[f'J_Bip_{s}_Middle1'].tail_local - bones[f'J_Bip_{s}_Middle1'].head_local).normalized()
+        for finger, factor in spec['fingers'].items():
+            for k, curl in enumerate(spec['curl'], 1):
+                bone = bones[f'J_Bip_{s}_{finger}{k}']
+                d = (bone.tail_local - bone.head_local).normalized()
+                turn = Matrix.Identity(3)
+                if k == 1 and finger not in ('Middle', 'Thumb'):
+                    turn = Matrix.Rotation(d.angle(mid) * spec['spread'], 3, d.cross(mid).normalized())
+                bend = Matrix.Rotation(math.radians(curl * factor), 3, (turn @ d).cross(palm).normalized())
+                M = bone.matrix_local.to_3x3()
+                pb = pose[bone.name]
+                pb.rotation_mode = 'QUATERNION'
+                pb.rotation_quaternion = (M.inverted() @ bend @ turn @ M).to_quaternion()
     bpy.context.view_layer.update()
 
 
@@ -392,12 +424,14 @@ def main():
     face_key = design['face_materials']['toon_face'][0]
     head_rgba, transforms = head_atlas(face_key, face_rgba, feature_crops(face, design, eye_rgba))
     skin_rgba = downscale(paint.pixels(image_of(material_named(body, design['body_materials']['toon_skin'][0]))), design['skin_texture'])
+    skin_rgba[..., :3] = flatten_skin(skin_rgba[..., :3], paint.luminance(skin_rgba) > 0.35, design['skin_flat'], design['skin_flat']['body_tolerance'])
     skin_rgba[..., 3] = 1.0
     remap_uvs(face, transforms)
 
     keep_faces(body, design['body_materials']['toon_skin'])
     keep_faces(face, [k for ks in design['face_materials'].values() for k in ks])
     pose_proportions(arm, design['proportions'])
+    relax_fingers(arm, design['hands'])
     joints_b = {u: arm.matrix_world @ arm.pose.bones[v].head for v, u in VROID.items()}
     tips_b = {u: arm.matrix_world @ arm.pose.bones[v].head for u, v in TIPS.items()}
     parents = {b.name: b.parent.name if b.parent else None for b in arm.data.bones}

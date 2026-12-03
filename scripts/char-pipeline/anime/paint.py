@@ -7,6 +7,10 @@ def hex_srgb(h):
     return np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
 
 
+def srgb_to_linear(c):
+    c = np.clip(np.asarray(c, np.float32), 0, 1)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
 
 def linear_to_srgb(c):
     c = np.clip(np.asarray(c, np.float32), 0, 1)
@@ -77,6 +81,31 @@ def blur(img, passes=2):
     for _ in range(passes):
         img = (img + np.roll(img, 1, 0) + np.roll(img, -1, 0) + np.roll(img, 1, 1) + np.roll(img, -1, 1)) / 5
     return img
+
+
+def box(img, r, axis):
+    n = img.shape[axis]
+    pad = [(0, 0)] * img.ndim
+    pad[axis] = (r + 1, r)
+    c = np.cumsum(np.pad(img, pad, mode='edge'), axis=axis, dtype=np.float64)
+    hi = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+    lo = np.take(c, np.arange(0, n), axis=axis)
+    return ((hi - lo) / (2 * r + 1)).astype(np.float32)
+
+
+def soft_blur(img, radius):
+    r = max(1, int(round(radius / 1.7)))
+    for _ in range(3):
+        img = box(box(img, r, 0), r, 1)
+    return img
+
+
+def masked_blur(img, mask, radius):
+    m = mask.astype(np.float32)
+    num = soft_blur(img * m[..., None] if img.ndim == 3 else img * m, radius)
+    den = soft_blur(m, radius)
+    den = den[..., None] if img.ndim == 3 else den
+    return num / np.maximum(den, 1e-4)
 
 
 def dilate(img, mask, passes=6):

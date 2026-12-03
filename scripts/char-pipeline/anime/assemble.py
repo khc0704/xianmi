@@ -172,12 +172,14 @@ def contact_shadow(me, co, N, groups, group, casters, design, select, light, rea
     P, owner = paint.rasterize((w, h), tri_uv, co[tri_v])
     Nrm, _ = paint.rasterize((w, h), tri_uv, N[tri_v])
     Nrm /= np.maximum(np.linalg.norm(Nrm, axis=-1, keepdims=True), 1e-6)
-    mask = (owner >= 0) & select(P)
-    occ = occlusion(P, Nrm, mask, group_tree(me, co, groups, casters), light, reach, spread)
-    occ = paint.blur(occ, 3) * (owner >= 0)
-    shade = paint.hex_srgb(design['colors'][f'{group[5:]}_shade'])
-    k = np.clip(occ * 1.6, 0, 1)[..., None] * strength
-    rgba[..., :3] = rgba[..., :3] * (1 - k) + rgba[..., :3] * shade * k
+    weight = select(P) * (owner >= 0)
+    occ = occlusion(P, Nrm, weight > 0, group_tree(me, co, groups, casters), light, reach, spread)
+    occ = paint.soft_blur(occ, w * design['contact_shadow']['feather']) * weight
+    shade = paint.srgb_to_linear(paint.hex_srgb(design['colors'][f'{group[5:]}_shade']))
+    tint = paint.mix(shade, paint.luminance(shade), design['contact_shadow']['desaturate'])
+    k = (paint.ss(0.0, 0.8, occ) * strength)[..., None]
+    lin = paint.srgb_to_linear(rgba[..., :3])
+    rgba[..., :3] = paint.linear_to_srgb(lin * (1 - k + tint * k))
     name = img.name
     img.name = name + '_source'
     painted = paint.to_image(name, rgba)
@@ -185,7 +187,7 @@ def contact_shadow(me, co, N, groups, group, casters, design, select, light, rea
         for n in m.node_tree.nodes:
             if n.type == 'TEX_IMAGE' and n.image == img:
                 n.image = painted
-    return {'texels': int(mask.sum()), 'shadowed': int((k[..., 0] > 0.05).sum())}
+    return {'texels': int((weight > 0).sum()), 'shadowed': int((k[..., 0] > 0.05).sum())}
 
 
 def paint_contact_shadows(me, N, design, head):
@@ -195,9 +197,10 @@ def paint_contact_shadows(me, N, design, head):
     eye_z = float(np.mean([e[1] for e in head['eyes']]))
     chin = head['chin']
     forehead = contact_shadow(me, co, N, groups, 'toon_face', ('toon_hair',), design,
-                              lambda P: P[..., 2] > eye_z - 0.03, (0.0, -1.0, 1.1), 0.045, np.radians(8), 0.75)
+                              lambda P: paint.ss(eye_z - 0.035, eye_z - 0.02, P[..., 2]), (0.0, -1.0, 1.1), 0.045, np.radians(8), 0.75)
     neck = contact_shadow(me, co, N, groups, 'toon_skin', ('toon_face', 'toon_hair'), design,
-                          lambda P: (P[..., 2] > chin - 0.12) & (P[..., 2] < chin + 0.02) & (np.abs(P[..., 0]) < 0.09), (0.0, -0.6, 1.0), 0.14, np.radians(12), 0.9)
+                          lambda P: paint.ss(chin - 0.085, chin - 0.03, P[..., 2]) * paint.ss(chin + 0.03, chin + 0.01, P[..., 2]) * paint.ss(0.075, 0.045, np.abs(P[..., 0])),
+                          (0.0, -0.6, 1.0), 0.08, np.radians(12), 0.5)
     return {'forehead': forehead, 'neck': neck}
 
 
