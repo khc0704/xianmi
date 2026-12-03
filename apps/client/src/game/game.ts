@@ -46,8 +46,9 @@ import { combatTexts } from './combat-text';
 import { installDevHook, type GameStats } from './dev-hook';
 import { BODY_HEIGHT, EntityPresenter } from './entities';
 import { HitFeel } from './hitfeel';
-import { linkState, type LinkState } from './online';
+import { linkState, walkableConstrain, type LinkState } from './online';
 import { OptimisticActions } from './optimistic';
+import { PredictedMotion } from './predicted-motion';
 import { EdgeLatch, FixedStepClock } from './sim-clock';
 
 export interface GameDeps {
@@ -72,6 +73,8 @@ const TEXT_LIFT = 0.15;
 const MUTE_STORAGE_KEY = 'xianmi.muted';
 const UI_MAX_DT = 0.1;
 const ENGAGE_RADIUS = 10;
+type Cooldowns = Partial<Record<CombatButton, number>>;
+
 const CONFIRM_MIN_TICKS = 15;
 const CONFIRM_SLACK_MS = 300;
 const LINK_TEXT: Record<LinkState, StringKey> = {
@@ -134,6 +137,7 @@ export class Game {
   private readonly heavenCallCooldown = new CooldownTracker();
   private readonly localAutoplay = new LocalAutoplay();
   private readonly optimistic = new OptimisticActions();
+  private readonly motion = new PredictedMotion({ constrain: walkableConstrain });
   private readonly cleanup: Array<() => void> = [];
 
   private readonly stats: GameStats = {
@@ -309,6 +313,7 @@ export class Game {
     this.netFrame = undefined;
     this.remoteById.clear();
     this.optimistic.reset();
+    this.motion.reset();
     if (!this.spawner && arenaEnabledByUrl()) {
       this.spawner = new WaveSpawner(this.world.options.seed);
     }
@@ -420,16 +425,14 @@ export class Game {
     const pressedAny = COMBAT_SLOTS.some((slot) => pressed[slot]);
     const optimistic = !(previous?.autoplay ?? net.autoplay);
     const hold = optimistic && !pressedAny && this.optimistic.holdsMovement();
-    const frame = net.tick({
-      move: {
-        moveX: hold ? 0 : this.moveX,
-        moveZ: hold ? 0 : this.moveZ,
-        toggleFlight: this.flightLatch.consume(),
-      },
-      aimX: aim.x,
-      aimZ: aim.z,
-      pressed,
-    });
+    const move = {
+      moveX: hold ? 0 : this.moveX,
+      moveZ: hold ? 0 : this.moveZ,
+      toggleFlight: this.flightLatch.consume(),
+    };
+    const before = net.predicted;
+    if (before) this.motion.beginTick(before);
+    const frame = net.tick({ move, aimX: aim.x, aimZ: aim.z, pressed });
     if (!frame) return undefined;
     for (const slot of COMBAT_SLOTS) if (pressed[slot]) this.stats.pressed[slot]++;
     if (frame.self.id !== this.playerId) this.adoptPlayer(frame.self.id);
@@ -446,6 +449,7 @@ export class Game {
     let shown: readonly CombatEvent[] = events;
     if (frame.autoplay) {
       this.optimistic.reset();
+      this.motion.follow(frame.self.movement);
     } else {
       const local = this.optimistic.update(
         {
@@ -462,7 +466,13 @@ export class Game {
         },
         events,
       );
-      if (local.self !== frame.self) views = [local.self, ...frame.remotes];
+      const movement = this.motion.endTick({
+        predicted: net.predicted ?? frame.self.movement,
+        simTick: frame.selfTick,
+        move,
+        started: local.started,
+      });
+      views = [{ ...local.self, movement }, ...frame.remotes];
       shown = local.events;
     }
     this.presenter.afterTick(views, tick, events);
@@ -481,6 +491,7 @@ export class Game {
   private adoptPlayer(id: EntityId): void {
     this.hitfeel.forget(this.playerId);
     this.optimistic.reset();
+    this.motion.reset();
     this.playerId = id;
     this.sfxContext.self = id;
     this.respawnIn = null;
@@ -507,6 +518,7 @@ export class Game {
       } else if (e.type === 'spawn' && e.id === this.playerId) {
         this.hitfeel.forget(this.playerId);
         this.optimistic.reset();
+        this.motion.reset();
         this.deps.camera.snap();
       }
     }
@@ -650,7 +662,8 @@ export class Game {
     const uiDt = Math.min(realDt, UI_MAX_DT);
     this.floats.update(uiDt, this.project);
     const view = this.selfView();
-    const thunderCharge = 1 - this.heavenCallCooldown.update(view?.cooldowns?.skill2);
+    const cooldowns = this.controlCooldowns(view);
+    const thunderCharge = 1 - this.heavenCallCooldown.update(cooldowns?.skill2);
     this.combatHud.update(
       uiDt,
       s ? { hp: s.hp, maxHp: s.maxHp, energy01: thunderCharge } : undefined,
@@ -659,7 +672,7 @@ export class Game {
     this.screenFlash.update(uiDt);
     this.syncAutoplay();
 
-    this.syncControls(view);
+    this.syncControls(view, cooldowns);
 
     // renderer.info resets at the start of each animation frame, so read it after render().
     const info = gfx.renderer.info?.render;
@@ -739,7 +752,17 @@ export class Game {
     this.deps.input.setAutoplay?.(on);
   }
 
-  private syncControls(view: CombatEntityView | undefined): void {
+  private controlCooldowns(view: CombatEntityView | undefined): Cooldowns | undefined {
+    const server = view?.cooldowns;
+    const f = this.netFrame;
+    if (!f || f.autoplay) return server;
+    const predicted = this.optimistic.cooldowns(f.selfTick);
+    const merged: Cooldowns = { ...server };
+    for (const slot of COMBAT_SLOTS) merged[slot] = Math.max(server?.[slot] ?? 0, predicted[slot] ?? 0);
+    return merged;
+  }
+
+  private syncControls(view: CombatEntityView | undefined, cooldowns: Cooldowns | undefined): void {
     const input = this.deps.input;
     const airborne = view ? isAirborne(view.movement.mode) : false;
     const canFight = !!view && !airborne && view.action !== 'dead';
@@ -751,7 +774,7 @@ export class Game {
       this.couldFight = canFight;
       input.setCombatEnabled?.(canFight);
     }
-    input.setCooldowns?.(view?.cooldowns);
+    input.setCooldowns?.(cooldowns);
   }
 
   private installDevHook(): void {

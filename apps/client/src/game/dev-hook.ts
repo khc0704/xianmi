@@ -88,7 +88,7 @@ export interface XianmiDebugHook {
   toggleAutoplay(): void;
   readonly optimistic: OptimisticCounts;
   readonly presentedSelf:
-    | Pick<CombatEntityView, 'action' | 'skillId' | 'skillPhase' | 'actionTime'>
+    | (Pick<CombatEntityView, 'action' | 'skillId' | 'skillPhase' | 'actionTime'> & { x: number; z: number })
     | undefined;
   readonly cameraLookAt: { x: number; y: number; z: number };
 }
@@ -245,7 +245,14 @@ export function installDevHook(access: DevAccess): () => void {
     get presentedSelf() {
       const v = access.presentedSelf();
       return v
-        ? { action: v.action, skillId: v.skillId, skillPhase: v.skillPhase, actionTime: v.actionTime }
+        ? {
+            action: v.action,
+            skillId: v.skillId,
+            skillPhase: v.skillPhase,
+            actionTime: v.actionTime,
+            x: v.movement.x,
+            z: v.movement.z,
+          }
         : undefined;
     },
     entities: () =>

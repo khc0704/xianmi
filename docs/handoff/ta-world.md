@@ -1,6 +1,6 @@
 # 交接：世界外觀（技術美術 #1）
 
-> 最後更新：2026-12-03，樹改成卡片、南崖瀑布、石材貼圖完成。
+> 最後更新：2026-12-03，第三輪：出生點仙台構圖、北岩台瀑布、紅漆牌坊。
 > 接手者先讀本檔，再讀 `docs/tech/rendering.md`（管線、API、旋鈕、陷阱）與 `docs/art-direction.md`。
 > 前一份交接（M0 水墨）已由本檔取代；角色工作交給技術美術 #2，見 `docs/handoff/ta-character-combat.md`。
 
@@ -11,10 +11,13 @@
 
 ## 擁有的檔案
 
-`apps/client/src/render/`：`renderer.ts`、`post.ts`、`sky.ts`、`lighting.ts`、`context.ts`、`surfaces.ts`、`materials.ts`、`palette.ts`、`textures.ts`、`assets.ts`、`terrain.ts`、`courtyard.ts`、`grass.ts`、`flora.ts`、`trees.ts`、`waterfall.ts`、`rim-props.ts`、`atmosphere.ts`、`contact-shadows.ts`、`scenery.ts`、`layout.ts`、`geometry.ts`、`random.ts`、`tsl-utils.ts`、`debug/lookdev.*`。
-`packages/shared/src/zones/**`（區域資料，確定性數學）。
-文件：`docs/tech/rendering.md`、本檔。
+2026-12-03 起（總監調整）：
+`apps/client/src/render/`：`courtyard.ts`（含仙台石板著色 `plazaGround`）、`trees.ts`、`flora.ts`、`waterfall.ts`、`terrace.ts`（新）、`rim-props.ts`、`scenery.ts`、新的道具檔、`debug/lookdev.*`。
+`packages/shared/src/zones/plateau.ts` 的 `PLATEAU_PROPS` / `PLATEAU_OBSTACLES` / `TERRACE_LOBES` 增補。
+文件：`docs/tech/rendering.md` 的場景段落、本檔。
 
+**已移交技術美術 #3**：`terrain.ts`、`grass.ts`、`surfaces.ts`、`post.ts`、`lighting.ts`、`sky.ts`、`atmosphere.ts`、`palette.ts`、`materials.ts`、溪流水面。
+`terrain.ts` 裡只剩一處是我的：PBR 地面呼叫 `plazaGround(...)`（石板著色在 `courtyard.ts`）。要改溪的形狀或 `terrain.ts`，先找總監協調。
 **不可編輯**：`characters.ts`、`character-*.ts`、`enemies.ts`、`enemy-*.ts`、`lab/enemies-lab.ts`（技術美術 #2）；`vfx*.ts`（技術美術 #3）；`combat-anim.ts`、`main.ts`（總監）。
 
 ## 已完成
@@ -45,15 +48,26 @@
 - 石燈、牌坊底座、路緣石、亭台基改用 `japanese_stone_wall` 三向投影；懸崖岩貼圖提亮。
 - `lookdev` 的 `cam=game|flight` 已改成 40° / FOV 38° / 16.3 m（飛行 ×1.35）。
 
+- 第三輪（出生點第一印象）：
+  - 新道具種類 `stele | flagpole | ding | terrace`（shared，含障礙半徑；`TERRACE_LOBES` 5 個圓）。出生點淨空測試改成：出生點離障礙 > 2 m、半徑 1.5 m 與 4.5 m 的圓全可走（最近的是鼎，2.3 m）。
+  - 鼎（1.7, −2.6）：車床成形的青銅鼎、三足、雙耳、香、倒角階梯花崗岩座、香煙。旗杆（±5.9, −2.4）：夾桿石、紅漆杆、長幡（左紅右藍）。石碑（±7.9, 1.8，0.85 倍）：青石、圓首、金字。
+  - 框景樹：松（−10.3, −2.6）、（15.5, −9.4）；擋住下半畫面的桃樹從（−12.5, 10.5）移到（−11.2, −8.6）。樹冠在玩家南方時固定半透出。
+  - 石燈重做：六角花崗岩座、發光燈室、六角翹角帽（不再是方盒頂）。
+  - 紅漆牌坊：圓柱、清漆、木紋、磨損露底漆、銅柱腳與銅箍、金色樑頭。
+  - 石板：太極＋八卦銅嵌（凹邊與亮芯）、每塊石頭明度與冷暖色偏、髒污、石縫邊緣壓暗、窄深灰縫、苔從邊緣長入、地面落花落葉。
+  - 仙台道具改成每材質一個合併網格（7＋踏石 1），省下的 draw 拿去付新道具。
+  - 北岩台（7.2, −17）：5 根岩柱 3.4–7.2 m、岩層平台、岩肩、灰色石灰岩貼圖、頂上 2 棵小松；岩台腳 2 顆大岩（2.6, −14.4）、（5.7, −13.5）。原本（7.5, −15）的大岩在岩台範圍內，已移除。
+  - 第二道瀑布從 4.8 m 的岩柱頂落進既有溪流（不改溪形），水霧在落點；`waterfall.ts` 改成 `FallSpec` 清單，兩道瀑布共用 3 個 draw。
+  - 南崖瀑布崖口細線修正：水幕改從崖緣外 2 cm 開始（之前在崖內 0.3 m 就下墜、穿過地面），崖口一段加白、加不透明度。
+
 ## 進行中 / 下一步
 
-1. 樹：圖集可再加一格「松針側視」給遠景輪廓；松樹冠在 high 的陰影可以再柔一點（PCF 半徑）。
-2. 三向投影貼圖每層 9 次取樣（懸崖兩層），手機若吃緊，先在 medium 關掉懸崖的苔層或法線。
-3. 瀑布落點只有水霧；若要更強的「落入雲海」感，可在雲海平面加局部擾動。
-4. 地面「高度感」：玩法維持平面（D-029），台階 / 梯田只能做成可行走區外的純視覺。
-5. 落花改成真的從桃樹飄出（目前是全域花瓣）。
-6. 草在手機上的成本：若 medium 跑不到 30 fps，先降 `GRASS_TIERS.medium`。
-7. 效能（第 10 幀）：low 36 draws / 41 萬面、medium 59 / 63 萬、high 79 / 150 萬。high 偏重，下一步考慮 GLB 道具的 LOD 或只在鏡頭附近顯示。
+1. 北岩台：岩柱仍偏圓柱感，可再加一兩根斜倚的岩片或把柱腳做成碎石坡；岩台頂的小溝目前只在瀑布那根柱上。
+2. 瀑布落點可加一圈浮沫貼片（目前只有水霧與水幕底部加白）。
+3. 石碑與旗杆在出生畫面左右緣；若 UI 改版擋到，可往內 0.5 m。
+4. 樹：圖集可再加一格「松針側視」給遠景輪廓。
+5. 落花改成真的從桃樹飄出（目前是全域花瓣，地面落花已集中在桃樹下）。
+6. 效能：high 偏重，下一步考慮 GLB 道具的 LOD 或只在鏡頭附近顯示。
 
 ## 需要總監決定 / 回報
 

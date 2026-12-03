@@ -24,6 +24,7 @@ import { EventQueue, primaryActor } from './events';
 import { RemoteEntities, type RemoteView } from './interpolation';
 import { NetClient, type NetClientOptions } from './net-client';
 import { Prediction, type Constrain } from './prediction';
+import { installedProbe, type NetProbe } from './probe';
 
 export interface NetSessionOptions extends NetClientOptions {
   interpolationDelayMs?: number;
@@ -88,6 +89,7 @@ export class NetSession {
   private readonly maxInterpolationDelayMs: number;
   private readonly snapDistance: number;
   private readonly correctionHalfLifeMs: number;
+  private readonly probe: NetProbe | undefined = installedProbe();
 
   constructor(private readonly opts: NetSessionOptions) {
     this.client = new NetClient(opts);
@@ -154,7 +156,7 @@ export class NetSession {
       events.push(...this.immediate.splice(0));
       events.sort((a, b) => a.tick - b.tick);
     }
-    return {
+    const frame: NetFrame = {
       tick: this.frameTick,
       selfTick: p.predictedTick,
       renderTick,
@@ -164,6 +166,8 @@ export class NetSession {
       views: [self, ...remotes],
       events,
     };
+    this.probe?.frame(frame);
+    return frame;
   }
 
   interpolationDelay(): number {

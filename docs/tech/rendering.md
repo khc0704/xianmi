@@ -87,8 +87,8 @@
 
 區域資料（崖緣、溪、湖、25 m 空地、`PLATEAU_WALKABLE`）在 `packages/shared/src/zones/plateau.ts`，渲染端只讀不改。
 
-**實體道具與碰撞（D-040，單一來源）：** 牌坊、亭、石燈、仙台外圍大岩、松、桃、竹的位置都在 `PLATEAU_PROPS`（shared）。
-`PLATEAU_OBSTACLES` 由它推導（牌坊是兩根柱子，各 0.55 m；其餘依種類半徑 × `size`），`walkableDistance` = min(崖緣距離, 障礙距離)，
+**實體道具與碰撞（D-040，單一來源）：** 牌坊、亭、石燈、石碑、旗杆、鼎、北岩台、仙台外圍大岩、松、桃、竹的位置都在 `PLATEAU_PROPS`（shared）。
+`PLATEAU_OBSTACLES` 由它推導（牌坊是兩根柱子，各 0.55 m；北岩台是 `TERRACE_LOBES` 的 5 個圓；其餘依種類半徑 × `size`），`walkableDistance` = min(崖緣距離, 障礙距離)，
 所以伺服器與客戶端都經由 `keepOnWalkable` 碰撞，`isLand` 也會避開障礙（怪物不會生在裡面）。
 渲染端（`courtyard.ts` 的 `planCourtyard`、`flora.ts` 的 `planProps`）只讀這份資料擺放；要移動或新增實體道具，改 `PLATEAU_PROPS`，不要在渲染端另擺。
 灌木、蕨、踏石、0.16 m 路緣石塊可穿過，不算障礙；崖緣程序化小岩與 GLB 岩放在可行走邊界外。
@@ -96,11 +96,12 @@
 | 模組 | 內容 |
 |---|---|
 | `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖與喀斯特石柱（`rock_face_03` + `mossy_rock` 三向投影貼圖，朝上的面長苔；載入前是程序化岩；石柱從雲海升起、頂上長綠，最近一圈離崖緣 26–48 m 且較矮） |
-| `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央刻紋、北岸石徑、牌坊、石燈、亭、踏石。牌坊與亭：`grey_roof_tiles_02` 瓦、`dark_wooden_planks` 樑、紅漆柱（粗糙度有變化）；石燈、牌坊底座、路緣石、亭台基用 `japanese_stone_wall`（全部三向投影，載入前是程序化） |
+| `courtyard.ts` | 仙台：極座標石板（半徑 9.85 m，外圈 9.3–9.85 m 是路緣石，另有實體路緣石塊高 0.16 m；靠溪一側是石砌岸）、中央太極＋第 1 圈八卦（伏羲先天，銅嵌）、北岸石徑、牌坊、石燈、亭、石碑、旗杆與幡、銅鼎＋香煙、踏石、地面落花落葉。石板的地面著色（`plazaGround`）也在這裡，由 `terrain.ts` 的 PBR 地面呼叫。見下方「仙台構圖」 |
 | `grass.ts` | GPU 草叢：實例位置在 shader 內依焦點環繞平鋪（不用 CPU 更新），密度由溪、湖、崖、石板遮罩；風動＋角色推開；野花 |
 | `trees.ts` | 樹的幾何與樹葉圖集（見下方「樹」） |
-| `flora.ts` | 樹的材質與擺放（讀 `PLATEAU_PROPS`）、程序化岩石；只有真正擋住玩家（離鏡頭→玩家胸口連線 0.7–1.5 m 內）的樹冠以螢幕空間抖動透出 |
-| `waterfall.ts` | 南崖瀑布：崖上 7 m 泉水小溝（可走過，草會避開）→ 拋物線水幕（捲動條紋與泡沫，到雲海高度淡出）→ billboard 水霧；崖口兩側岩塊在可行走區外 |
+| `flora.ts` | 樹的材質與擺放（讀 `PLATEAU_PROPS`）、程序化岩石；擋住玩家（離鏡頭→玩家胸口連線 0.7–1.5 m 內）的樹冠以螢幕空間抖動透出；在玩家南方（靠鏡頭）2.5 m 外、離地 0.8 m 以上的樹冠固定透出約 50%，不再擋住畫面下半 |
+| `waterfall.ts` | 瀑布（`FallSpec` 清單，全部瀑布共用 3 個 draw）：南崖瀑布（崖上 7 m 泉水小溝，可走過，草會避開 → 拋物線水幕到雲海淡出 → billboard 水霧）＋北岩台瀑布（`terrace.ts` 提供，落進既有溪流）。水幕 `uv.y` 是飛行時間 τ / 3.6（小溝為負的距離 / 90），所以不同落差的條紋速度一致；頂點屬性 `look` = (透明度淡入淡出, 崖口與落點加白) |
+| `terrace.ts` | 北岩台：5 根重疊的岩柱（`TERRACE_LOBES` 的圓，底半徑內縮 0.35 m 讓玩家碰撞先停住），高度 3.4–7.2 m 前低後高；每柱三層岩層，層間內縮成平台（向上的面長苔），岩層線有傾斜，柱腳另有 3 個矮岩肩；頂上 2 棵小松（`plan.pinesB` 帶 `y`）。貼圖同懸崖（`rock_face_03` 去飽和成灰色石灰岩＋垂直水痕、`mossy_rock` 苔），1 個 draw＋陰影 |
 | `rim-props.ts` | GLB 岩、灌木、蕨，以 instancing 放在崖緣（可行走區外）與仙台外圍 |
 | `atmosphere.ts` | 霧、雲海平面（受光的翻滾雲）、遠處雲帶、桃花瓣 |
 | `contact-shadows.ts` | 角色腳下的接觸陰影（所有畫質；low 是唯一的陰影）；並替場景中的不透明角色網格打開 `castShadow` |
@@ -113,6 +114,16 @@
 - 材質（`flora.ts` `treeMaterial`）：同一個材質同時畫枝幹（程序化樹皮）與卡片（`ink.y` 區分），所以每個樹種仍是一個 InstancedMesh、draw call 不增加。卡片法線取「樹冠中心 → 頂點」的半球法線（`normalViewGeometry`，背面不翻轉），再往太陽偏 0.35，模擬柔和包覆光；逆光時樹葉提亮模擬透光；`ink.x` 是樹冠內外的明暗。
 - 透明測試：`maskNode` 用螢幕抖動門檻（0.2–0.55，WebGL2 / WebGPU 都可用，不需要 MSAA）；`maskShadowNode` 用固定門檻 0.4，卡片投影正確且不受遮擋抖動影響。
 
+**仙台構圖（第三輪，`courtyard.ts`）：** 鏡頭 40° 看不到天空，所以「立體、華麗」都要站在畫面裡。出生畫面由近到遠：
+腳下太極與八卦 → 左右兩塊青石碑（金字）→ 北緣兩根 7 m 旗杆與長幡（左紅右藍，☰ 紋）＋中央偏右的銅鼎與香煙 → 溪與踏石 → 牌坊、石燈、北岩台與瀑布。
+- 合併烘焙：所有仙台道具在建置時依 `PLATEAU_PROPS` 套好位置，按材質合併成一個靜態網格（石、瓦、漆、木、金屬、燈芯、布），不再「每種道具 × 每種材質」一個 InstancedMesh。因此這些材質裡 `positionLocal` 就是世界座標。
+- 頂點 `ink`：石材用 `ink.x` 區分砌石（0，`japanese_stone_wall`）、花崗岩（0.5，`marble_01` 灰）、青石（1，`marble_01` 壓暗偏藍）；`ink.y` = 1 是碑面刻字（金色填字）或銅器（金屬材質裡區分金與青銅，青銅有銅綠斑）。
+- 紅漆（`lacquerMaterial`）：`MeshPhysicalNodeMaterial` 清漆層、縱向木紋、底部髒污、磨損處露出深色底漆；牌坊柱是圓柱，柱腳與樑下有銅箍，樑頭有金色包頭。
+- 幡：16 段網格，`ink.z` = 由上到下的擺動權重，`positionNode` 依風向與時間擺動；花紋全在 shader（金邊、圓框內 ☰、字條）；下緣三條燕尾用 `maskNode`。
+- 石板著色（`plazaGround`）：每塊石頭的明度與冷暖色偏、低頻髒污、石縫邊緣壓暗、深色窄灰縫；苔從路緣與溪岸往內長（距離＋雜訊，沿石縫先長）。八卦與太極環是銅嵌，`inlayRim`（外擴 3 cm 的暗邊）＋ `inlayCore`（內縮的亮芯）做出凹嵌與倒角感。
+- 地面落花落葉：約 300 片（low 140、high 420），一個非實例化網格、`maskNode` 畫花瓣 / 葉形，聚成小堆，桃樹下較多。
+- 香煙：每個鼎 16 個 billboard，生命週期在 shader 內循環（上升、隨風、變大、淡出），1 個透明 draw。
+
 ## 8. 效能（WebGL2 / SwiftShader 量測，`lookdev` 第 10 幀）
 
 | tier | draw calls | 三角形（含陰影 pass） |
@@ -122,6 +133,8 @@
 | high | 79 | 150 萬 |
 
 （出生點預設鏡頭、第 10 幀；GLB 是非同步載入，數字會隨載入進度略增。`lookdev` 也會在第 45 幀再印一次。）
+
+實際遊戲出生點（1280×720、medium、HUD 讀數、素材載入完）：第三輪前 84 draws；第三輪後見 `docs/handoff/ta-world.md`（仙台道具合併烘焙後反而省下 draw）。
 大宗是草叢（medium 120² × 4 葉 × 6 面 ≈ 35 萬）與 GLB 道具（每個約數千到一萬面）。手機若不夠快，先降 `GRASS_TIERS` 與 `rim-props.ts` 的 `KINDS[].count`。
 
 ## 9. 陷阱
@@ -135,4 +148,6 @@
 - 固定北向鏡頭只看得到「面向南方」的崖面（玩家走到南崖時鏡頭懸在崖外往下看）；東北、北側崖面背對鏡頭，放在那裡的瀑布幾乎看不到，所以瀑布在南崖（θ = 1.25）。
 - 節點材質的陰影 pass 會沿用 `maskNode`（除非另設 `maskShadowNode`）；畫面用的抖動遮罩不要直接進陰影。
 - GLB 都用 `KHR_mesh_quantization`（int16 正規化座標）；`assets.ts` 會先轉成 float 再套節點矩陣，否則座標被夾在 ±1，模型變成「木箱」。
+- 仙台道具是合併烘焙的世界座標網格：材質裡別用 `positionLocal` 當物件座標；要分區請用頂點 `ink`。
+- 北岩台的碰撞是 `TERRACE_LOBES` 的圓；改岩台形狀要同時改 shared 的圓與 `terrace.ts` 的高度表，並跑 `plateau.test.ts`。
 - `lookdev.html` 參數：`cam=game|flight`（40° / FOV 38° / 16.3 m，飛行 ×1.35）、`at=x,z`、`eye=x,y,z&look=x,y,z`（自由鏡頭）、`quality=`、`scenery=0`、`fly`、`speed`、`yaw`、`t`、`freeze`。

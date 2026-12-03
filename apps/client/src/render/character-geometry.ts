@@ -132,13 +132,14 @@ export function mergeParts(parts: BufferGeometry[]): BufferGeometry {
     iCount += g.index ? g.index.count : c;
   }
   const out = new BufferGeometry();
-  for (const [name, size, Arr] of ATTRS) {
+  const withUv = parts.some((g) => g.getAttribute('uv'));
+  for (const [name, size, Arr] of withUv ? [...ATTRS, ['uv', 2, Float32Array] as const] : ATTRS) {
     const arr = new Arr(vCount * size);
     let off = 0;
     for (const g of parts) {
-      const src = g.getAttribute(name).array as ArrayLike<number>;
-      arr.set(src, off);
-      off += src.length;
+      const attr = g.getAttribute(name);
+      if (attr) arr.set(attr.array as ArrayLike<number>, off);
+      off += g.getAttribute('position').count * size;
     }
     out.setAttribute(name, new BufferAttribute(arr, size));
   }

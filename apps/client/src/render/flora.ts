@@ -88,6 +88,7 @@ function rockGeometry(seed: number, flat: boolean): BufferGeometry {
 
 interface Placement {
   x: number;
+  y?: number;
   z: number;
   yaw: number;
   scale: number | readonly [number, number, number];
@@ -183,7 +184,7 @@ function instanced(geo: BufferGeometry, material: Material, list: Placement[], n
     }
     if (typeof pl.scale === 'number') s.setScalar(pl.scale);
     else s.set(pl.scale[0], pl.scale[1], pl.scale[2]);
-    m.compose(new Vector3(pl.x, 0, pl.z), q, s);
+    m.compose(new Vector3(pl.x, pl.y ?? 0, pl.z), q, s);
     mesh.setMatrixAt(i, m);
   });
   mesh.instanceMatrix.needsUpdate = true;

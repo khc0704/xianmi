@@ -255,6 +255,10 @@ export function swordPart(r: DressRig): BufferGeometry {
   return g;
 }
 
+export function weaponParts(r: DressRig): BufferGeometry[] {
+  return [...scabbard(r), swordPart(r)];
+}
+
 export function dressParts(r: DressRig): BufferGeometry[] {
   return [skirt(r), ...sash(r), ...collar(r), ...sleeves(r), ...hair(r), ...scabbard(r), swordPart(r)];
 }

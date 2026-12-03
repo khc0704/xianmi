@@ -25,6 +25,12 @@ export const skyColor = Fn(([dirIn]: [Vec3Node]) => {
   return col;
 });
 
+export const skyReflection = (dir: Vec3Node): Vec3Node => {
+  const up = max(dir.y, 0);
+  const toSun = max(dot(dir, towardSun), 0);
+  return mix(horizon, zenith, up.mul(up.mul(-0.6).add(1.6)).min(1)).add(sunGlow.mul(toSun.mul(toSun).mul(toSun).mul(0.25)));
+};
+
 export function skyBackgroundNode(): Vec3Node {
   return skyColor(positionWorldDirection).mul(1.3);
 }

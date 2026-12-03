@@ -58,6 +58,8 @@ describe('OptimisticActions against the real sim (zero latency)', () => {
     const opt = new OptimisticActions();
     const predicted: string[] = [];
     const actual: string[] = [];
+    let cooldownGap = 0;
+    let cooling = 0;
     let echoes: readonly CombatEvent[] = [];
     presses.forEach((press, i) => {
       const v = getEntity(world, id)!;
@@ -76,8 +78,14 @@ describe('OptimisticActions against the real sim (zero latency)', () => {
       };
       echoes = stepCombat(world, new Map([[id, input]]));
       for (const e of starts(echoes)) if (e.caster === id) actual.push(`${e.tick}:${e.skillId}`);
+      const sim = getEntity(world, id)!.cooldowns!;
+      const local = opt.cooldowns(world.tick);
+      for (const slot of ['attack', 'skill1', 'skill2', 'dodge'] as const) {
+        cooldownGap = Math.max(cooldownGap, Math.abs((local[slot] ?? 0) - (sim[slot] ?? 0)));
+        if ((sim[slot] ?? 0) > 0) cooling++;
+      }
     });
-    return { predicted, actual, counts: opt.counts };
+    return { predicted, actual, counts: opt.counts, cooldownGap, cooling };
   }
 
   it('predicts the same starts as the sim for a combo, skills, a buffered press and cooldowns', () => {
@@ -90,11 +98,13 @@ describe('OptimisticActions against the real sim (zero latency)', () => {
     at(100, 'skill1');
     at(110, 'dodge');
     at(150, 'skill2');
-    const { predicted, actual, counts } = run(presses);
+    const { predicted, actual, counts, cooldownGap, cooling } = run(presses);
     expect(actual.length).toBeGreaterThanOrEqual(5);
     expect(predicted).toEqual(actual);
     expect(counts.rejected).toBe(0);
     expect(counts.confirmed).toBe(predicted.length);
+    expect(cooling).toBeGreaterThan(100);
+    expect(cooldownGap).toBeLessThan(1e-9);
   });
 
   it('agrees with the sim when attack is mashed every other tick', () => {
@@ -220,6 +230,26 @@ describe('OptimisticActions rollback', () => {
     opt.update(frame(40), []);
     expect(opt.counts.rejected).toBe(1);
     expect(starts(opt.update(frame(41, { pressed: { skill1: true } }), []).events)).toHaveLength(1);
+  });
+
+  it('starts the cooldown sweep at the press and rolls it back with the start', () => {
+    const opt = new OptimisticActions();
+    const pressed = opt.update(frame(0, { pressed: { skill1: true }, confirmWithin: 20 }), []);
+    expect(pressed.started).toMatchObject({ simTick: 100, outcome: 'pending' });
+    expect(opt.cooldowns(100).skill1).toBeCloseTo(150 / 30);
+    expect(opt.cooldowns(110).skill1).toBeCloseTo(140 / 30);
+    opt.update(frame(20), []);
+    expect(pressed.started?.outcome).toBe('rejected');
+    expect(opt.cooldowns(120)).toEqual({});
+  });
+
+  it('marks a confirmed start', () => {
+    const opt = new OptimisticActions();
+    const { started } = opt.update(frame(0, { pressed: { dodge: true }, moveX: 1 }), []);
+    const echo: CombatEvent = { type: 'skillStart', tick: 100, caster: 'pl_me', skillId: 'move.dodge', x: 0, z: 0, facing: 0 };
+    opt.update(frame(3), [echo]);
+    expect(started).toMatchObject({ outcome: 'confirmed', facing: Math.PI / 2 });
+    expect(opt.cooldowns(103).dodge).toBeCloseTo(21 / 30);
   });
 
   it('still swallows an echo that arrives after the deadline', () => {

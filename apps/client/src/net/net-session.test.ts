@@ -3,6 +3,7 @@ import { COMBAT, MOVEMENT_DT, type CombatButton, type CombatEvent, type Movement
 import { CloseCode, jsonCodec, type ClientInput, type Codec } from '@xianmi/shared/protocol';
 import { NetSession, type NetFrame } from './net-session';
 import { primaryActor } from './events';
+import { NET_PROBE_GLOBAL } from './probe';
 import { FakeServer, ManualTimers, seeded } from './test-harness';
 
 const TICK_MS = MOVEMENT_DT * 1000;
@@ -195,6 +196,24 @@ describe('wire codec', () => {
     expect(bin.enemyHp).toBe(json.enemyHp);
     expect(bin.bytes / json.bytes).toBeLessThan(0.5);
     expect(bin.upBytes / json.upBytes).toBeLessThan(0.3);
+  });
+});
+
+describe('net probe', () => {
+  it('a probe installed before the session is built sees every frame the game gets', () => {
+    const seen: NetFrame[] = [];
+    const g = globalThis as Record<string, unknown>;
+    g[NET_PROBE_GLOBAL] = { frame: (f: NetFrame) => seen.push(f) };
+    try {
+      const env = setup({ latencyMs: 30, jitterMs: 0 });
+      const returned: NetFrame[] = [];
+      drive(env, 1000, scripted, (_k, f) => f && returned.push(f));
+      expect(returned.length).toBeGreaterThan(20);
+      expect(seen).toEqual(returned);
+      expect(seen.some((f) => f.remotes.some((r) => r.name === 'bot'))).toBe(true);
+    } finally {
+      delete g[NET_PROBE_GLOBAL];
+    }
   });
 });
 

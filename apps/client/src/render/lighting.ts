@@ -13,8 +13,8 @@ export interface WorldLights {
 
 const SHADOW = {
   low: null,
-  medium: { mapSize: 1024, radius: 22 },
-  high: { mapSize: 2048, radius: 28 },
+  medium: { mapSize: 1024, radius: 22, softness: 2 },
+  high: { mapSize: 2048, radius: 28, softness: 3 },
 } as const;
 
 const SUN_DISTANCE = 90;
@@ -38,6 +38,7 @@ export function createLights(scene: Scene, tier: QualityTier): WorldLights {
     cam.near = 1;
     cam.far = SUN_DISTANCE + 70;
     cam.updateProjectionMatrix();
+    sun.shadow.radius = shadow.softness;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = tier === 'high' ? 0.035 : 0.06;
   }

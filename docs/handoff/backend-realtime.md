@@ -51,7 +51,13 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
   client net 44（interpolation 11、net-session 21）。
 - 文件：netcode.md（v3）、server.md（設定、計數器、壓測旗標、§6 v3 前後對照，v2 結果保留作對照）。
 
-## 進行中
+## 進行中（第三輪：tick p99 與多人冒煙測試）
+
+- 已完成（檢查點 1）：協議 v4，`snap` 帶 `lv`（離開）/`en`（進入），每位觀察者每次快照只送一個 frame；
+  `replicate` 去掉每次呼叫的 `Set`、比較函式排序、Map 迭代配置（改用 stamp + typed array 排序）；AOI 上限加遲滯
+  （已在視野內的實體距離平方 ×0.8 參與挑選）；frame 由 64 KB slab 切出；伺服器 `/metrics` 加 GC 統計；
+  `apps/server/scripts/bench-dense.ts`（replicate 微基準，`pnpm --filter @xianmi/server bench`）。
+- 進行中：`scripts/mp-smoke.mjs`（多人冒煙測試），之後更新 server.md / netcode.md。
 
 - 無。挂機按鈕由客戶端工程師在 `game/` 接（呼叫 `net.setAutoplay(on)`、HUD 讀 `frame.autoplay`）。
 - 客戶端工程師待辦：`game/online.ts` 加 `?codec=json` → `codec: jsonCodec`（除錯用）；開發伺服器要重啟才會是 v3。

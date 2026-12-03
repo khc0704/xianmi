@@ -43,17 +43,24 @@ interface Combo {
   expire: number;
 }
 
-interface PredictedStart {
-  readonly skillId: SkillId;
-  readonly slot: CombatButton;
+export type PredictionOutcome = 'pending' | 'confirmed' | 'rejected';
+
+export interface PredictedSkill {
+  readonly skill: SkillDef;
   readonly simTick: number;
+  readonly facing: number;
+  readonly outcome: PredictionOutcome;
+}
+
+interface PredictedStart extends PredictedSkill {
+  readonly slot: CombatButton;
   readonly deadline: number;
   readonly expires: number;
   readonly ready: number | undefined;
   readonly combo: Combo;
   readonly undoReady: number | undefined;
   readonly undoCombo: Combo;
-  rejected: boolean;
+  outcome: PredictionOutcome;
 }
 
 interface LocalAct {
@@ -67,6 +74,7 @@ interface LocalAct {
 export interface OptimisticResult {
   readonly self: CombatEntityView;
   readonly events: readonly CombatEvent[];
+  readonly started: PredictedSkill | undefined;
 }
 
 const ATTACK_CHAIN: ReadonlySet<SkillId> = (() => {
@@ -100,19 +108,29 @@ export class OptimisticActions {
     this.buffered = undefined;
     this.combo = { next: undefined, expire: -1 };
     for (const slot of PRESS_PRIORITY) delete this.slotReady[slot];
+    for (const p of this.predicted) if (p.outcome === 'pending') p.outcome = 'rejected';
     this.predicted = [];
   }
 
   update(t: OptimisticTick, serverEvents: readonly CombatEvent[]): OptimisticResult {
     this.lastFrameTick = t.frameTick;
     const events = this.withoutEchoes(serverEvents, t.self.id);
-    for (const p of this.predicted) if (!p.rejected && t.frameTick >= p.deadline) this.reject(p);
+    for (const p of this.predicted) if (p.outcome === 'pending' && t.frameTick >= p.deadline) this.reject(p);
     this.settle(t);
     this.learnFromServer(t);
     const started = this.tryStart(t);
-    if (started) events.push(started);
+    if (started) events.push(this.startEvent(started, t));
     this.predicted = this.predicted.filter((p) => t.frameTick <= p.expires);
-    return { self: this.present(t), events };
+    return { self: this.present(t), events, started };
+  }
+
+  cooldowns(selfTick: number): Partial<Record<CombatButton, number>> {
+    const out: Partial<Record<CombatButton, number>> = {};
+    for (const slot of PRESS_PRIORITY) {
+      const ready = this.slotReady[slot];
+      if (ready !== undefined && ready > selfTick) out[slot] = (ready - selfTick) / TICK_RATE;
+    }
+    return out;
   }
 
   private withoutEchoes(events: readonly CombatEvent[], selfId: string): CombatEvent[] {
@@ -126,10 +144,11 @@ export class OptimisticActions {
 
   private claimEcho(skillId: SkillId, simTick: number): boolean {
     const i = this.predicted.findIndex(
-      (p) => p.skillId === skillId && simTick - p.simTick >= -ECHO_EARLIEST_TICKS,
+      (p) => p.skill.id === skillId && simTick - p.simTick >= -ECHO_EARLIEST_TICKS,
     );
     if (i < 0) return false;
     const [p] = this.predicted.splice(i, 1);
+    if (p!.outcome === 'pending') p!.outcome = 'confirmed';
     const a = this.act;
     if (a && a.prediction === p) a.confirmed = true;
     this.counts.confirmed++;
@@ -137,7 +156,7 @@ export class OptimisticActions {
   }
 
   private reject(p: PredictedStart): void {
-    p.rejected = true;
+    p.outcome = 'rejected';
     this.counts.rejected++;
     if (this.act?.prediction === p) this.act = undefined;
     if (this.combo === p.combo) this.combo = p.undoCombo;
@@ -176,7 +195,7 @@ export class OptimisticActions {
       : { next: undefined, expire: -1 };
   }
 
-  private tryStart(t: OptimisticTick): CombatEvent | undefined {
+  private tryStart(t: OptimisticTick): PredictedStart | undefined {
     const slot = lastPressed(t.pressed);
     if (slot) this.buffered = { slot, simTick: t.selfTick };
     const b = this.buffered;
@@ -214,7 +233,7 @@ export class OptimisticActions {
     return id === undefined ? undefined : SKILLS[id];
   }
 
-  private start(skill: SkillDef, slot: CombatButton, t: OptimisticTick): CombatEvent {
+  private start(skill: SkillDef, slot: CombatButton, t: OptimisticTick): PredictedStart {
     const facing = castFacing(skill, t);
     const ready = skill.cooldownTicks > 0 ? t.selfTick + skill.cooldownTicks : undefined;
     const combo: Combo =
@@ -225,31 +244,36 @@ export class OptimisticActions {
           }
         : { next: undefined, expire: -1 };
     const prediction: PredictedStart = {
-      skillId: skill.id,
+      skill,
       slot,
       simTick: t.selfTick,
+      facing,
       deadline: t.frameTick + t.confirmWithin,
       expires: t.frameTick + t.confirmWithin + ECHO_GRACE_TICKS,
       ready,
       combo,
       undoReady: this.slotReady[slot],
       undoCombo: this.combo,
-      rejected: false,
+      outcome: 'pending',
     };
     if (ready !== undefined) this.slotReady[slot] = ready;
     this.combo = combo;
     this.predicted.push(prediction);
     this.act = { skill, frameStart: t.frameTick, facing, prediction, confirmed: false };
     this.counts.predicted++;
+    return prediction;
+  }
+
+  private startEvent(p: PredictedStart, t: OptimisticTick): CombatEvent {
     const m = t.self.movement;
     return {
       type: 'skillStart',
-      tick: t.selfTick,
+      tick: p.simTick,
       caster: t.self.id,
-      skillId: skill.id,
+      skillId: p.skill.id,
       x: m.x,
       z: m.z,
-      facing,
+      facing: p.facing,
     };
   }
 

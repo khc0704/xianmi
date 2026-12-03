@@ -4,4 +4,5 @@ export { Prediction, Replay, type Constrain, type Knockback, type ReconcileResul
 export { RemoteEntities, type RemoteView, type Hostility } from './interpolation';
 export { EventQueue, primaryActor } from './events';
 export { ClockSync } from './clock-sync';
+export { NET_PROBE_GLOBAL, type NetProbe } from './probe';
 export { browserSocketFactory, browserTimers, type NetSocket, type SocketFactory, type Timers } from './transport';

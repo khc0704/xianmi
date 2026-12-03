@@ -41,14 +41,24 @@
 
 ## 進行中：修士改用 Quaternius 蒙皮模型＋動作庫（2026-12-03，總監指示）
 
-目標：`createCultivator()` 契約不變，改用 `characters/ual2.glb` 的人體模型＋ UAL1/UAL2 動作（AnimationMixer），由 CombatAnimState 驅動；穿上原本的袍子、領、肩、髮冠、劍；非同步載入，載入前／失敗時用程序化修士。
+目標：`createCultivator()` 契約不變，改用 Quaternius UAL 的人體模型＋動作（AnimationMixer，D-046），由 CombatAnimState 驅動；穿上原本的袍子、領、肩、髮冠、劍；非同步載入，載入前／失敗時用程序化修士。
 
 - [x] 檔案拆分：`characters.ts`（契約＋包裝：先放程序化、載入後換成蒙皮版）、`character-procedural.ts`（原程序化修士）、`character-skinned-assets.ts`（載入 GLB、反量化、重建幾何、加骨、整理動作）、`character-skinned-dress.ts`（衣飾幾何）、`character-skinned.ts`（每個實例：SkeletonUtils.clone、mixer、狀態機、劍、劍光）。
 - [x] 一個 SkinnedMesh＝一個 draw call：人體＋所有衣飾＋劍都合併進同一份幾何；劍是額外的 `sword` 骨（每幀設定矩陣：背上／右手／腳下），另加 `robe_f`、`robe_b`、`hair` 三根程序化擺動骨。
 - [x] 手指三角形全部丟掉（原模型 13.7 k 面中 9.5 k 是手指），換成拳頭橢球；動作也丟掉手指與末端骨的軌道、以及等於靜止姿勢的常數軌道。
 - [x] 技能時間對齊：每個技能是「動作時間 → 動畫時間」的分段線性對應，命中幀（手速峰值，離線量測）對到 `activeFromTick`；卡肉時 actionTime 凍結、dt＝0，動畫一起停。
 - [x] 調台：`mode=poses`（18 個固定姿勢）、`mode=grip`（握劍方向比較）、`drawn=1`、預設鏡頭改成遊戲的俯角 40°、FOV 38°；`measure=1` 等蒙皮模型載入後才量。
-- [ ] 遊戲內各動作截圖、移動速度與步幅對齊、御劍姿勢、效能（多人時 mixer CPU）、文件 `creatures.md` §5。
+- [x] 只出貨一個衍生檔 `characters/cultivator.glb`（294 KB，原 `ual1.glb`＋`ual2.glb` 3.79 MB 已刪）：`scripts/build-cultivator-glb.mjs` 離線把 UAL1 動作改名到 UAL2 骨架、只留 20 個用到的動作、去掉根部位移／手指／常數軌道、meshopt 壓縮；指令與來源見 `docs/assets.md`。執行期不再改名。原檔的人體網格掛在 Armature 底下，`buildTemplate` 會把它拔掉（否則多兩個 draw call）。
+- [x] 翻滾時裙襬翻成圓錐（審查意見 1）：加 `skirt_l`／`skirt_r` 兩根代理骨（跟大腿轉動，但有角度上限、會依骨盆朝向收窄），下襬權重全部放在代理骨與 `robe_f`／`robe_b` 上。
+- [x] 步伐：Idle／Walk／Jog 依實際速度（`speed01 × 6 m/s`）混合，播放速率＝實際速度 ÷ 動作原生速度（Walk 0.97、Jog 5.9 m/s，限制 0.5–1.5 倍）；御劍用合成的 `Fly` 動作（上半身 NinjaJump_Idle、下半身 Sword_Idle）。
+- [x] 效能：調台 `mode=crowd&n=30&measure=1`：30 個修士更新 1.47 ms／幀（每個 0.049 ms，無頭 Chromium、CPU 被其他截圖分走）；每個修士 3.3–3.6 個 draw call（本體、地面影子＋符文、出招時劍光），9298 三角形。
+- [x] 遊戲內確認蒙皮修士會載入並取代程序化版本（`screenshots/ta2-game-idle*.png`）。
+- [ ] 遊戲內每招截圖（腳本 scratchpad `ingame-moves.mjs`，用 Playwright clock 逐幀推進；要用關掉 HMR 的開發伺服器，否則別人改檔會讓頁面重載）。
+- [ ] `creatures.md` §5 改寫成蒙皮修士的概念。
+
+## 進行中：AI 角色的綁骨管線（D-047，總監指示）
+
+輸入：沒有骨架的 GLB（單一網格、PBR 貼圖、大致 A-pose、比例與朝向不定）。輸出：綁在 UAL 骨架上的遊戲用 SkinnedMesh GLB，沿用現有動作、劍骨與技能時序。腳本放 `scripts/char-pipeline/`（bpy 用 Python、gltf-transform 用 Node），文件 `docs/tech/char-pipeline.md`。先用替身（UAL 人體模型改姿勢與比例、加長袍，輸出成無骨架網格）開發。
 
 ## 下一步（建議）
 

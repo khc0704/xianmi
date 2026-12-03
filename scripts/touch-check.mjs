@@ -37,6 +37,11 @@ async function open(viewport) {
 }
 
 const state = (page) => page.evaluate(() => window.__xianmi.state);
+// Under load the page runs at a few fps and each frame advances at most 0.25 s of sim time.
+const waitForTicks = async (page, n) => {
+  const from = await page.evaluate(() => window.__xianmi.ticks);
+  await page.waitForFunction((t) => window.__xianmi.ticks >= t, from + n, { timeout: 60000 });
+};
 // CDP: touchStart/touchMove carry every active point; touchEnd lists the lifted ones (empty = all).
 const touch = (cdp, type, points) =>
   cdp.send('Input.dispatchTouchEvent', {
@@ -116,7 +121,7 @@ const touch = (cdp, type, points) =>
   await page.screenshot({ path: `${shots}/ce-mobile-flying.png` });
 
   await touch(cdp, 'touchEnd', []);
-  await page.waitForTimeout(1200);
+  await waitForTicks(page, 36);
   const s3 = await state(page);
   check(Math.hypot(s3.vx, s3.vz) === 0, 'releasing the stick stops the player');
   check(!(await page.locator('.xm-stick.is-active').count()), 'stick returns to rest');

@@ -1,7 +1,16 @@
 // Cultivator (修士) model: skinned body in white / azure robes with gold trim, hair crown, sword + scabbard.
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
-import { LatheGeometry, Quaternion, TorusGeometry, Vector2, Vector3, type BufferGeometry, type MeshStandardNodeMaterial } from 'three/webgpu';
-import { float, mix, smoothstep, step } from 'three/tsl';
+import {
+  LatheGeometry,
+  Quaternion,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+  type BufferGeometry,
+  type MeshStandardMaterial,
+  type MeshStandardNodeMaterial,
+} from 'three/webgpu';
+import { attribute, float, mix, normalMap, normalView, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -340,17 +349,45 @@ export function swordGeometry(): BufferGeometry {
   ]);
 }
 
+const CULTIVATOR_LOOK = {
+  glowColor: THUNDER_GLOW,
+  glowGain: 1.6,
+  rimColor: '#d6e6ff',
+  rimGain: 0.22,
+  rimPower: 3.5,
+  emberColor: THUNDER_GLOW,
+  height: 1.85,
+  dissolveScale: 2,
+};
+
+/** Textured body (vertex `surf.w` = 2) from a glTF PBR material, plus vertex-painted weapon parts in the same draw call. */
+export function createHeroMaterial(src: MeshStandardMaterial): MeshStandardNodeMaterial {
+  const textured = step(1.5, attribute<'vec4'>('surf', 'vec4').w);
+  const map = src.map ? texture(src.map, uv()).rgb : vec3(1);
+  const orm = src.roughnessMap ? texture(src.roughnessMap, uv()) : null;
+  const tint = vec3(src.color.r, src.color.g, src.color.b);
+  const m = createCreatureMaterial({
+    name: 'creature-hero',
+    ...CULTIVATOR_LOOK,
+    surface: (i, b) => {
+      const blade = step(i.surf.w, -0.5);
+      return {
+        ...b,
+        albedo: mix(b.albedo, map.mul(tint), textured),
+        roughness: mix(b.roughness, orm ? orm.g.mul(src.roughness) : float(src.roughness), textured),
+        metalness: mix(b.metalness, orm ? orm.b.mul(src.metalness) : float(src.metalness), textured),
+        emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
+      };
+    },
+  });
+  if (src.normalMap) m.normalNode = mix(normalView, normalMap(texture(src.normalMap, uv()), src.normalScale), textured);
+  return m;
+}
+
 export function createCultivatorMaterial(): MeshStandardNodeMaterial {
   return createCreatureMaterial({
     name: 'creature-cultivator',
-    glowColor: THUNDER_GLOW,
-    glowGain: 1.6,
-    rimColor: '#d6e6ff',
-    rimGain: 0.22,
-    rimPower: 3.5,
-    emberColor: THUNDER_GLOW,
-    height: 1.85,
-    dissolveScale: 2,
+    ...CULTIVATOR_LOOK,
     surface: (i, b) => {
       const cloth = i.surf.w.max(0);
       const blade = step(i.surf.w, -0.5);

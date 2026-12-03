@@ -17,7 +17,6 @@ import {
   abs,
   atan,
   attribute,
-  clamp,
   cos,
   dot,
   float,
@@ -51,8 +50,8 @@ import {
   pbrLayer,
   pbrTriplanar,
   surfaceNoiseAt,
-  waterNodes,
 } from './surfaces';
+import { riverShading, rippleField } from './water';
 import type { PbrMaps } from './assets';
 import { colorUniform } from './materials';
 import { pavingTSL, plazaGround } from './courtyard';
@@ -123,6 +122,8 @@ function buildGroundData(footprints: Footprint[]): DataTexture {
   t.needsUpdate = true;
   return t;
 }
+
+const riverFlow = (inLake: FloatNode): Vec2Node => mix(vec2(STREAM_DIR.x, STREAM_DIR.z).mul(0.9), vec2(0.06, 0.02), inLake);
 
 export function streamTSL(p: Vec2Node) {
   const d = p.sub(vec2(STREAM_ORIGIN.x, STREAM_ORIGIN.z));
@@ -230,17 +231,16 @@ function buildGroundMaterial(data: DataTexture): MeshStandardNodeMaterial {
   ground = mixSurfaces(ground, mortar, paved);
   ground = mixSurfaces(ground, flagstone, pave.stone.mul(paved));
 
-  const water = smoothstep(0.02, -0.22, wd);
-  const shore = smoothstep(0.45, 0.0, abs(wd.add(0.12)));
-  const stones = smoothstep(0.25, 0.6, contact).mul(step(wd, 0));
-  const flow = mix(vec2(STREAM_DIR.x, STREAM_DIR.z).mul(0.9), vec2(0.06, 0.02), inLake);
-  const wet = waterNodes({ shallow: smoothstep(-3.5, -0.1, wd), foam: clamp(shore.mul(0.8).add(stones), 0, 1), flow });
-  const surface = mixSurfaces(ground, wet, water);
+  const flow = riverFlow(inLake);
+  const ripple = rippleField(flow);
+  const river = riverShading({ distance: wd, flow, ripple, bed: earth.color.mul(0.8), obstacles: smoothstep(0.25, 0.6, contact) });
 
-  m.colorNode = surface.color.mul(float(1).sub(contact.mul(0.3)));
-  m.roughnessNode = surface.roughness;
-  m.metalnessNode = surface.metalness;
-  m.normalNode = bumpNormal(surface.height, mix(float(0.03), float(0.02), water));
+  const land = ground.color.mul(float(1).sub(contact.mul(0.3))).mul(float(1).sub(river.wetBank.mul(0.4)));
+  m.colorNode = mix(land, river.color, river.cover);
+  m.roughnessNode = mix(ground.roughness, river.roughness, river.cover);
+  m.metalnessNode = mix(ground.metalness, float(0), river.cover);
+  m.normalNode = normalize(mix(bumpNormal(ground.height, 0.03), river.normalView, river.cover));
+  m.emissiveNode = river.glint;
   return m;
 }
 
@@ -280,7 +280,7 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const leafy = pbrLayer(maps.leafy, groundUV(3.6), opts);
   ground = mixLayers(ground, leafy, smoothstep(0.35, 0.8, max(shade.mul(0.8), contact)).mul(0.65));
   const dirt = pbrLayer(maps.dirt, groundUV(4.5), opts);
-  const bank = smoothstep(2.2, 0.2, wd.add(n2.sub(0.5).mul(1.4))).mul(step(-0.3, wd));
+  const bank = float(1).sub(smoothstep(0.2, 2.2, wd.add(n2.sub(0.5).mul(1.4)))).mul(step(-0.3, wd));
   ground = mixLayers(ground, dirt, bank);
   const rock = pbrLayer(maps.rock, groundUV(3.2), opts);
   ground = mixLayers(ground, rock, smoothstep(2.8, 0.5, rd.add(n3.sub(0.5).mul(1.6))));
@@ -292,18 +292,22 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const pathEdge = smoothstep(0.0, 0.25, pave.path.mul(n3.mul(0.6).add(0.7)).sub(0.3));
   ground = mixLayers(ground, flag, pathEdge.mul(dry).mul(float(1).sub(pave.plaza)));
 
-  const water = smoothstep(0.02, -0.22, wd);
-  const shore = smoothstep(0.45, 0.0, abs(wd.add(0.12)));
-  const stones = smoothstep(0.25, 0.6, contact).mul(step(wd, 0));
-  const flow = mix(vec2(STREAM_DIR.x, STREAM_DIR.z).mul(0.9), vec2(0.06, 0.02), inLake);
-  const wet = waterNodes({ shallow: smoothstep(-3.5, -0.1, wd), foam: clamp(shore.mul(0.8).add(stones), 0, 1), flow });
+  const flow = riverFlow(inLake);
+  const ripple = rippleField(flow);
+  const refract = ripple.slope.mul(0.06);
+  const bedDirt = pbrLayer(maps.dirt, groundUV(2.3).add(refract), { normals: false });
+  const bedStones = pbrLayer(maps.rock, groundUV(1.5).add(refract), { normals: false });
+  const bed = mix(bedDirt.color, bedStones.color, smoothstep(0.35, 0.65, n3)).mul(0.7);
+  const river = riverShading({ distance: wd, flow, ripple, bed, obstacles: smoothstep(0.25, 0.6, contact) });
 
   const ao = ground.ao.mul(float(1).sub(contact.mul(0.3)));
-  m.colorNode = mix(ground.color.mul(ao), wet.color, water);
-  m.roughnessNode = mix(ground.roughness, wet.roughness, water);
-  m.metalnessNode = mix(ground.metalness, wet.metalness, water);
+  const land = ground.color.mul(ao).mul(float(1).sub(river.wetBank.mul(0.4)));
+  m.colorNode = mix(land, river.color, river.cover);
+  m.roughnessNode = mix(ground.roughness.mul(float(1).sub(river.wetBank.mul(0.45))), river.roughness, river.cover);
+  m.metalnessNode = mix(ground.metalness, float(0), river.cover);
   const landNormal = normals ? groundNormalView(ground.normal) : normalView;
-  m.normalNode = normalize(mix(landNormal, bumpNormal(wet.height, 0.02), water));
+  m.normalNode = normalize(mix(landNormal, river.normalView, river.cover));
+  m.emissiveNode = river.glint;
   return m;
 }
 

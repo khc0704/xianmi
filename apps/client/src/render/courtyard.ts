@@ -120,6 +120,8 @@ export interface Paving {
   kerb: FloatNode;
   apron: FloatNode;
   inlay: FloatNode;
+  inlayCore: FloatNode;
+  inlayRim: FloatNode;
   yin: FloatNode;
 }
 
@@ -131,7 +133,7 @@ export interface PavingWater {
 const TRIGRAM_LINES = [2, 4, 0, 1, 5, 3, 7, 6].reduce((acc, lines, k) => acc + lines * 8 ** k, 0);
 const TAIJI_RADIUS = 0.95;
 
-function taiji(p: Vec2Node, r: FloatNode): { yin: FloatNode; ring: FloatNode } {
+function taiji(p: Vec2Node, r: FloatNode): FloatNode {
   const q = vec2(p.x, p.y.negate());
   const half = TAIJI_RADIUS / 2;
   const eye = TAIJI_RADIUS / 7;
@@ -144,22 +146,24 @@ function taiji(p: Vec2Node, r: FloatNode): { yin: FloatNode; ring: FloatNode } {
   yang = mix(yang, float(0), inside(d2, half));
   yang = mix(yang, float(0), inside(d1, eye));
   yang = mix(yang, float(1), inside(d2, eye));
-  const yin = inside(r, TAIJI_RADIUS).mul(float(1).sub(yang));
-  const ring = smoothstep(0.045, 0.03, abs(r.sub(TAIJI_RADIUS + 0.07)));
-  return { yin, ring };
+  return inside(r, TAIJI_RADIUS).mul(float(1).sub(yang));
 }
 
-function trigrams(r: FloatNode, sector: FloatNode, across: FloatNode): FloatNode {
+function emblemRing(r: FloatNode, grow: number): FloatNode {
+  return smoothstep(0.045 + grow, 0.03 + grow, abs(r.sub(TAIJI_RADIUS + 0.07)));
+}
+
+function trigrams(r: FloatNode, sector: FloatNode, across: FloatNode, grow: number): FloatNode {
   const lines = mod(floor(float(TRIGRAM_LINES).div(exp2(sector.mul(3)))), 8);
-  const along = smoothstep(0.42, 0.4, abs(across));
+  const along = smoothstep(0.42 + grow, 0.4 + grow, abs(across));
   let bars: FloatNode = float(0);
   for (let j = 0; j < 3; j++) {
     const yang = mod(floor(lines.div(2 ** j)), 2);
-    const band = smoothstep(0.062, 0.048, abs(r.sub(1.98 + j * 0.33)));
-    const gap = mix(smoothstep(0.07, 0.09, abs(across)), float(1), yang);
+    const band = smoothstep(0.062 + grow, 0.048 + grow, abs(r.sub(1.98 + j * 0.33)));
+    const gap = mix(smoothstep(0.07 - grow, 0.09 - grow, abs(across)), float(1), yang);
     bars = bars.add(band.mul(along).mul(gap));
   }
-  return bars;
+  return bars.clamp(0, 1);
 }
 
 export interface PlazaGroundInputs {
@@ -195,11 +199,13 @@ export function plazaGround(ground: PbrLayer, { pave, marble: maps, dirt, waterD
   const mortar = { ...dirt, color: mix(dirt.color.mul(0.34), surfaceColor('moss').mul(0.5), groutMoss) };
   const kerbStone = { ...paved, color: paved.color.mul(0.78) };
   const yinStone = { ...paved, color: marble.color.mul(vec3(0.18, 0.2, 0.22)), roughness: float(0.35) };
-  const goldInlay = { color: colorUniform(COLORS.gold).mul(0.72), roughness: float(0.3), metalness: float(0.9), ao: float(1), normal: vec3(0, 0, 1) };
+  const brass = colorUniform(COLORS.gold).mul(mix(float(0.38), float(0.74), pave.inlayCore));
+  const goldInlay = { color: brass, roughness: mix(float(0.5), float(0.28), pave.inlayCore), metalness: float(0.9), ao: float(1), normal: vec3(0, 0, 1) };
   let g: PbrLayer = { ...ground, ao: ground.ao.mul(float(1).sub(pave.apron.mul(0.45))) };
   g = mixLayers(g, mortar, pave.plaza);
   g = mixLayers(g, mixLayers(paved, kerbStone, pave.kerb), pave.stone.mul(pave.plaza));
   g = mixLayers(g, yinStone, pave.yin.mul(pave.stone));
+  g = { ...g, color: g.color.mul(float(1).sub(pave.inlayRim.mul(0.55))) };
   return mixLayers(g, goldInlay, pave.inlay);
 }
 
@@ -232,8 +238,9 @@ export function pavingTSL(p: Vec2Node, water: PavingWater): Paving {
   const plazaHue = hash12(vec2(ringI.mul(3.1).add(11), cellI.mul(1.3)));
   const plazaCover = step(r, PLAZA.radius).mul(water.side).mul(step(0.55, water.distance));
   const apron = smoothstep(PLAZA.radius + 0.9, PLAZA.radius, r).mul(float(1).sub(plazaCover)).mul(water.side);
-  const emblem = taiji(p, r);
-  const bagua = trigrams(r, mod(cellI, 8), cellFr.sub(0.5).mul(r.mul(Math.PI / 4))).mul(ring1);
+  const sector = mod(cellI, 8);
+  const across = cellFr.sub(0.5).mul(r.mul(Math.PI / 4));
+  const inlayAt = (grow: number) => max(emblemRing(r, grow), trigrams(r, sector, across, grow).mul(ring1));
 
   const z = p.y;
   const cx = float(PATH_START.x)
@@ -271,8 +278,10 @@ export function pavingTSL(p: Vec2Node, water: PavingWater): Paving {
     plaza,
     kerb: kerb.mul(plaza),
     apron,
-    inlay: max(emblem.ring, bagua).mul(inCentre),
-    yin: emblem.yin.mul(inCentre),
+    inlay: inlayAt(0).mul(inCentre),
+    inlayCore: inlayAt(-0.022).mul(inCentre),
+    inlayRim: inlayAt(0.03).sub(inlayAt(0)).clamp(0, 1).mul(inCentre),
+    yin: taiji(p, r).mul(inCentre),
   };
 }
 
@@ -497,7 +506,15 @@ function flagpole(tone: number): Kit {
 
 function ding(): Kit {
   const k = kit();
-  k.stone.push(...dressed(GRANITE, cyl(1.02, 1.12, 0.22, [0, 0.11, 0], 8), cyl(0.8, 0.88, 0.16, [0, 0.3, 0], 8)));
+  k.stone.push(
+    ...dressed(
+      GRANITE,
+      cyl(1.16, 1.18, 0.12, [0, 0.06, 0], 12),
+      cyl(1.02, 1.16, 0.08, [0, 0.16, 0], 12),
+      cyl(0.86, 0.88, 0.12, [0, 0.26, 0], 12),
+      cyl(0.74, 0.86, 0.06, [0, 0.35, 0], 12),
+    ),
+  );
   const legTop = 0.82;
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
@@ -526,7 +543,7 @@ function ding(): Kit {
   for (const x of [-0.6, 0.6]) {
     k.metal.push(bronze(place(new TorusGeometry(0.15, 0.04, 6, 12, Math.PI), [x, rimY, 0])));
   }
-  k.stone.push(cyl(0.56, 0.56, 0.03, [0, legTop - 0.08 + 0.57, 0], 16));
+  k.stone.push(...dressed(GRANITE, cyl(0.56, 0.56, 0.03, [0, legTop - 0.08 + 0.57, 0], 16)));
   for (const [x, z, h] of [[-0.08, 0.04, 0.42], [0.03, -0.07, 0.36], [0.1, 0.06, 0.46]] as const) {
     k.lacquer.push(cyl(0.012, 0.012, h, [x, rimY - 0.1 + h / 2, z], 4));
     k.glow.push(ball(0.022, [x, rimY - 0.1 + h, z]));
@@ -687,7 +704,7 @@ function metalMaterial(): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial();
   m.name = 'metal';
   const bronzeAmount = attribute<'vec3'>('ink', 'vec3').y;
-  const patina = smoothstep(0.55, 0.78, surfaceNoiseAt(positionWorld.xz.add(positionWorld.y).mul(2.4), 'g')).mul(bronzeAmount).mul(0.8);
+  const patina = smoothstep(0.55, 0.78, surfaceNoiseAt(positionWorld.xz.add(positionWorld.y).mul(2.4), 'g')).mul(bronzeAmount).mul(0.55);
   const metal = mix(colorUniform(COLORS.gold), colorUniform(COLORS.bronze), bronzeAmount);
   m.colorNode = mix(metal, colorUniform(COLORS.verdigris), patina);
   m.metalnessNode = mix(float(0.85), float(0.15), patina);

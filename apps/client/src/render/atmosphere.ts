@@ -19,6 +19,7 @@ import {
   cameraPosition,
   clamp,
   dot,
+  exp,
   float,
   fog,
   instanceIndex,
@@ -63,17 +64,18 @@ export interface FogKnobs {
 export function applyWorldFog(scene: Scene): FogKnobs {
   scene.backgroundNode = skyBackgroundNode();
   const knobs: FogKnobs = {
-    near: uniform(45),
-    far: uniform(460),
-    max: uniform(0.82),
+    near: uniform(22),
+    far: uniform(380),
+    max: uniform(0.85),
     cloudTop: uniform(-10),
     cloudBottom: uniform(-34),
     sunScatter: uniform(0.45),
   };
   const toFrag = positionWorld.sub(cameraPosition);
   const dist = length(toFrag);
-  const distance = pow(smoothstep(knobs.near, knobs.far, dist), float(0.8)).mul(knobs.max);
-  const height = smoothstep(knobs.cloudTop, knobs.cloudBottom, positionWorld.y);
+  const optical = max(dist.sub(knobs.near), 0).div(knobs.far.sub(knobs.near)).mul(3);
+  const distance = float(1).sub(exp(optical.negate())).mul(knobs.max);
+  const height = float(1).sub(smoothstep(knobs.cloudBottom, knobs.cloudTop, positionWorld.y));
   const scatter = pow(max(dot(toFrag.div(dist), towardSun), 0), float(8)).mul(knobs.sunScatter);
   const haze = mix(hazeColor(), colorUniform(worldColor('sunGlow')), scatter);
   const cloud = colorUniform(worldColor('cloud')).mul(1.25);
