@@ -67,7 +67,7 @@ export const WORLD_HEX = {
   water: '#2c93ad',
   waterDeep: '#155a74',
   foam: '#eef8fa',
-  riverDeep: '#0b3f3a',
+  riverDeep: '#0b4639',
   riverShallow: '#a9d9c8',
   riverFoam: '#dfece6',
   templeStone: '#bdb4a3',

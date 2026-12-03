@@ -295,9 +295,9 @@ function buildGroundMaterialPbr(data: DataTexture, maps: GroundMaps, normals: bo
   const flow = riverFlow(inLake);
   const ripple = rippleField(flow);
   const refract = ripple.slope.mul(0.06);
-  const bedDirt = pbrLayer(maps.dirt, groundUV(2.3).add(refract), { normals: false });
-  const bedStones = pbrLayer(maps.rock, groundUV(1.5).add(refract), { normals: false });
-  const bed = mix(bedDirt.color, bedStones.color, smoothstep(0.35, 0.65, n3)).mul(0.7);
+  const bedDirt = texture(maps.dirt.diff, groundUV(2.3).add(refract)).bias(1.5).rgb;
+  const bedStones = texture(maps.rock.diff, groundUV(1.5).add(refract)).bias(1.5).rgb;
+  const bed = mix(bedDirt, bedStones, smoothstep(0.35, 0.65, n3)).mul(0.7);
   const river = riverShading({ distance: wd, flow, ripple, bed, obstacles: smoothstep(0.25, 0.6, contact) });
 
   const ao = ground.ao.mul(float(1).sub(contact.mul(0.3)));

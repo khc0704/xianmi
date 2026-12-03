@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { Bot, driveBots, freePort, parseArgs, root, sleep, startGameServer, waitForHttp } from './lib/bots.mjs';
+import { Bot, driveBots, freePort, parseArgs, protocol, root, sleep, startGameServer, waitForHttp } from './lib/bots.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -15,6 +15,8 @@ const WARMUP_S = Number(args.warmup ?? 15);
 const TIMEOUT_S = Number(args.timeout ?? 120);
 const OUT = resolve(root, args.out ?? 'screenshots/mp-smoke.png');
 const MIN_BOT_TRAVEL_M = 2;
+
+const SLOW_CLIENT_ENV = { HELLO_TIMEOUT_MS: '60000', IDLE_TIMEOUT_MS: '120000', HEARTBEAT_MS: '60000', SLOW_CONSUMER_MS: '60000' };
 
 const SMOKE_REGIONS = [
   { id: 'smoke-east', x: 14, z: 2, radius: 3, packs: 1, packSize: [2, 3], packSpread: 2, golemChance: 0, maxGolems: 0, respawnSeconds: 3 },
@@ -111,7 +113,7 @@ async function main() {
   const sockets = [];
   try {
     const started = await Promise.allSettled([
-      startGameServer({ ZONE_ID: 'qingyun', SPAWN_REGIONS: JSON.stringify(SMOKE_REGIONS), SPAWN_PLAYER_CLEARANCE: '3' }),
+      startGameServer({ ZONE_ID: 'qingyun', SPAWN_REGIONS: JSON.stringify(SMOKE_REGIONS), SPAWN_PLAYER_CLEARANCE: '3', ...SLOW_CLIENT_ENV }),
       args['client-url'] ? Promise.resolve({ url: args['client-url'] }) : startVite(),
     ]);
     for (const r of started) if (r.status === 'fulfilled' && r.value.child) children.push(r.value.child);
@@ -137,7 +139,11 @@ async function main() {
       if (!ws.url().startsWith(server.url)) return;
       const socket = { url: ws.url(), framesIn: 0, framesOut: 0, closed: false };
       sockets.push(socket);
-      ws.on('framereceived', () => socket.framesIn++);
+      ws.on('framereceived', ({ payload }) => {
+        socket.framesIn++;
+        const m = typeof payload === 'string' ? protocol.jsonCodec.decode(payload) : protocol.binaryCodec.decode(new Uint8Array(payload));
+        if (m?.t === 'error') log(`client got server error ${m.code}: ${m.msg}`);
+      });
       ws.on('framesent', () => socket.framesOut++);
       ws.on('close', () => (socket.closed = true));
     });

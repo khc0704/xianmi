@@ -86,6 +86,28 @@ export function surfaceNoiseAt(uv: Node<'vec2'>, channel: 'r' | 'g' | 'b' | 'a')
   return texture(surfaceNoiseTexture(), uv)[channel];
 }
 
+export interface MeadowFields {
+  meadow: FloatNode;
+  clumps: FloatNode;
+  density: FloatNode;
+  flowers: FloatNode;
+  clover: FloatNode;
+  dry: FloatNode;
+}
+
+export function meadowFields(p: Node<'vec2'>): MeadowFields {
+  const meadow = surfaceNoiseAt(p.mul(0.031), 'r');
+  const clumps = surfaceNoiseAt(p.mul(0.13), 'g').mul(0.65).add(surfaceNoiseAt(p.mul(0.41), 'b').mul(0.35));
+  return {
+    meadow,
+    clumps,
+    density: smoothstep(0.34, 0.56, clumps.mul(0.7).add(meadow.mul(0.3))),
+    flowers: smoothstep(0.6, 0.72, surfaceNoiseAt(p.mul(0.085).add(0.37), 'r')),
+    clover: smoothstep(0.56, 0.7, surfaceNoiseAt(p.mul(0.11).add(vec2(0.61, 0.13)), 'a')),
+    dry: smoothstep(0.62, 0.88, surfaceNoiseAt(p.mul(0.031), 'g')),
+  };
+}
+
 export function bumpNormal(height: FloatNode, strength: number | FloatNode): Vec3Node {
   const dpdx = dFdx(positionView);
   const dpdy = dFdy(positionView);

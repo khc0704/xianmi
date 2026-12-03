@@ -10,7 +10,7 @@ import {
   type MeshStandardMaterial,
   type MeshStandardNodeMaterial,
 } from 'three/webgpu';
-import { attribute, float, mix, normalMap, normalView, smoothstep, step, texture, uv, vec3 } from 'three/tsl';
+import { attribute, float, mix, normalMap, normalView, smoothstep, step, texture, uv, vec2, vec3 } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -380,7 +380,7 @@ export function createHeroMaterial(src: MeshStandardMaterial): MeshStandardNodeM
       };
     },
   });
-  if (src.normalMap) m.normalNode = mix(normalView, normalMap(texture(src.normalMap, uv()), src.normalScale), textured);
+  if (src.normalMap) m.normalNode = mix(normalView, normalMap(texture(src.normalMap, uv()), vec2(src.normalScale.x, src.normalScale.y)), textured);
   return m;
 }
 
