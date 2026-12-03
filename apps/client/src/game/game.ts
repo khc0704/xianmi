@@ -287,8 +287,7 @@ export class Game {
   }
 
   private autoplayActive(): boolean {
-    const frame = this.netFrame;
-    return frame && this.link === 'online' ? frame.autoplay : this.localAutoplay.on;
+    return this.netFrame ? this.netFrame.autoplay : this.localAutoplay.on;
   }
 
   private updateLink(nowMs: number): void {

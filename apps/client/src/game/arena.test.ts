@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLand } from '@xianmi/shared';
+import { isLand, obstacleDistance, rimDistance, waterDistance } from '@xianmi/shared';
 import { ARENA, PLAYER_SPAWN, WaveSpawner, mulberry32, planWave } from './arena';
 
 const dist = (ax: number, az: number, bx: number, bz: number) => Math.hypot(ax - bx, az - bz);
@@ -75,7 +75,11 @@ describe('planWave', () => {
 
 describe('PLAYER_SPAWN', () => {
   it('is on land with room around it', () => {
-    expect(isLand(PLAYER_SPAWN.x, PLAYER_SPAWN.z, 8)).toBe(true);
+    const { x, z } = PLAYER_SPAWN;
+    expect(isLand(x, z)).toBe(true);
+    expect(rimDistance(x, z)).toBeGreaterThan(8);
+    expect(waterDistance(x, z)).toBeGreaterThan(2);
+    expect(obstacleDistance(x, z)).toBeGreaterThan(1.5);
   });
 });
 
