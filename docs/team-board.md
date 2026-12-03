@@ -27,7 +27,7 @@
 
 | 任務 | 負責 | 里程碑 | 檔案 | 狀態 | 交接 |
 |---|---|---|---|---|---|
-| 主角改用 CC0 真人骨架與劍術動作（Quaternius UAL）+ 漢服配件 | 技術美術 #2 | M1 | `render/characters.ts`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
+| 主角改用 CC0 真人骨架與劍術動作（Quaternius UAL）+ 漢服配件 | 技術美術 #2 | M1 | `render/characters.ts`、`render/character-*.ts` | 完成 | `handoff/ta-creatures.md` |
 | 重做松、竹、桃（插片葉叢）、瀑布、石材貼圖 | 技術美術 #1 | M1 | `render/**`（世界） | 完成 | `handoff/ta-world.md` |
 | 挂機按鈕、連線按下即出招、連線狀態提示、字體預載 | 客戶端 #1 | M2 | `game/`、`ui/*.ts`、`input/` | 完成 | `handoff/client-net.md` |
 | 二進位編碼、依距離降低更新頻率、壓測 | 後端 #1 | M2 | `apps/server/`、`protocol/`、`net/` | 完成（下行 ÷4.9） | `handoff/backend-realtime.md` |
@@ -35,7 +35,14 @@
 | 出生點第一印象：廣場框景（樹、石燈、鼎）、鋪面變化、北側高台瀑布 | 技術美術 #1 | M1 | `render/**`（世界）、`zones/plateau.ts`（只新增障礙） | 完成（84→80 draws） | `handoff/ta-world.md` |
 | 每次快照合併成單一封包（降 tick p99）、多人連線冒煙測試（M2 驗收） | 後端 #1 | M2 | `apps/server/`、`protocol/`、`net/`、`scripts/mp-smoke.mjs` | 完成（p99 26→15 ms；冒煙 9/9） | `handoff/backend-realtime.md` |
 | 材質、光影、調色（look-dev）：水面、草地、AO、色調、地表材質 | 技術美術 #3 | M1 | `terrain.ts`、`grass.ts`、`surfaces.ts`、`post.ts`、`lighting.ts`、`sky.ts`、`atmosphere.ts`、`palette.ts`、`materials.ts` | 完成（67 draws / 31 萬面） | `handoff/ta-lookdev.md` |
-| 程式建模角色：MakeHuman（CC0）身體 + 綁到 UAL 骨架流程（D-050） | 技術美術 #2 | M1 | `scripts/char-pipeline/`、`render/character-*.ts` | 進行中 | `handoff/ta-creatures.md` |
+| 程式建模角色：MakeHuman（CC0）身體 + 綁到 UAL 骨架流程（D-050） | 技術美術 #2 | M1 | `scripts/char-pipeline/`、`render/character-*.ts` | 完成（每位英雄 1 draw + 陰影、LOD1、30 人 1.2 ms，D-056）；寫實外觀由 D-057 取代 | `handoff/ta-creatures.md` |
 | 掛機正字、觸控冷卻預測、衝刺位移預測、桌機技能列 | 客戶端 #1 | M2 | `game/`、`input/`、`ui/*.ts` | 完成 | `handoff/client-net.md` |
 | 角色服裝、頭髮、配件（bpy 程式建模 + 布料模擬，D-050） | 技術美術 #4（角色服裝） | M1 | `scripts/char-pipeline/garments/`、`scripts/char-pipeline/hair/`、`public/assets/characters/`（新檔） | 完成（服裝 8k、頭髮 2k 面） | `handoff/char-garments.md` |
 | 石材細修：鋪面降亮、碑座 / 鼎座倒角花崗岩、高台碎石 | 技術美術 #1 | M1 | `courtyard.ts`、`terrace.ts`、`scenery.ts` | 完成（draws 不變） | `handoff/ta-world.md` |
+
+## 第三輪：二次元角色（D-057，2026-12-03 起）
+
+| 任務 | 負責 | 里程碑 | 檔案 | 狀態 | 交接 |
+|---|---|---|---|---|---|
+| 角色卡通渲染：色階陰影、輪廓線、邊緣光、臉部陰影、頭髮高光，融入寫實場景 | 技術美術 #5（卡通渲染） | M1 | `render/toon-*.ts`（新）、`render/character-model.ts`、`render/character-skinned-assets.ts`、`render/character-lod.ts`、`render/debug/lookdev.*` | 進行中 | `handoff/ta-toon.md` |
+| 二次元男主角模型：臉、髮型、身形、漢服改畫風（先交頭像與半身小樣） | 角色美術 #6 | M1 | `scripts/char-pipeline/**`、`public/assets/characters/lead-anime.glb`（新）、`docs/tech/char-pipeline.md`、`docs/assets.md` | 進行中 | `handoff/char-anime.md` |
