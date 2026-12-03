@@ -356,16 +356,16 @@ function surfaceShading(base: Vec3Node, sun: SunSample | null, irradiance: Vec3N
   const hot = smoothstep(0.93, 0.955, ndh).mul(b.y.mul(1.4).add(b.z.mul(0.5)));
   const soft = smoothstep(0.7, 0.95, ndh).mul(b.z.mul(0.12));
   const p = positionGeometry;
-  const strands = noiseAt(vec2(atan(p.x, p.z).mul(0.45), p.y.mul(0.05))).g.sub(0.5).mul(0.22);
+  const strands = noiseAt(vec2(atan(p.x, p.z).mul(1.6), p.y.mul(0.05))).g.sub(0.5).mul(0.07);
   const ringY = nv.y.add(strands).sub(TOON_KNOBS.ringHeight);
-  const ring = smoothstep(-0.06, -0.03, ringY)
-    .sub(smoothstep(0.02, 0.05, ringY))
+  const ring = smoothstep(-0.06, -0.04, ringY)
+    .sub(smoothstep(0.025, 0.045, ringY))
     .mul(smoothstep(0.1, 0.45, nv.z))
     .mul(b.x)
     .mul(TOON_KNOBS.hairRing);
   const shine = mix(base, vec3(1), 0.45)
     .mul(hot.add(soft))
-    .add(mix(base, vec3(0.78, 0.86, 1), 0.5).mul(ring))
+    .add(mix(base, vec3(0.42, 0.58, 1), 0.62).mul(ring))
     .mul(sunE)
     .mul(lit.mul(0.7).add(0.3));
 
