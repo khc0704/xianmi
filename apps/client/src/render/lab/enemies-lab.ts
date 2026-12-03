@@ -29,6 +29,7 @@ import {
 import { detectQuality } from '../../platform/quality';
 import { noiseAt } from '../character-material';
 import { createCultivator, type CharacterVisual } from '../characters';
+import { loadCultivatorTemplate } from '../character-skinned-assets';
 import type { CombatAnimState } from '../combat-anim';
 import { createEnemyVisual } from '../enemies';
 import { createRenderer } from '../renderer';
@@ -162,6 +163,40 @@ function heroStations(): Omit<Station, 'visual' | 'tag'>[] {
   hero(1.5, -2.2, 'hitstun · marks 2', constant({ thunderMarks: 2 }, sequence(hit(0.35), [0.6, idle])));
   hero(4.5, -2.2, 'stunned / knockdown', sequence(hold('stunned', 1.5), hold('knockdown', 1.6), [0.6, idle]));
   hero(7.5, -2.2, 'dead', sequence(hold('dead', 2.2), [0.6, idle]));
+  return list;
+}
+
+function poseStations(): Omit<Station, 'visual' | 'tag'>[] {
+  const list: Omit<Station, 'visual' | 'tag'>[] = [];
+  const cols = 6;
+  const pose = (label: string, script: Script) => {
+    const i = list.length;
+    const x = ((i % cols) - (cols - 1) / 2) * 2.4;
+    const z = (Math.floor(i / cols) - 1) * 2.9;
+    list.push({ kind: 'cultivator', pos: new Vector3(x, 0, z), yaw: 0, label, script });
+  };
+  const phase = (id: SkillId, which: 'a' | 'r') => ((which === 'a' ? getSkill(id)?.activeFromTick : getSkill(id)?.recoveryFromTick) ?? 0) / TICK;
+  const castAt = (id: SkillId, time: number): Script => (_t, a) => setCast(a, id, time);
+  const drawnIdle: Script = (t, a) => (t < 0.3 ? setAction(a, 'hitstun', t) : setAction(a, 'idle', t));
+  pose('idle', (t, a) => setAction(a, 'idle', t + 100));
+  pose('idle (drawn)', drawnIdle);
+  pose('walk', constant({ speed01: 0.22 }, (t, a) => setAction(a, 'move', t)));
+  pose('run', constant({ speed01: 1 }, (t, a) => setAction(a, 'move', t)));
+  pose('flying', constant({ flying: true, speed01: 0.6 }, (t, a) => setAction(a, 'move', t)));
+  list[list.length - 1]!.pos.y = 0.6;
+  pose('dodge .12', castAt('move.dodge', 0.12));
+  pose('basic1 hit', castAt('sword.basic1', phase('sword.basic1', 'a')));
+  pose('basic2 hit', castAt('sword.basic2', phase('sword.basic2', 'a')));
+  pose('basic3 hit', castAt('sword.basic3', phase('sword.basic3', 'a')));
+  pose('dash active', castAt('thunder.dashSlash', phase('thunder.dashSlash', 'a') + 0.05));
+  pose('dash slash', castAt('thunder.dashSlash', phase('thunder.dashSlash', 'r')));
+  pose('heavenCall', castAt('thunder.heavenCall', phase('thunder.heavenCall', 'a')));
+  pose('dodge .28', castAt('move.dodge', 0.28));
+  pose('hitstun', (_t, a) => setAction(a, 'hitstun', 0.1));
+  pose('stunned', (t, a) => setAction(a, 'stunned', 0.6 + (t % 0.001)));
+  pose('knockdown', (_t, a) => setAction(a, 'knockdown', 1.2));
+  pose('dead', (_t, a) => setAction(a, 'dead', 1.4));
+  pose('basic3 windup', castAt('sword.basic3', 0.1));
   return list;
 }
 
@@ -300,14 +335,23 @@ async function main(): Promise<void> {
   const quality = detectQuality();
   if (q.get('bloom') === '0') quality.postProcessing = false;
   const scene = new Scene();
-  const camera = new PerspectiveCamera(num('fov', 40), container.clientWidth / container.clientHeight, 0.3, 600);
+  const camera = new PerspectiveCamera(num('fov', 38), container.clientWidth / container.clientHeight, 0.3, 600);
   const gfx = await createRenderer({ container, quality, scene, camera });
   gfx.renderer.shadowMap.enabled = q.get('shadows') !== '0';
   gfx.renderer.toneMappingExposure = num('exposure', 1);
 
   const mode = q.get('mode') ?? (q.has('kind') ? 'single' : 'grid');
   const showTags = q.get('labels') !== '0' && (mode === 'grid' || mode === 'hero');
-  const defs = mode === 'single' ? [singleStation()] : mode === 'grid' ? gridStations() : mode === 'hero' ? heroStations() : [];
+  const defs =
+    mode === 'single'
+      ? [singleStation()]
+      : mode === 'grid'
+        ? gridStations()
+        : mode === 'hero'
+          ? heroStations()
+          : mode === 'poses'
+            ? poseStations()
+            : [];
   const stations: Station[] = [];
   const add = (d: Omit<Station, 'visual' | 'tag'>) => {
     const visual = d.kind === 'cultivator' ? createCultivator() : createEnemyVisual(d.kind);
@@ -339,9 +383,9 @@ async function main(): Promise<void> {
   const kind = q.get('kind');
   const focusY = { stoneGolem: 1.5, cultivator: 1.0 }[kind ?? ''] ?? 0.5;
   const target = new Vector3(0, mode === 'single' ? focusY : 0.6, mode === 'grid' ? -0.2 : 0);
-  const pitch = (num('pitch', 52) * Math.PI) / 180;
+  const pitch = (num('pitch', 40) * Math.PI) / 180;
   const singleDist = { stoneGolem: 9, cultivator: 5 }[kind ?? ''] ?? 4;
-  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : 20);
+  const dist = num('dist', mode === 'single' ? singleDist : mode === 'swarm' ? 26 : mode === 'hero' ? 16.6 : mode === 'poses' ? 13 : 20);
   camera.position.set(target.x, target.y + Math.sin(pitch) * dist, target.z + Math.cos(pitch) * dist);
   camera.lookAt(target);
   buildLabStage(scene, target, gfx.renderer.shadowMap.enabled);
@@ -364,6 +408,12 @@ async function main(): Promise<void> {
   let last = performance.now();
   let frame = 0;
   const measure = q.get('measure') === '1';
+  let measureFrame = Infinity;
+  void loadCultivatorTemplate()
+    .catch(() => null)
+    .then(() => {
+      measureFrame = frame + 8;
+    });
   let baseline = 0;
   let enemyCalls = 0;
   let fpsFrames = 0;
@@ -382,14 +432,14 @@ async function main(): Promise<void> {
       fpsTime = 0;
     }
     if (!freeze) step(dt);
-    const measuring = measure && frame === 8;
+    const measuring = measure && frame === measureFrame;
     if (measuring) for (const s of stations) s.visual.root.visible = false;
     gfx.render();
     const info = gfx.renderer.info.render;
     if (measuring) {
       baseline = info.drawCalls;
       for (const s of stations) s.visual.root.visible = true;
-    } else if (measure && frame === 9) {
+    } else if (measure && frame === measureFrame + 1) {
       enemyCalls = info.drawCalls - baseline;
       console.info(`[enemies-lab] creatures=${stations.length} drawCalls=${enemyCalls} total=${info.drawCalls} triangles=${info.triangles}`);
       const perKind = new Map<string, number>();

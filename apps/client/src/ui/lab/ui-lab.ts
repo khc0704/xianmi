@@ -1,6 +1,6 @@
 import type { CombatButton } from '@xianmi/shared';
 import { createTouchControls } from '../../input/touch';
-import { createCombatHud, type EnemyBarInfo } from '../combat-hud';
+import { createCombatHud, type EnemyBarInfo, type NetStatusTone } from '../combat-hud';
 import { createDamageNumbers, type FloatStyle } from '../damage-numbers';
 import { HIT_FEEL } from '../../game/hitfeel';
 import { createScreenFlash } from '../screen-flash';
@@ -120,6 +120,21 @@ skillBar?.setCooldowns({ skill1: 4, skill2: 9 });
 if (params.get('fly') === '1') {
   touch?.setFlightActive(true);
   skillBar?.setFlightActive(true);
+}
+if (params.get('auto') === '1') {
+  touch?.setAutoplay(true);
+  hud.setAutoplay({ on: true, hint: t(touch ? 'autoplayHintTouch' : 'autoplayHintKeys') });
+}
+const NET_TEXT = {
+  connecting: 'netConnecting',
+  reconnecting: 'netReconnecting',
+  online: 'netOnline',
+  offline: 'netOffline',
+} as const;
+const netParam = params.get('net') as NetStatusTone | null;
+if (netParam && netParam in NET_TEXT) {
+  if (netParam === 'online') hud.setNetStatus({ tone: 'connecting', text: t('netConnecting') });
+  hud.setNetStatus({ tone: netParam, text: t(NET_TEXT[netParam]) });
 }
 
 Object.assign(window, { __lab: { hud, floats, skillBar, touch } });

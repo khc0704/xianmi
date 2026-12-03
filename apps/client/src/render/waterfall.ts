@@ -8,40 +8,21 @@ import {
   Vector3,
 } from 'three/webgpu';
 import { attribute, cameraPosition, cross, float, length, mix, normalize, smoothstep, time, uv, vec2, vec3 } from 'three/tsl';
-import { STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance } from '@xianmi/shared';
-import { applyTransparentMRT } from './materials';
+import { rimRadius } from '@xianmi/shared';
+import { blob } from './flora';
+import { mergeGeometries, paint } from './geometry';
+import { applyTransparentMRT, colorUniform } from './materials';
 import { worldColor } from './palette';
-import { colorUniform } from './materials';
-import { surfaceColor, surfaceNoiseAt } from './surfaces';
+import { createSurfaceMaterial, surfaceColor, surfaceNoiseAt } from './surfaces';
 import { rng } from './random';
 
-function streamCentre(u: number): Vector3 {
-  const c = STREAM.wiggleA * Math.sin(u * STREAM.freqA + STREAM.phaseA) + STREAM.wiggleB * Math.sin(u * STREAM.freqB + STREAM.phaseB);
-  return new Vector3(STREAM_ORIGIN.x + STREAM_DIR.x * u - STREAM_DIR.z * c, 0, STREAM_ORIGIN.z + STREAM_DIR.z * u + STREAM_DIR.x * c);
-}
+const WATERFALL_THETA = 1.25;
+const HALF_WIDTH = 1.05;
+const RUNNEL = 2.4;
 
-function findLip(): { at: Vector3; flow: Vector3; halfWidth: number } {
-  let lo = 0;
-  let hi: number = STREAM.uMax;
-  for (let u = 0; u <= STREAM.uMax; u += 0.5) {
-    const p = streamCentre(u);
-    if (rimDistance(p.x, p.z) < 0) {
-      hi = u;
-      lo = u - 0.5;
-      break;
-    }
-  }
-  for (let i = 0; i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    const p = streamCentre(mid);
-    if (rimDistance(p.x, p.z) > 0) lo = mid;
-    else hi = mid;
-  }
-  const u = lo - 0.4;
-  const at = streamCentre(u);
-  const flow = streamCentre(u + 0.5).sub(streamCentre(u - 0.5)).normalize();
-  const halfWidth = STREAM.halfWidth + STREAM.widthVar * Math.sin(u * STREAM.widthFreq + STREAM.widthPhase);
-  return { at, flow, halfWidth };
+export function waterfallLip(): { at: Vector3; flow: Vector3 } {
+  const flow = new Vector3(Math.cos(WATERFALL_THETA), 0, Math.sin(WATERFALL_THETA));
+  return { at: flow.clone().multiplyScalar(rimRadius(WATERFALL_THETA) - 0.3), flow };
 }
 
 const FALL_TIME = 3.6;
@@ -49,24 +30,26 @@ const LAUNCH_SPEED = 3.2;
 
 function sheetGeometry(at: Vector3, flow: Vector3, halfWidth: number): BufferGeometry {
   const side = new Vector3(-flow.z, 0, flow.x);
-  const rows = 32;
+  const runnelRows = 4;
+  const rows = runnelRows + 32;
   const cols = 6;
   const pos: number[] = [];
   const uvs: number[] = [];
   const idx: number[] = [];
   const p = new Vector3();
   for (let i = 0; i <= rows; i++) {
-    const t = i / rows;
-    const tau = t * FALL_TIME;
+    const fallRow = i - runnelRows;
+    const t = fallRow / (rows - runnelRows);
+    const tau = Math.max(0, t) * FALL_TIME;
     const spread = 1 + tau * 0.22;
     for (let j = 0; j <= cols; j++) {
       const a = j / cols - 0.5;
       p.copy(at)
-        .addScaledVector(flow, LAUNCH_SPEED * tau + Math.cos(a * Math.PI) * 0.25 * tau)
-        .addScaledVector(side, a * halfWidth * 2 * spread);
-      p.y = 0.03 - 4.9 * tau * tau;
+        .addScaledVector(flow, fallRow < 0 ? (fallRow / runnelRows) * RUNNEL : LAUNCH_SPEED * tau + Math.cos(a * Math.PI) * 0.25 * tau)
+        .addScaledVector(side, a * halfWidth * 2 * (fallRow < 0 ? 0.75 + 0.25 * (1 + fallRow / runnelRows) : spread));
+      p.y = fallRow < 0 ? 0.03 : 0.03 - 4.9 * tau * tau;
       pos.push(p.x, p.y, p.z);
-      uvs.push(j / cols, t);
+      uvs.push(j / cols, fallRow < 0 ? (fallRow / runnelRows) * 0.08 : t);
     }
   }
   for (let i = 0; i < rows; i++) {
@@ -101,7 +84,7 @@ function sheetMaterial(): MeshStandardNodeMaterial {
   m.metalnessNode = float(0);
   const edges = smoothstep(0, 0.2, across).mul(float(1).sub(smoothstep(0.8, 1, across)));
   const bottom = float(1).sub(smoothstep(0.42, 0.6, fall));
-  m.opacityNode = edges.mul(mix(float(0.55), float(1), foam)).mul(bottom);
+  m.opacityNode = edges.mul(mix(float(0.55), float(1), foam)).mul(bottom).mul(smoothstep(-0.08, -0.05, fall));
   applyTransparentMRT(m);
   return m;
 }
@@ -114,17 +97,15 @@ function mistGeometry(at: Vector3, flow: Vector3): BufferGeometry {
   const seeds: number[] = [];
   const idx: number[] = [];
   const puffs: [number, number][] = [];
-  for (let i = 0; i < 3; i++) puffs.push([0.1 + r() * 0.15, 3 + r() * 1.5]);
+  for (let i = 0; i < 3; i++) puffs.push([0.12 + r() * 0.15, 1.8 + r() * 0.8]);
   for (let i = 0; i < 9; i++) puffs.push([0.5 + r() * 0.15, 9 + r() * 8]);
-  for (let i = 0; i < 3; i++) puffs.push([-(0.2 + r() * 0.3), 4 + r() * 2.5]);
   let max = 0;
   puffs.forEach(([t, size], i) => {
-    const plume = t < 0;
-    const tau = Math.abs(t) * FALL_TIME;
+    const tau = t * FALL_TIME;
     const c = at.clone().addScaledVector(flow, LAUNCH_SPEED * tau + (r() - 0.5) * 3);
     c.x += (r() - 0.5) * 3;
     c.z += (r() - 0.5) * 3;
-    c.y = plume ? 1.5 + r() * 2.5 : 0.03 - 4.9 * tau * tau + (r() - 0.5) * 2;
+    c.y = 0.03 - 4.9 * tau * tau + (r() - 0.5) * 2;
     max = Math.max(max, size);
     const seed = r();
     for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
@@ -170,23 +151,45 @@ function mistMaterial(): MeshBasicNodeMaterial {
   return m;
 }
 
+function lipRocks(at: Vector3, flow: Vector3): BufferGeometry {
+  const side = new Vector3(-flow.z, 0, flow.x);
+  const spots: [number, number, number, number][] = [
+    [-1.9, 0.15, 1.0, 3],
+    [1.95, 0.1, 0.85, 7],
+    [-2.8, -0.4, 0.6, 11],
+    [2.9, -0.5, 0.55, 13],
+  ];
+  return mergeGeometries(
+    spots.map(([s, f, size, seed]) => {
+      const g = blob(1, [1.1 * size, 0.75 * size, 0.95 * size], 0.6, seed, 1);
+      const c = at.clone().addScaledVector(side, s).addScaledVector(flow, f);
+      g.translate(c.x, 0.3 * size, c.z);
+      return paint(g, 0.6);
+    }),
+  );
+}
+
 export interface Waterfall {
   meshes: Mesh[];
   dispose(): void;
 }
 
 export function createWaterfall(): Waterfall {
-  const { at, flow, halfWidth } = findLip();
-  const sheet = new Mesh(sheetGeometry(at, flow, halfWidth), sheetMaterial());
+  const { at, flow } = waterfallLip();
+  const sheet = new Mesh(sheetGeometry(at, flow, HALF_WIDTH), sheetMaterial());
   sheet.name = 'waterfall';
   sheet.renderOrder = 2;
   const mist = new Mesh(mistGeometry(at, flow), mistMaterial());
   mist.name = 'waterfall-mist';
   mist.renderOrder = 3;
+  const rocks = new Mesh(lipRocks(at, flow), createSurfaceMaterial('rock', { name: 'waterfall-rocks', scale: 1.1, moss: 0.7 }));
+  rocks.name = 'waterfall-rocks';
+  rocks.castShadow = true;
+  rocks.receiveShadow = true;
   return {
-    meshes: [sheet, mist],
+    meshes: [sheet, mist, rocks],
     dispose: () => {
-      for (const m of [sheet, mist]) {
+      for (const m of [sheet, mist, rocks]) {
         m.geometry.dispose();
         (m.material as MeshBasicNodeMaterial).dispose();
       }

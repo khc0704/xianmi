@@ -372,7 +372,11 @@
     rgba(255, 242, 200, 0.9) 250deg,
     rgba(147, 230, 198, 0) 320deg
   );
-  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  -webkit-mask: radial-gradient(
+    closest-side,
+    transparent calc(100% - 2.5px),
+    #000 calc(100% - 2px)
+  );
   mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
   transition: opacity 240ms;
 }
@@ -390,7 +394,7 @@
 }
 .xm-auto-btn.is-on::after {
   opacity: 1;
-  animation: xm-auto-orbit 2.4s linear infinite;
+  animation: xm-spin 2.4s linear infinite;
 }
 @keyframes xm-auto-breathe {
   from {
@@ -408,10 +412,5 @@
       0 0 0 1.5px var(--xm-gold-100),
       0 0 0 3px rgba(28, 16, 3, 0.9),
       0 0 20px 4px rgba(95, 208, 168, 0.9);
-  }
-}
-@keyframes xm-auto-orbit {
-  to {
-    transform: rotate(1turn);
   }
 }

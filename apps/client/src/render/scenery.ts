@@ -14,7 +14,7 @@ import { createLights } from './lighting';
 import { scatterRimProps } from './rim-props';
 import { createSkyEnvironment } from './sky';
 import { CLOUD_SEA_LEVEL, buildTerrain } from './terrain';
-import { createWaterfall } from './waterfall';
+import { createWaterfall, waterfallLip } from './waterfall';
 
 export interface Scenery {
   /** Per-frame update for ambient animation. `focus` is the point the camera follows. */
@@ -37,6 +37,7 @@ export function buildScenery(scene: Scene, quality: QualitySettings): Scenery {
     ...layout.lanterns.map((l) => ({ ...l, radius: 1.5 })),
     ...layout.gates.map((g) => ({ ...g, radius: 4 })),
     ...layout.pavilions.map((p) => ({ ...p, radius: 4.5 })),
+    { x: waterfallLip().at.x, z: waterfallLip().at.z, radius: 4 },
   ];
   const plan = planProps(keepout);
   const courtyard = buildCourtyard(layout);
