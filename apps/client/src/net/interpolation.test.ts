@@ -97,6 +97,39 @@ describe('RemoteEntities', () => {
     expect(r.sample(12.5)[0]!.movement.x).toBe(50);
   });
 
+  it('a reduced update rate interpolates across skipped snapshots, holds only on due ones, and renders a little later', () => {
+    const r = new RemoteEntities();
+    r.ticksPerSnapshot = 2;
+    r.enter(10, [ent(1, 0, {}, { vx: 6 })]);
+    r.snapshot(12, [], [], [{ h: 1, every: 3 }]);
+    r.snapshot(14, []);
+    r.snapshot(16, [view(1, 1.2, { vx: 6 })]);
+    expect(r.sample(17)[0]!.movement.x).toBeCloseTo(0.6, 12);
+    r.snapshot(18, []);
+    r.snapshot(20, []);
+    r.snapshot(22, []);
+    expect(r.sample(26)[0]!.movement.x).toBeCloseTo(1.2, 12);
+
+    const flat = new RemoteEntities();
+    flat.enter(10, [ent(1, 0, {}, { vx: 6 })]);
+    flat.snapshot(12, []);
+    flat.snapshot(14, []);
+    flat.snapshot(16, [view(1, 1.2, { vx: 6 })]);
+    expect(flat.sample(13)[0]!.movement.x).toBe(0);
+  });
+
+  it('a rate change on a known entity eases the extra render delay instead of jumping', () => {
+    const r = new RemoteEntities({ delaySlewPerSample: 0.5 });
+    r.ticksPerSnapshot = 2;
+    r.enter(0, [ent(1, 0, {}, { vx: 3 })]);
+    for (let t = 2; t <= 40; t += 2) r.snapshot(t, [view(1, t / 10, { vx: 3 })]);
+    r.snapshot(42, [view(1, 4.2, { vx: 3 })], [], [{ h: 1, every: 3 }]);
+    const xs = [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40].map((t) => r.sample(t)[0]!.movement.x);
+    const steps = xs.slice(1).map((x, i) => x - xs[i]!);
+    expect(Math.min(...steps)).toBeGreaterThan(0);
+    expect(xs.at(-1)).toBeCloseTo(3.6, 9);
+  });
+
   it('mode changes restart modeTime; hostility is delegated', () => {
     const r = new RemoteEntities();
     r.hostility = (v) => v.faction !== 'azure';

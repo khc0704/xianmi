@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMBAT, MOVEMENT_DT, type CombatButton, type CombatEvent, type MovementInput, type MovementState, type PvpMode } from '@xianmi/shared';
-import { CloseCode, type ClientInput } from '@xianmi/shared/protocol';
+import { CloseCode, jsonCodec, type ClientInput, type Codec } from '@xianmi/shared/protocol';
 import { NetSession, type NetFrame } from './net-session';
 import { primaryActor } from './events';
 import { FakeServer, ManualTimers, seeded } from './test-harness';
@@ -14,7 +14,7 @@ interface Env {
   clientTick: number;
 }
 
-function setup(o: { latencyMs: number; jitterMs: number; seed?: number; pvp?: PvpMode; withBot?: boolean }): Env {
+function setup(o: { latencyMs: number; jitterMs: number; seed?: number; pvp?: PvpMode; withBot?: boolean; codec?: Codec }): Env {
   const timers = new ManualTimers();
   const server = new FakeServer({
     timers,
@@ -31,6 +31,7 @@ function setup(o: { latencyMs: number; jitterMs: number; seed?: number; pvp?: Pv
     socketFactory: server.factory,
     timers,
     random: seeded(99),
+    ...(o.codec ? { codec: o.codec } : {}),
   });
   session.connect();
   return { timers, server, session, clientTick: 0 };
@@ -168,6 +169,32 @@ describe('clock sync', () => {
     expect(Math.abs(err)).toBeLessThan(10);
     expect(env.session.client.clock.rttMs).toBeGreaterThan(90);
     expect(env.session.client.clock.rttMs).toBeLessThan(130);
+  });
+});
+
+describe('wire codec', () => {
+  it('binary is the default; JSON still works when asked for, with identical results and several times the bytes', () => {
+    const run = (codec?: Codec) => {
+      const env = setup({ latencyMs: 40, jitterMs: 5, seed: 4, ...(codec ? { codec } : {}) });
+      const enemy = env.server.spawnEnemy('inkling', 3, 0);
+      drive(env, 4000, (k) => input(scripted(k), k % 15 === 0 ? 'attack' : undefined, [1, 0]));
+      settle(env);
+      return {
+        bytes: env.server.bytesDown,
+        upBytes: env.session.client.stats.bytesOut,
+        state: env.session.predicted,
+        enemyHp: env.server.world.entities.get(enemy)?.hp,
+        invalid: env.session.client.stats.invalidIn,
+      };
+    };
+    const bin = run();
+    const json = run(jsonCodec);
+    expect(bin.invalid).toBe(0);
+    expect(json.invalid).toBe(0);
+    expect(bin.state).toEqual(json.state);
+    expect(bin.enemyHp).toBe(json.enemyHp);
+    expect(bin.bytes / json.bytes).toBeLessThan(0.5);
+    expect(bin.upBytes / json.upBytes).toBeLessThan(0.3);
   });
 });
 

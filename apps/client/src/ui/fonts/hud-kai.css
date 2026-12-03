@@ -6,11 +6,12 @@
   font-display: block;
   src: url('./xianmi-hud-kai-700.woff2') format('woff2');
   unicode-range:
-    U+20-23, U+25-3f, U+41-46, U+48-49, U+4d, U+50, U+52-54, U+57, U+5b, U+5d, U+5f, U+61-69,
-    U+6b-6c, U+6e-70, U+72-76, U+78-7a, U+7e, U+b7, U+2014, U+2019, U+2026, U+3001-3002,
-    U+3008-300f, U+4e2d, U+4f73, U+4f86, U+4fee, U+528d, U+529b, U+52c1, U+52d5, U+5411, U+555f,
-    U+58a8, U+5929, U+5996, U+5df2, U+5f15, U+5fa1, U+606f, U+6563, U+65ac, U+66f4, U+6a6b, U+6b65,
-    U+6c23, U+7206, U+73a9, U+75fa, U+7834, U+79fb, U+7aed, U+8072, U+8840, U+8972, U+8abf, U+904a,
-    U+907f, U+9583, U+958b, U+9632, U+96f7, U+975c, U+97f3, U+9a57, U+9a5a, U+9ad4, U+9ebb, U+ff01,
-    U+ff08-ff09, U+ff0c, U+ff1a-ff1b, U+ff1f, U+ff5e;
+    U+20-23, U+25-3f, U+41-46, U+48-49, U+4d, U+4f-50, U+52-54, U+57, U+5b, U+5d, U+5f, U+61-69,
+    U+6b-70, U+72-76, U+78-7a, U+7e, U+b7, U+2014, U+2019, U+2026, U+3001-3002, U+3008-300f, U+4e2d,
+    U+4f73, U+4f86, U+4fee, U+51fa, U+528d, U+529b, U+52c1, U+52d5, U+5373, U+53ef, U+5411, U+555f,
+    U+55ae, U+58a8, U+5929, U+5996, U+5df2, U+5f15, U+5fa1, U+606f, U+6216, U+62db, U+6302, U+6309,
+    U+63a5, U+6539, U+6563, U+65ac, U+65b0, U+66f4, U+675f, U+6a5f, U+6a6b, U+6b65, U+6c23, U+6cd5,
+    U+70ba, U+7121, U+7206, U+73a9, U+75fa, U+7834, U+79fb, U+7aed, U+7ba1, U+7d50, U+7dda, U+8072,
+    U+8840, U+8972, U+8abf, U+9023, U+904a, U+907f, U+91cd, U+9583, U+958b, U+9632, U+96f7, U+975c,
+    U+97f3, U+9a57, U+9a5a, U+9ad4, U+9ebb, U+ff01, U+ff08-ff09, U+ff0c, U+ff1a-ff1b, U+ff1f, U+ff5e;
 }

@@ -12,6 +12,8 @@ import {
 } from '@xianmi/shared';
 import type { InputFrame } from '../input/input';
 import type { FollowCamera } from './camera';
+import type { LinkState } from './online';
+import type { OptimisticCounts } from './optimistic';
 
 export interface GameStats {
   ticks: number;
@@ -30,6 +32,11 @@ export interface DevAccess {
   playerId(): EntityId;
   views(): Iterable<CombatEntityView>;
   online(): boolean;
+  link(): LinkState | undefined;
+  autoplay(): boolean;
+  toggleAutoplay(): void;
+  optimistic: OptimisticCounts;
+  presentedSelf(): CombatEntityView | undefined;
   press(slot: CombatButton, count: number): void;
   inject(events: CombatEvent[]): void;
   muted(): boolean;
@@ -76,6 +83,13 @@ export interface XianmiDebugHook {
   project(x: number, y: number, z: number): { x: number; y: number } | undefined;
   readonly cameraZoom: number;
   readonly online: boolean;
+  readonly link: LinkState | undefined;
+  readonly autoplay: boolean;
+  toggleAutoplay(): void;
+  readonly optimistic: OptimisticCounts;
+  readonly presentedSelf:
+    | Pick<CombatEntityView, 'action' | 'skillId' | 'skillPhase' | 'actionTime'>
+    | undefined;
   readonly cameraLookAt: { x: number; y: number; z: number };
 }
 
@@ -217,6 +231,22 @@ export function installDevHook(access: DevAccess): () => void {
     },
     get online() {
       return access.online();
+    },
+    get link() {
+      return access.link();
+    },
+    get autoplay() {
+      return access.autoplay();
+    },
+    toggleAutoplay: () => access.toggleAutoplay(),
+    get optimistic() {
+      return { ...access.optimistic };
+    },
+    get presentedSelf() {
+      const v = access.presentedSelf();
+      return v
+        ? { action: v.action, skillId: v.skillId, skillPhase: v.skillPhase, actionTime: v.actionTime }
+        : undefined;
     },
     entities: () =>
       [...access.views()].map((v) => ({

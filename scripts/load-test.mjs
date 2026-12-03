@@ -1,15 +1,18 @@
 // Usage: node scripts/load-test.mjs [--bots=200] [--duration=20] [--warmup=5] [--zone=qingyun|open]
-//        [--spread=300] [--ramp=100] [--url=ws://host:port/ws] [--json]
+//        [--spread=300] [--ramp=100] [--codec=binary|json] [--rates=on|off] [--url=ws://host:port/ws] [--json]
 // Without --url it starts apps/server on a free port in a child process. See docs/tech/server.md.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const serverDir = join(root, 'apps/server');
-const WebSocket = createRequire(join(serverDir, 'package.json'))('ws');
+const serverRequire = createRequire(join(serverDir, 'package.json'));
+const WebSocket = serverRequire('ws');
+const { tsImport } = await import(pathToFileURL(serverRequire.resolve('tsx/esm/api')).href);
+const protocol = await tsImport(pathToFileURL(join(root, 'packages/shared/src/protocol/index.ts')).href, import.meta.url);
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -24,11 +27,8 @@ const ZONE = args.zone ?? 'qingyun';
 const SPREAD = ZONE === 'open' ? Number(args.spread ?? 300) : 45;
 const RAMP_PER_S = Number(args.ramp ?? 100);
 const TICK_MS = 1000 / 30;
-const PROTOCOL_VERSION = 2;
-const ENEMY_TEAM = 1;
-const DEAD = 7;
-const EV_HIT = 2;
-const EV_DEATH = 9;
+const CODEC = args.codec === 'json' ? protocol.jsonCodec : protocol.binaryCodec;
+const RATES = (args.rates ?? 'on') !== 'off';
 const BUTTON = { attack: 1, skill1: 2, skill2: 4, dodge: 8 };
 const AGGRO_M = 60;
 const MELEE_M = 1.8;
@@ -87,6 +87,7 @@ async function startServer() {
       SPAWN_RADIUS: String(SPREAD),
       SPAWN_PLAYER_CLEARANCE: '4',
       MONSTER_CAP: '150',
+      ...(RATES ? {} : { AOI_MID_EVERY: '1', AOI_FAR_EVERY: '1' }),
       ...zoneEnv,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -125,10 +126,8 @@ class Bot {
     this.pendingPing = new Map();
     this.resetCounters();
     this.ws = new WebSocket(url);
-    this.ws.on('open', () =>
-      this.ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: `bot${i}` })),
-    );
-    this.ws.on('message', (data) => this.onMessage(data));
+    this.ws.on('open', () => this.send({ t: 'hello', v: protocol.PROTOCOL_VERSION, name: `bot${i}` }));
+    this.ws.on('message', (data, isBinary) => this.onMessage(data, isBinary));
     this.ws.on('close', (code) => {
       this.closed = true;
       this.online = false;
@@ -137,10 +136,18 @@ class Bot {
     this.ws.on('error', () => {});
   }
 
-  onMessage(data) {
+  send(msg) {
+    this.ws.send(CODEC.encode(msg));
+  }
+
+  onMessage(data, isBinary) {
     this.msgsIn++;
     this.bytesIn += frameBytes(data.length);
-    const m = JSON.parse(data.toString());
+    const m = CODEC.decode(isBinary ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data.toString());
+    if (!m) {
+      this.undecodable++;
+      return;
+    }
     switch (m.t) {
       case 'welcome':
         this.online = true;
@@ -149,8 +156,8 @@ class Bot {
         this.z = m.state.z;
         return;
       case 'enter':
-        for (const [, , team, , v, c] of m.ents) {
-          this.ents.set(v[0], { x: v[1], z: v[2], enemy: team === ENEMY_TEAM, alive: c[1] > 0 && c[3] !== DEAD });
+        for (const e of m.ents) {
+          this.ents.set(e.view.h, { x: e.view.x, z: e.view.z, enemy: e.team === 'enemy', alive: e.combat.hp > 0 && e.combat.action !== 'dead' });
         }
         return;
       case 'leave':
@@ -172,24 +179,24 @@ class Bot {
   onSnap(m) {
     this.snaps++;
     this.snapTick = m.tick;
-    this.x = m.you[0][0];
-    this.z = m.you[0][1];
-    this.dead = m.you[1][3] === DEAD;
+    this.x = m.you.state.x;
+    this.z = m.you.state.z;
+    this.dead = m.you.combat.action === 'dead';
     for (const v of m.ents) {
-      const e = this.ents.get(v[0]);
+      const e = this.ents.get(v.h);
       if (e) {
-        e.x = v[1];
-        e.z = v[2];
+        e.x = v.x;
+        e.z = v.z;
       }
     }
     for (const c of m.cs) {
-      const e = this.ents.get(c[0]);
-      if (e) e.alive = c[1] > 0 && c[3] !== DEAD;
+      const e = this.ents.get(c.h);
+      if (e) e.alive = c.hp > 0 && c.action !== 'dead';
     }
     for (const ev of m.ev) {
       this.events++;
-      if (ev[0] === EV_HIT && ev[2] === this.handle) this.myHits++;
-      if (ev[0] === EV_DEATH) this.deathsSeen++;
+      if (ev.type === 'hit' && ev.attacker === this.handle) this.myHits++;
+      if (ev.type === 'death') this.deathsSeen++;
     }
     if (this.snaps % 15 === 0) {
       this.entsSampled += m.ents.length;
@@ -251,17 +258,21 @@ class Bot {
       this.nextTurn = now + 1000 + Math.random() * 2000;
     }
     if (b) this.presses++;
-    const aim = ax !== 0 || az !== 0 ? `,"ax":${ax},"az":${az}` : '';
-    const buttons = b ? `,"b":${b}` : '';
-    const vt = this.snapTick > 0 ? `,"vt":${Math.max(0, this.snapTick - 3)}` : '';
-    this.ws.send(`{"t":"input","seq":${this.seq++},"mx":${mx},"mz":${mz},"fl":false${aim}${buttons}${vt}}`);
+    const msg = { t: 'input', seq: this.seq++, mx, mz, fl: false };
+    if (ax !== 0 || az !== 0) {
+      msg.ax = ax;
+      msg.az = az;
+    }
+    if (b) msg.b = b;
+    if (this.snapTick > 0) msg.vt = Math.max(0, this.snapTick - 3);
+    this.send(msg);
   }
 
   ping(now) {
     if (!this.online) return;
     const id = this.pingId++;
     this.pendingPing.set(id, now);
-    this.ws.send(JSON.stringify({ t: 'ping', id, ct: now }));
+    this.send({ t: 'ping', id, ct: now });
   }
 
   resetCounters() {
@@ -276,6 +287,7 @@ class Bot {
     this.deathsSeen = 0;
     this.presses = 0;
     this.actingTicks = 0;
+    this.undecodable = 0;
   }
 }
 
@@ -385,13 +397,16 @@ async function main() {
     snapshotsSkippedCongested: c['snap.skipped_congested'] ?? 0,
     tickOverrunSkipped: c['tick.overrun_skipped'] ?? 0,
     strikes: c['conn.strike'] ?? 0,
+    codec: CODEC.name,
+    rates: RATES,
+    undecodable: alive.reduce((n, b) => n + b.undecodable, 0),
   };
 
   if (args.json) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   } else {
     const lines = [
-      `bots ${result.online}/${result.bots} online (disconnected ${result.disconnected}), zone ${ZONE}, spawn spread ${SPREAD} m, ${result.seconds}s measured`,
+      `bots ${result.online}/${result.bots} online (disconnected ${result.disconnected}), zone ${ZONE}, spawn spread ${SPREAD} m, ${result.seconds}s measured, codec ${result.codec}, update rates ${RATES ? 'on' : 'off'}`,
       `lines        ${result.lines.map((l) => `${l.zone}#${l.line}:${l.players}p/${l.enemies}e`).join(' ')}`,
       `tick ms      p50 ${fmt(result.tickMs.p50, 3)}  p90 ${fmt(result.tickMs.p90, 3)}  p99 ${fmt(result.tickMs.p99, 3)}  max ${fmt(result.tickMs.max, 3)}  (budget ${fmt(TICK_MS)} ms; p99 uses ${fmt(result.tickBudgetUsedP99 * 100, 1)}%)`,
       `  sim ms     p50 ${fmt(result.simMs.p50, 3)}  p99 ${fmt(result.simMs.p99, 3)}  max ${fmt(result.simMs.max, 3)}`,
@@ -405,7 +420,7 @@ async function main() {
       `combat       ${result.combat.enemiesAlive} enemies alive / ${result.combat.entities} entities; ${fmt(result.combat.hitsPerS, 1)} hits/s, ${fmt(result.combat.killsPerS, 1)} kills/s, ${fmt(result.combat.skillStartsPerS, 1)} skill starts/s, ${fmt(result.combat.enemiesSpawnedPerS, 1)} spawns/s, ${result.combat.playerDeaths} player deaths`,
       `             bots fighting ${fmt(result.combat.botsInCombatPct, 0)}% of ticks, own hits seen ${fmt(result.combat.ownHitsSeenPerBotPerS)}/s per bot, lag-comp clamps ${result.combat.lagcompClamped}, stale view claims ${result.combat.viewBehind}`,
       `rtt ms       p50 ${fmt(result.rttMs.p50)}  p99 ${fmt(result.rttMs.p99)} (loopback, includes generator queueing; server ws-ping p50 ${fmt(result.rttMs.serverProbeP50)})`,
-      `anomalies    overflow ${result.inputs.overflow}, stale ${result.inputs.stale}, congested skips ${result.snapshotsSkippedCongested}, overrun ticks ${result.tickOverrunSkipped}, strikes ${result.strikes}`,
+      `anomalies    overflow ${result.inputs.overflow}, stale ${result.inputs.stale}, congested skips ${result.snapshotsSkippedCongested}, overrun ticks ${result.tickOverrunSkipped}, strikes ${result.strikes}, undecodable ${result.undecodable}`,
       `generator    cpu ${fmt(result.generatorCpuPercent, 1)}% of one core`,
     ];
     process.stdout.write(lines.join('\n') + '\n');

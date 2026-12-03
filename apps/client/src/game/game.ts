@@ -26,12 +26,14 @@ import type { Gfx } from '../render/renderer';
 import type { Scenery } from '../render/scenery';
 import { createVfx, type Vfx, type VfxContext } from '../render/vfx';
 import { createCombatHud, type CombatHud, type EnemyBarInfo } from '../ui/combat-hud';
+import { preloadHudFonts } from '../ui/fonts';
 import { createDamageNumbers, type DamageNumbers, type Projector } from '../ui/damage-numbers';
 import type { Hud } from '../ui/hud';
 import { CooldownTracker } from '../ui/cooldown-tracker';
 import { createScreenFlash, type ScreenFlash } from '../ui/screen-flash';
-import { t } from '../ui/strings';
+import { t, type StringKey } from '../ui/strings';
 import { PLAYER_SPAWN, WaveSpawner } from './arena';
+import { LocalAutoplay } from './autoplay';
 import type { CameraHint, FollowCamera } from './camera';
 import {
   COMBAT_SLOTS,
@@ -44,6 +46,8 @@ import { combatTexts } from './combat-text';
 import { installDevHook, type GameStats } from './dev-hook';
 import { BODY_HEIGHT, EntityPresenter } from './entities';
 import { HitFeel } from './hitfeel';
+import { linkState, type LinkState } from './online';
+import { OptimisticActions } from './optimistic';
 import { EdgeLatch, FixedStepClock } from './sim-clock';
 
 export interface GameDeps {
@@ -68,6 +72,12 @@ const TEXT_LIFT = 0.15;
 const MUTE_STORAGE_KEY = 'xianmi.muted';
 const UI_MAX_DT = 0.1;
 const ENGAGE_RADIUS = 10;
+const LINK_TEXT: Record<LinkState, StringKey> = {
+  connecting: 'netConnecting',
+  reconnecting: 'netReconnecting',
+  online: 'netOnline',
+  offline: 'netOffline',
+};
 
 type Aim =
   | { kind: 'none' }
@@ -100,13 +110,14 @@ function storeMute(muted: boolean): void {
 export class Game {
   private readonly world: CombatWorld;
   private playerId: EntityId;
+  private readonly localPlayerId: EntityId;
   private readonly clock = new FixedStepClock(MOVEMENT_DT);
   private readonly flightLatch = new EdgeLatch();
   private readonly buttons = new CombatButtonLatch();
   private readonly inputs = new Map<EntityId, CombatInput>();
   private readonly presenter: EntityPresenter;
   private readonly hitfeel: HitFeel;
-  private readonly spawner: WaveSpawner | null;
+  private spawner: WaveSpawner | null;
   private readonly vfx: Vfx;
   private readonly sfx: Sfx;
   private readonly floats: DamageNumbers;
@@ -114,6 +125,8 @@ export class Game {
   private readonly screenFlash: ScreenFlash;
   private readonly injected: CombatEvent[] = [];
   private readonly heavenCallCooldown = new CooldownTracker();
+  private readonly localAutoplay = new LocalAutoplay();
+  private readonly optimistic = new OptimisticActions();
   private readonly cleanup: Array<() => void> = [];
 
   private readonly stats: GameStats = {
@@ -139,8 +152,12 @@ export class Game {
   private wasAirborne = false;
   private couldFight = true;
   private netFrame: NetFrame | undefined;
-  private netTickOffset = 0;
+  private readonly tickOffset = { local: 0, net: 0 };
   private presentTick = 0;
+  private link: LinkState | undefined;
+  private everOnline = false;
+  private offlineSeconds = 0;
+  private autoplayShown = false;
   private readonly remoteById = new Map<EntityId, RemoteView>();
 
   private readonly cameraTarget = new Vector3();
@@ -161,6 +178,7 @@ export class Game {
       walkable: PLATEAU_WALKABLE,
     });
     this.playerId = spawnPlayer(this.world, PLAYER_SPAWN);
+    this.localPlayerId = this.playerId;
     this.spawner =
       arenaEnabledByUrl() && !deps.net ? new WaveSpawner(this.world.options.seed) : null;
     this.presenter = new EntityPresenter(scene, player, () => this.playerId);
@@ -177,6 +195,7 @@ export class Game {
     this.sfx.setMuted(readStoredMute());
     this.floats = createDamageNumbers(container, { reducedMotion });
     this.combatHud = createCombatHud(container);
+    void preloadHudFonts();
     this.vfxContext = { positionOf: this.presenter.positionOf };
     this.listener.yaw = camera.yaw;
     this.sfxContext = {
@@ -249,6 +268,52 @@ export class Game {
     this.combatHud.toast(t(muted ? 'muted' : 'unmuted'));
   }
 
+  private toggleAutoplay(): void {
+    const net = this.deps.net;
+    if (net && this.link === 'online' && this.netFrame) {
+      net.setAutoplay(!this.netFrame.autoplay);
+      return;
+    }
+    if (net && this.everOnline && this.link !== 'offline') return;
+    if (this.localAutoplay.on) this.localAutoplay.stop();
+    else this.localAutoplay.start(this.world, this.playerId);
+  }
+
+  private autoplayActive(): boolean {
+    const frame = this.netFrame;
+    return frame && this.link === 'online' ? frame.autoplay : this.localAutoplay.on;
+  }
+
+  private updateLink(dt: number): void {
+    const net = this.deps.net;
+    if (!net) return;
+    const online = net.online;
+    this.offlineSeconds = online ? 0 : this.offlineSeconds + dt;
+    const next = linkState(net.client.status, online, this.everOnline, this.offlineSeconds);
+    if (next === this.link) return;
+    this.link = next;
+    if (next === 'online') this.localAutoplay.stop();
+    if (next === 'offline') this.fallBackToLocal();
+    this.combatHud.setNetStatus({ tone: next, text: t(LINK_TEXT[next]) });
+  }
+
+  private fallBackToLocal(): void {
+    const last = this.netFrame?.self.movement;
+    this.netFrame = undefined;
+    this.remoteById.clear();
+    this.optimistic.reset();
+    if (!this.spawner && arenaEnabledByUrl()) {
+      this.spawner = new WaveSpawner(this.world.options.seed);
+    }
+    if (this.playerId === this.localPlayerId) return;
+    spawnPlayer(this.world, {
+      id: this.localPlayerId,
+      x: last?.x ?? PLAYER_SPAWN.x,
+      z: last?.z ?? PLAYER_SPAWN.z,
+    });
+    this.adoptPlayer(this.localPlayerId);
+  }
+
   private resumeClock(): void {
     this.resync = true;
     this.clock.reset();
@@ -263,6 +328,7 @@ export class Game {
     const frameDt = Math.min(realDt, this.clock.maxFrameDt);
     this.stats.frames++;
 
+    this.updateLink(Math.min(realDt, UI_MAX_DT));
     const frame = this.deps.input.poll();
     this.stats.lastInput = frame;
     this.readInput(frame);
@@ -277,6 +343,7 @@ export class Game {
   private readInput(f: InputFrame): void {
     const yaw = this.deps.camera.yaw;
     if (f.toggleFlight) this.flightLatch.press();
+    if (f.toggleAutoplay) this.toggleAutoplay();
     this.buttons.press(f.combat);
     const move = screenToWorld(f.moveX, f.moveY, yaw);
     this.moveX = move.x;
@@ -316,14 +383,42 @@ export class Game {
 
   private tick(): number {
     const net = this.deps.net;
-    return (net?.online ? this.tickOnline(net) : undefined) ?? this.tickLocal();
+    if (!net || this.link === 'offline' || !this.everOnline) {
+      if (net?.online) return this.tickOnline(net) ?? this.tickLocal();
+      return this.tickLocal();
+    }
+    return this.tickOnline(net) ?? this.tickHold();
+  }
+
+  private tickHold(): number {
+    this.buttons.consume();
+    this.flightLatch.consume();
+    return 0;
+  }
+
+  private nextPresentTick(source: number, key: keyof Game['tickOffset']): number {
+    let tick = source + this.tickOffset[key];
+    if (tick <= this.presentTick) {
+      this.tickOffset[key] = this.presentTick + 1 - source;
+      tick = this.presentTick + 1;
+    }
+    this.presentTick = tick;
+    return tick;
   }
 
   private tickOnline(net: NetSession): number | undefined {
-    const aim = this.aimFor(this.netFrame?.self);
+    const previous = this.netFrame;
+    const aim = this.aimFor(previous?.self);
     const pressed = this.buttons.consume();
+    const pressedAny = COMBAT_SLOTS.some((slot) => pressed[slot]);
+    const optimistic = !(previous?.autoplay ?? net.autoplay);
+    const hold = optimistic && !pressedAny && this.optimistic.holdsMovement();
     const frame = net.tick({
-      move: { moveX: this.moveX, moveZ: this.moveZ, toggleFlight: this.flightLatch.consume() },
+      move: {
+        moveX: hold ? 0 : this.moveX,
+        moveZ: hold ? 0 : this.moveZ,
+        toggleFlight: this.flightLatch.consume(),
+      },
       aimX: aim.x,
       aimZ: aim.z,
       pressed,
@@ -331,24 +426,42 @@ export class Game {
     if (!frame) return undefined;
     for (const slot of COMBAT_SLOTS) if (pressed[slot]) this.stats.pressed[slot]++;
     if (frame.self.id !== this.playerId) this.adoptPlayer(frame.self.id);
+    this.everOnline = true;
     this.netFrame = frame;
     this.remoteById.clear();
     for (const r of frame.remotes) this.remoteById.set(r.id, r);
-
-    let tick = frame.tick + this.netTickOffset;
-    if (tick <= this.presentTick) {
-      this.netTickOffset = this.presentTick + 1 - frame.tick;
-      tick = this.presentTick + 1;
-    }
-    this.presentTick = tick;
+    const tick = this.nextPresentTick(frame.tick, 'net');
 
     const events = this.injected.length
       ? [...frame.events, ...this.injected.splice(0)]
       : frame.events;
-    this.presenter.afterTick(frame.views, tick, events);
+    let views = frame.views;
+    let shown: readonly CombatEvent[] = events;
+    if (frame.autoplay) {
+      this.optimistic.reset();
+    } else {
+      const local = this.optimistic.update(
+        {
+          frameTick: frame.tick,
+          selfTick: frame.selfTick,
+          confirmedTick: net.lastSnapshotTick,
+          self: frame.self,
+          pressed,
+          aimX: aim.x,
+          aimZ: aim.z,
+          moveX: this.moveX,
+          moveZ: this.moveZ,
+          targets: frame.remotes,
+        },
+        events,
+      );
+      if (local.self !== frame.self) views = [local.self, ...frame.remotes];
+      shown = local.events;
+    }
+    this.presenter.afterTick(views, tick, events);
     this.hitfeel.onTick(events, tick * MOVEMENT_DT, this.playerId);
-    this.vfx.onEvents(events, this.vfxContext);
-    this.sfx.onEvents(events, this.sfxContext);
+    this.vfx.onEvents(shown, this.vfxContext);
+    this.sfx.onEvents(shown, this.sfxContext);
     this.spawnCombatText(events);
     this.updateOnline(frame, events);
 
@@ -360,6 +473,7 @@ export class Game {
 
   private adoptPlayer(id: EntityId): void {
     this.hitfeel.forget(this.playerId);
+    this.optimistic.reset();
     this.playerId = id;
     this.sfxContext.self = id;
     this.respawnIn = null;
@@ -385,6 +499,7 @@ export class Game {
         this.combatHud.banner(t('defeated'), ONLINE_RESPAWN_BANNER, 'defeat');
       } else if (e.type === 'spawn' && e.id === this.playerId) {
         this.hitfeel.forget(this.playerId);
+        this.optimistic.reset();
         this.deps.camera.snap();
       }
     }
@@ -398,19 +513,21 @@ export class Game {
     const aim = this.aimFor(player);
     const pressed = this.buttons.consume();
     for (const slot of COMBAT_SLOTS) if (pressed[slot]) this.stats.pressed[slot]++;
-    this.inputs.set(this.playerId, {
+    const manual: CombatInput = {
       move: { moveX: this.moveX, moveZ: this.moveZ, toggleFlight: this.flightLatch.consume() },
       aimX: aim.x,
       aimZ: aim.z,
       pressed,
-    });
+    };
+    this.inputs.set(this.playerId, this.localAutoplay.input(world, this.playerId, manual));
 
     const events = stepCombat(world, this.inputs);
+    this.localAutoplay.onEvents(events, this.playerId);
     if (this.injected.length) events.push(...this.injected.splice(0));
 
-    this.presentTick = world.tick;
-    this.presenter.afterTick(getEntities(world), world.tick, events);
-    this.hitfeel.onTick(events, world.tick * MOVEMENT_DT, this.playerId);
+    const tick = this.nextPresentTick(world.tick, 'local');
+    this.presenter.afterTick(getEntities(world), tick, events);
+    this.hitfeel.onTick(events, tick * MOVEMENT_DT, this.playerId);
     this.vfx.onEvents(events, this.vfxContext);
     this.sfx.onEvents(events, this.sfxContext);
     this.spawnCombatText(events);
@@ -533,6 +650,7 @@ export class Game {
       this.enemyBars(),
     );
     this.screenFlash.update(uiDt);
+    this.syncAutoplay();
 
     this.syncControls(view);
 
@@ -604,6 +722,16 @@ export class Game {
     return bars;
   }
 
+  private syncAutoplay(): void {
+    const on = this.autoplayActive();
+    if (on === this.autoplayShown) return;
+    if (this.autoplayShown) this.combatHud.toast(t('autoplayOff'));
+    this.autoplayShown = on;
+    const hint = this.deps.quality.isTouch ? 'autoplayHintTouch' : 'autoplayHintKeys';
+    this.combatHud.setAutoplay({ on, hint: t(hint) });
+    this.deps.input.setAutoplay?.(on);
+  }
+
   private syncControls(view: CombatEntityView | undefined): void {
     const input = this.deps.input;
     const airborne = view ? isAirborne(view.movement.mode) : false;
@@ -626,6 +754,11 @@ export class Game {
         world: this.world,
         views: () => this.netFrame?.views ?? getEntities(this.world),
         online: () => this.netFrame !== undefined,
+        link: () => this.link,
+        autoplay: () => this.autoplayActive(),
+        toggleAutoplay: () => this.toggleAutoplay(),
+        optimistic: this.optimistic.counts,
+        presentedSelf: () => this.presenter.get(this.playerId)?.latest,
         camera: this.deps.camera,
         stats: this.stats,
         playerId: () => this.playerId,

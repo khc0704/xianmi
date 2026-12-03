@@ -45,7 +45,7 @@ function findLip(): { at: Vector3; flow: Vector3; halfWidth: number } {
 }
 
 const FALL_TIME = 3.6;
-const LAUNCH_SPEED = 2.4;
+const LAUNCH_SPEED = 3.2;
 
 function sheetGeometry(at: Vector3, flow: Vector3, halfWidth: number): BufferGeometry {
   const side = new Vector3(-flow.z, 0, flow.x);
@@ -95,13 +95,13 @@ function sheetMaterial(): MeshStandardNodeMaterial {
   const streak = surfaceNoiseAt(vec2(across.mul(2.2), fall.mul(0.45).sub(time.mul(0.32))), 'g');
   const fine = surfaceNoiseAt(vec2(across.mul(5), fall.mul(1.6).sub(time.mul(0.9))), 'b');
   const foam = smoothstep(0.3, 0.7, streak.mul(0.7).add(fine.mul(0.3)));
-  const whiten = foam.mul(0.75).add(fall.mul(0.6)).clamp(0, 1);
+  const whiten = foam.mul(0.6).add(fall.mul(0.5)).clamp(0, 1);
   m.colorNode = mix(surfaceColor('water'), surfaceColor('foam'), whiten);
   m.roughnessNode = float(0.3);
   m.metalnessNode = float(0);
   const edges = smoothstep(0, 0.2, across).mul(float(1).sub(smoothstep(0.8, 1, across)));
   const bottom = float(1).sub(smoothstep(0.55, 1, fall));
-  m.opacityNode = edges.mul(mix(float(0.35), float(0.95), foam)).mul(bottom).mul(smoothstep(0, 0.02, fall).mul(0.5).add(0.5));
+  m.opacityNode = edges.mul(mix(float(0.55), float(1), foam)).mul(bottom);
   applyTransparentMRT(m);
   return m;
 }
@@ -114,15 +114,17 @@ function mistGeometry(at: Vector3, flow: Vector3): BufferGeometry {
   const seeds: number[] = [];
   const idx: number[] = [];
   const puffs: [number, number][] = [];
-  for (let i = 0; i < 4; i++) puffs.push([0.15 + r() * 0.25, 1.4 + r() * 1.2]);
+  for (let i = 0; i < 4; i++) puffs.push([0.12 + r() * 0.2, 1.6 + r() * 1.4]);
   for (let i = 0; i < 8; i++) puffs.push([0.55 + r() * 0.45, 7 + r() * 7]);
+  for (let i = 0; i < 3; i++) puffs.push([-(0.2 + r() * 0.3), 4 + r() * 2.5]);
   let max = 0;
   puffs.forEach(([t, size], i) => {
-    const tau = t * FALL_TIME;
+    const plume = t < 0;
+    const tau = Math.abs(t) * FALL_TIME;
     const c = at.clone().addScaledVector(flow, LAUNCH_SPEED * tau + (r() - 0.5) * 3);
     c.x += (r() - 0.5) * 3;
     c.z += (r() - 0.5) * 3;
-    c.y = 0.03 - 4.9 * tau * tau + (r() - 0.5) * 2;
+    c.y = plume ? 1.5 + r() * 2.5 : 0.03 - 4.9 * tau * tau + (r() - 0.5) * 2;
     max = Math.max(max, size);
     const seed = r();
     for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
@@ -162,7 +164,7 @@ function mistMaterial(): MeshBasicNodeMaterial {
   const d = length(corner);
   const falloff = float(1).sub(smoothstep(0.2, 1, d));
   const billow = surfaceNoiseAt(corner.mul(0.35).add(vec2(seed.mul(3.1), time.mul(0.03))), 'r');
-  m.colorNode = colorUniform(worldColor('cloud'));
+  m.colorNode = mix(colorUniform(worldColor('cloudShade')), colorUniform(worldColor('cloud')), smoothstep(-1, 0.6, corner.y));
   m.opacityNode = falloff.mul(falloff).mul(smoothstep(0.25, 0.75, billow)).mul(0.75);
   applyTransparentMRT(m);
   return m;

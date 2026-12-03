@@ -1,7 +1,7 @@
 // Cultivator (修士) model: skinned body in white / azure robes with gold trim, hair crown, sword + scabbard.
 // Owner: technical artist #2 (creatures). See docs/tech/creatures.md §5.
 import { LatheGeometry, Quaternion, TorusGeometry, Vector2, Vector3, type BufferGeometry, type MeshStandardNodeMaterial } from 'three/webgpu';
-import { float, mix, smoothstep } from 'three/tsl';
+import { float, mix, smoothstep, step } from 'three/tsl';
 import {
   ellipsoid,
   joinPlain,
@@ -88,7 +88,7 @@ export const HAND_SOCKET: Vec3 = [0, -0.075, 0.01];
 export const BACK_SOCKET = { at: [-0.15, 0.24, -0.15] as Vec3, dir: [0.42, -0.9, -0.02] as Vec3 };
 export const BLADE = { base: 0.34, tip: 0.98 };
 
-const S = {
+export const CULTIVATOR_PALETTE = {
   robe: { color: '#eef1f2', rough: 0.72, aux: 1 },
   robeShade: { color: '#dfe6ea', rough: 0.75, aux: 1 },
   azure: { color: '#5fa6e0', rough: 0.55, aux: 1 },
@@ -104,6 +104,8 @@ const S = {
   grip: { color: '#1b2f47', rough: 0.6 },
 } satisfies Record<string, Surface>;
 
+const S = CULTIVATOR_PALETTE;
+
 const smoothstepN = (e0: number, e1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -118,7 +120,7 @@ function lapel(p: Vector3, n: Vector3, base: Surface): Surface {
   return base;
 }
 
-function ring(at: Vec3, toward: Vec3, radius: number, thickness: number): BufferGeometry {
+export function ring(at: Vec3, toward: Vec3, radius: number, thickness: number): BufferGeometry {
   const g = new TorusGeometry(radius, thickness, 6, 20);
   g.deleteAttribute('uv');
   const axis = new Vector3(toward[0] - at[0], toward[1] - at[1], toward[2] - at[2]).normalize();
@@ -350,7 +352,8 @@ export function createCultivatorMaterial(): MeshStandardNodeMaterial {
     height: 1.85,
     dissolveScale: 2,
     surface: (i, b) => {
-      const cloth = i.surf.w;
+      const cloth = i.surf.w.max(0);
+      const blade = step(i.surf.w, -0.5);
       const weave = triplanar(i.p, i.n, 9, 0.3);
       const folds = triplanar(i.p, i.n, 2.6, 0.6);
       const shade = mix(float(1), mix(float(0.9), float(1.04), folds.g).mul(mix(float(0.97), float(1.02), weave.b)), cloth);
@@ -359,6 +362,7 @@ export function createCultivatorMaterial(): MeshStandardNodeMaterial {
         ...b,
         albedo: b.albedo.mul(shade).mul(hemShade),
         roughness: b.roughness.add(weave.b.sub(0.5).mul(0.12).mul(cloth)),
+        emissive: b.emissive.mul(mix(float(1), i.glow.z, blade)),
       };
     },
   });

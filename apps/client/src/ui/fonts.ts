@@ -1,7 +1,7 @@
 import { STRINGS } from './strings';
 
 export const HUD_FACES: readonly string[] = [
-  '700 16px "LXGW WenKai TC"',
+  '700 16px "Xianmi HUD Kai"',
   '700 16px "Noto Serif TC"',
   '900 16px "Noto Serif TC"',
 ];

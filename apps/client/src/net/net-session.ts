@@ -204,6 +204,7 @@ export class NetSession {
     this.remoteTick = undefined;
     this.lastSnapshotTick = -1;
     this.remotes.clear();
+    this.remotes.ticksPerSnapshot = Math.max(1, Math.round(w.tickRate / w.snapshotRate));
     this.autoplayTrack.clear();
     this.autoplayOn = false;
     this.queued.clear();
@@ -236,7 +237,7 @@ export class NetSession {
       this.corrections.last = r.distance;
       this.corrections.max = Math.max(this.corrections.max, r.distance);
     }
-    this.remotes.snapshot(s.tick, s.ents, s.cs);
+    this.remotes.snapshot(s.tick, s.ents, s.cs, s.rt);
   }
 
   private trackAutoplay(s: SnapshotMsg, selfId: EntityId): boolean {

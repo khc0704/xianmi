@@ -6,7 +6,14 @@ import {
   type MovementState,
   type Team,
 } from '@xianmi/shared';
-import { combatFieldsAt, type CombatView, type EntityEnter, type EntityView } from '@xianmi/shared/protocol';
+import {
+  combatFieldsAt,
+  isUpdateDue,
+  type CombatView,
+  type EntityEnter,
+  type EntityView,
+  type UpdateRate,
+} from '@xianmi/shared/protocol';
 
 export interface RemoteView extends CombatEntityView {
   handle: number;
@@ -44,11 +51,14 @@ interface Remote {
   lastSnapshotTick: number;
   leaveTick: number;
   cutTick: number;
+  every: number;
+  delay: number;
 }
 
 export interface RemoteEntitiesOptions {
   maxSamples: number;
   maxExtrapolationTicks: number;
+  delaySlewPerSample: number;
 }
 
 export type Hostility = (remote: CombatEntityView) => boolean;
@@ -70,9 +80,10 @@ export class RemoteEntities {
   private readonly byHandle = new Map<number, Remote>();
   private readonly opts: RemoteEntitiesOptions;
   hostility: Hostility = (r) => r.team === 'enemy';
+  ticksPerSnapshot = 2;
 
   constructor(opts: Partial<RemoteEntitiesOptions> = {}) {
-    this.opts = { maxSamples: 64, maxExtrapolationTicks: 3, ...opts };
+    this.opts = { maxSamples: 64, maxExtrapolationTicks: 3, delaySlewPerSample: 0.1, ...opts };
   }
 
   get size(): number {
@@ -101,6 +112,8 @@ export class RemoteEntities {
         lastSnapshotTick: tick,
         leaveTick: NEVER,
         cutTick: NEVER,
+        every: 1,
+        delay: 0,
       });
     }
   }
@@ -117,7 +130,13 @@ export class RemoteEntities {
     if (r) r.cutTick = tick;
   }
 
-  snapshot(tick: number, views: readonly EntityView[], combat: readonly CombatView[] = []): void {
+  snapshot(tick: number, views: readonly EntityView[], combat: readonly CombatView[] = [], rates: readonly UpdateRate[] = []): void {
+    for (const rate of rates) {
+      const r = this.byHandle.get(rate.h);
+      if (!r) continue;
+      r.every = rate.every;
+      if (r.samples.length <= 1) r.delay = (rate.every - 1) * this.ticksPerSnapshot;
+    }
     for (const c of combat) {
       const r = this.byHandle.get(c.h);
       if (!r || r.leaveTick !== NEVER) continue;
@@ -136,6 +155,7 @@ export class RemoteEntities {
     }
     for (const r of this.byHandle.values()) {
       if (r.lastSnapshotTick === tick || r.leaveTick !== NEVER) continue;
+      if (!isUpdateDue(tick, this.ticksPerSnapshot, r.handle, r.every)) continue;
       r.lastSnapshotTick = tick;
       const last = r.samples[r.samples.length - 1];
       if (!last || last.tick >= tick) continue;
@@ -147,18 +167,26 @@ export class RemoteEntities {
   sample(renderTick: number): RemoteView[] {
     const out: RemoteView[] = [];
     for (const [h, r] of this.byHandle) {
-      if (renderTick >= r.leaveTick) {
+      const t = renderTick - this.easeDelay(r);
+      if (t >= r.leaveTick) {
         this.byHandle.delete(h);
         continue;
       }
       const s = r.samples;
-      while (s.length >= 2 && s[1]!.tick <= renderTick) s.shift();
+      while (s.length >= 2 && s[1]!.tick <= t) s.shift();
       const c = r.combat;
-      while (c.length >= 2 && c[1]!.tick <= renderTick) c.shift();
+      while (c.length >= 2 && c[1]!.tick <= t) c.shift();
       if (s.length === 0) continue;
-      out.push(this.viewAt(r, renderTick));
+      out.push(this.viewAt(r, t));
     }
     return out;
+  }
+
+  private easeDelay(r: Remote): number {
+    const target = (r.every - 1) * this.ticksPerSnapshot;
+    const step = this.opts.delaySlewPerSample;
+    r.delay = r.delay < target ? Math.min(target, r.delay + step) : Math.max(target, r.delay - step);
+    return r.delay;
   }
 
   private push(r: Remote, sample: Sample): void {

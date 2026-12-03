@@ -2,7 +2,7 @@ import {
   NO_RECONNECT_CODES,
   PROTOCOL_VERSION,
   encodeInput,
-  jsonCodec,
+  binaryCodec,
   validateS2C,
   type C2SMessage,
   type ClientInput,
@@ -93,7 +93,7 @@ export class NetClient {
   private wantOpen = false;
 
   constructor(private readonly opts: NetClientOptions) {
-    this.codec = opts.codec ?? jsonCodec;
+    this.codec = opts.codec ?? binaryCodec;
     this.socketFactory = opts.socketFactory ?? browserSocketFactory;
     this.timers = opts.timers ?? browserTimers;
     this.reconnectPolicy = opts.reconnect === undefined ? DEFAULT_RECONNECT : opts.reconnect;

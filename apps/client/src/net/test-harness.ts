@@ -22,12 +22,14 @@ import {
   combatViewsEqual,
   cooldownTicks,
   decodeInput,
+  binaryCodec,
   jsonCodec,
   pressedFromBits,
   quantizeView,
   toNetEvent,
   validateC2S,
   viewsEqual,
+  type Codec,
   type CombatView,
   type DecodedInput,
   type EntityView,
@@ -180,6 +182,8 @@ export class FakeServer {
   };
   resumeToken = 'a'.repeat(32);
   private socket: FakeSocket | undefined;
+  private codec: Codec = jsonCodec;
+  bytesDown = 0;
   private readonly replicas = new Map<EntityId, Replica>();
   private nextHandle = 3;
   private pendingEvents: NetEvent[] = [];
@@ -255,8 +259,11 @@ export class FakeServer {
   }
 
   receive(s: FakeSocket, data: unknown): void {
-    if (s !== this.socket || typeof data !== 'string') return;
-    const r = validateC2S(jsonCodec.decode(data));
+    if (s !== this.socket) return;
+    if (typeof data === 'string') this.codec = jsonCodec;
+    else if (data instanceof Uint8Array) this.codec = binaryCodec;
+    else return;
+    const r = validateC2S(this.codec.decode(data));
     if (!r.ok) throw new Error(`fake server got an invalid message: ${r.reason}`);
     const m = r.msg;
     if (m.t === 'hello') {
@@ -309,7 +316,9 @@ export class FakeServer {
   }
 
   private send(s: FakeSocket, msg: S2CMessage): void {
-    const frame = jsonCodec.encode(msg);
+    const encoded = this.codec.encode(msg);
+    this.bytesDown += typeof encoded === 'string' ? encoded.length : encoded.byteLength;
+    const frame = typeof encoded === 'string' ? encoded : encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
     s.down.deliver(() => {
       if (s.readyState === 1) s.onmessage?.({ data: frame });
     });

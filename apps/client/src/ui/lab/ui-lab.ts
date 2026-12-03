@@ -22,7 +22,7 @@ const hpBefore = Number(params.get('hpFrom') ?? hp + 140);
 const frozenAt = Number(params.get('freeze') ?? NaN);
 const hpDropAt = Number.isFinite(frozenAt) ? frozenAt - 0.45 : 0.55;
 
-const enemies: EnemyBarInfo[] = [
+const allEnemies: EnemyBarInfo[] = [
   { id: 'a', kind: 'inkling', hp: 96, maxHp: 160, marks: 1, dying: false },
   { id: 'b', kind: 'inkling', hp: 40, maxHp: 160, marks: 3, dying: false },
   {
@@ -66,6 +66,7 @@ const enemies: EnemyBarInfo[] = [
     hostile: false,
   },
 ];
+const enemies = allEnemies.filter((e) => params.get('names') !== '0' || !e.name);
 const anchors: Record<string, [number, number]> = {
   a: [0.24, 0.5],
   b: [0.38, 0.44],
