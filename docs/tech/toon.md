@@ -2,7 +2,8 @@
 
 > 負責：技術美術 #5。交接狀態見 `docs/handoff/ta-toon.md`。方向：D-057（角色二次元、場景寫實），D-055（ACES）。
 > 程式：`apps/client/src/render/toon-material.ts`（材質、光照、描邊、ACES 補償、參數）、`toon-assets.ts`（glTF → 卡通幾何）、
-> `toon-tone.ts`（ACES 正反算的 CPU 版與測試）、`toon-lookdev.ts`（只給 lookdev 的靜態樣本載入）。
+> `toon-tone.ts`（ACES 正反算的 CPU 版與測試）、`toon-spring.ts`（馬尾彈簧骨鏈）、`toon-lookdev.ts`（只給 lookdev 的靜態樣本載入）。
+> 怪物、NPC 共用光照模型的介面見 §12。
 
 ## 1. 原則
 
@@ -40,6 +41,8 @@
 | 頭髮法線 | 往描邊法線方向平滑 60%（`TOON_HAIR_SMOOTHING`），讓髮束的明暗成塊，不會一條一條碎掉 |
 | `material.color` | 乘在底色上（每頂點 `color`） |
 | LOD1 | 沒有描邊資料也行；LOD1 不建描邊 |
+| `toon_face` 的 `occlusionTexture`（R 通道，256–512²，TEXCOORD_0）＋ `material.extras.faceSdfAxisU` | 臉部陰影門檻圖（§10）。**算進 6 張貼圖上限**（lead-anime 用 5 張）。沒有貼圖就維持橢球法線＋往相機偏的臉光；有貼圖沒給 `faceSdfAxisU` 會警告並當 0.5 |
+| 骨頭 `hair_1 → hair_2 → hair_3`（`hair` 底下，靜止姿勢的世界旋轉 = 單位） | 馬尾彈簧骨鏈（§13）。三根缺任何一根就不模擬，馬尾照舊只跟著 `hair` 走 |
 
 ## 4. 光照模型（`ToonLightingModel` → `surfaceShading`）
 
@@ -48,15 +51,21 @@ three r187 的 `LightsNode` 會對每盞直射光呼叫 `direct()`。第一盞 `
 
 - **天光**：`material.normalNode` 在 `ambientFlatten`（0.75）的比例下往上方向拉平，所以半球光幾乎是一個平的顏色，不會在臉上照出立體感。
 - **主光方向**：真實太陽方向加上「朝相機的水平向量 × `keyToCamera`（0.55）」再正規化。鏡頭固定在南方往北看，太陽在西北偏後，
-  照真實方向的話角色正面幾乎都在陰影裡；往相機偏，正面就保持亮面，背光側仍有陰影。臉用 `faceToCamera`（1.25），偏更多。
+  照真實方向的話角色正面幾乎都在陰影裡；往相機偏，正面就保持亮面，背光側仍有陰影。臉用 `faceToCamera`（1.25），偏更多；
+  有 SDF 臉部陰影時改用 `faceSdfToCamera`（2.5，§10）。
 - **兩階明暗**：`lit = smoothstep(edge − soft, edge + soft, N·key) × smoothstep(0.2, 0.8, 陰影可見度)`；
   `tone = mix(shade, 1, lit)`。陰影貼圖只決定「在不在影子裡」，不會在角色身上畫出鋸齒。
+  臉有 SDF 門檻圖時，臉群組的 `smoothstep(N·key)` 換成門檻圖的結果（§10），其餘（投影、交界色、陰影色調）不變。
 - **自陰影**：`receivedShadowPositionNode = positionWorld + towardSun × selfShadowDepth`（0.6 m），等於只對角色加大深度偏移：
   牌坊、樹的陰影照常落在角色身上，但角色自己的手臂、頭髮不會在身上投出低解析度的斑塊。
 - **亮度**：`level = 太陽照度 × mix(shadowFloor, 1, 可見度) + 天光照度`。`shadowFloor`（0.45）讓站在建築陰影裡的角色仍然看得清楚。
 - **交界色**（`bleed` × `terminatorTint`）：明暗交界那一窄條乘上飽和化的陰影色相；皮膚是暖紅的透光感，布料很淡。
-- **邊緣光**：`fresnel = 1 − N·V`，`smoothstep(rimEdge, rimEdge + 0.14)`，偏向亮側與朝上的面（天空那一側）；顏色 = 底色往白偏 45%
+- **邊緣光**：輪廓內側固定**螢幕像素寬**的一圈。`N·V ÷ fwidth(N·V)` 約等於這個像素離輪廓幾個像素，小於 `rimPixels`
+  （1080p 下 3 px，隨畫面高度縮放）就亮；偏向亮側與朝上的面（天空那一側）。顏色 = 底色的色相（除以最大通道）往白偏 30%
   × (0.75 太陽 + 1.5 天光)。40° 俯視下會勾出肩、頭頂、手臂外緣，讓角色跟石地板分開。
+  第一版用 `smoothstep(rimEdge, rimEdge + 0.14, 1 − N·V)`：寬度跟著曲率走，頭頂這種平滑的大弧面會整片亮起來，
+  又往白偏，特寫時就是頭頂一道灰白的「光環」（`screenshots/anime-sample-portrait.png`；`k.rim=0` 就消失，不是描邊也不是資產）。
+  改成像素寬、帶底色色相之後，特寫和遊戲鏡頭的邊都只剩細細一條（`screenshots/toon2/halo-*.png`）。
 - **頭髮光環**：用**視線空間**法線的 y（不是光的半向量），所以光環跟著鏡頭，永遠在頭頂偏前方。中心高度 `ringHeight`（0.42），
   寬約 0.07。髮束繞頭的角度取高頻、小幅（±0.035）雜訊，只讓邊緣有細碎的髮絲感：幅度一旦大於帶寬，光環就會碎成灰色閃電紋（總監審查時退回過）。
   顏色是底色往藍 `(0.42, 0.58, 1)` 偏 62%：深藍黑髮上讀起來是髮色的亮部，不會發灰。
@@ -106,9 +115,10 @@ CPU 版在 `toon-tone.ts`，`toon-tone.test.ts` 驗證反函數、往返誤差 <
 | keyToCamera / faceToCamera | 0.55 / 1.25 | 主光往相機偏的量（身體／臉） |
 | shadowFloor | 0.45 | 在投影裡時太陽光留下的比例 |
 | selfShadowDepth | 0.6 | 角色接收陰影時往太陽偏移的距離（m） |
-| rim / rimEdge | 0.55 / 0.62 | 邊緣光強度／起點 |
+| rim / rimPixels | 0.55 / 3 | 邊緣光強度／寬度（1080p 像素） |
 | hairRing / ringHeight | 0.35 / 0.42 | 光環強度／視線空間高度 |
 | terminatorTint | 0.6 | 交界色總量 |
+| faceSdfSoft / faceSdfToCamera | 0.015 / 2.5 | SDF 臉部陰影交界的柔和度（φ/180 的單位）／有 SDF 時臉的主光往相機偏的量 |
 | toneKeep / toneLimit | 1 / 0.78 | ACES 補償比例／最大顯示亮度 |
 | outlinePixels / outlineMin / outlineMax | 1.5 / 0.0011 / 0.012 | 描邊寬（1080p 像素）與上下限（m） |
 | outlineFadeFar / outlineDarken | 30 / 0.42 | 描邊淡出距離（m）／壓暗量 |
@@ -143,6 +153,9 @@ CPU 版在 `toon-tone.ts`，`toon-tone.test.ts` 驗證反函數、往返誤差 <
 | `vrm=<url>` | 靜態載入 VRoid／glTF 樣本（不蒙皮，依 VRoid 材質名分群組、自動分批到每批 ≤ 6 張貼圖），用來調臉與頭髮 |
 | `measure=1`（`warmup=`、`frames=`） | 依序「無英雄／變體 0／變體 1」各渲染數幀，console 印出每個英雄的 draw call、三角形、毫秒差 |
 | `freeze=1`、`t=<秒>` | 停住動作；載入後先跑 `t` 秒（預設 1.5）讓姿勢進待機 |
+| `move=<m/s>` | 角色左右來回跑（振幅 1.5 m，朝移動方向轉身，跑步動作依速度），看馬尾骨鏈。`freeze=1&move=4&t=1.18` 停在中間全速往左跑 |
+| `spin=<度/秒>` | 原地持續轉身（看轉身時的馬尾、臉部陰影跟著頭轉） |
+| `post.<參數>=` | 改後處理 uniform（`post.ts` 的 `PostKnobs`），例如 `post.characterAo=1` 讓角色照舊吃 GTAO（§14） |
 
 `window.__lookdev.knobs` 可在 console 直接改 uniform。
 
@@ -161,16 +174,116 @@ CPU 版在 `toon-tone.ts`，`toon-tone.test.ts` 驗證反函數、往返誤差 <
 卡通的片段著色沒有 IBL／PMREM 取樣、沒有法線貼圖，比寫實便宜；多出來的是描邊那一次頂點蒙皮（像素很少）。
 6 張貼圖全取樣再選是固定成本，資產用的貼圖越少越便宜（lead-anime 用 4 張）。
 
-## 10. 臉部陰影的提案（還沒做）
+## 10. 臉部陰影（SDF 門檻圖）
 
-現在臉用橢球法線＋往相機偏的主光（`faceToCamera`），結果是臉幾乎永遠全亮、沒有斑塊，但也沒有原神那種「鼻側、顴骨」的造型陰影。
-提案：SDF 臉部陰影貼圖（每張臉一張 256² 灰階，記錄光從正前方轉到側面時每個像素變暗的角度門檻），shader 用頭骨的前方／右方向量
-（從頭骨矩陣算，需要每幀一個 uniform 或從蒙皮矩陣在 shader 裡取）跟光的水平方向比較。需要：角色美術烘 SDF 貼圖（左右對稱只要一張）、
-在 `toon` 屬性或貼圖槽裡留一個位置。成本一次額外取樣。
+沒有門檻圖時，臉用橢球法線＋往相機偏的主光（`faceToCamera`）：臉幾乎永遠全亮、沒有斑塊，但也沒有鼻側、顴骨的造型陰影。
+有門檻圖時改成原神式的 SDF 臉部陰影：
+
+- **合約**（§3）：`toon_face` 的 `occlusionTexture` 的 R 通道（TEXCOORD_0）存門檻 `t`。φ ∈ [0°, 180°] 是太陽相對頭前方的水平角，
+  **往角色左手邊（glTF 靜止姿勢的 +X）量**；`φ / 180 ≤ t` 的像素是亮的。光從右手邊來時，取樣鏡像位置 `u' = 2 · axisU − u`
+  （`extras.faceSdfAxisU` = 臉的左右對稱軸），所以左右對稱的臉只要一張圖。眼白、眼睛一律亮的區域畫 1。
+- **頭的方向**：`character-skinned.ts` 每幀用 Head 骨的世界旋轉 × 靜止姿勢旋轉的反矩陣，算出頭的前方與左方，
+  水平分量寫進 `userData[HEAD_KEY]`（Vector4 `(前.x, 前.z, 左.x, 左.z)`，本體、遠景、描邊共用同一個物件），shader 當物件 uniform 讀。
+  所以低頭、轉頭、翻滾時陰影跟著頭走，不是跟著身體。
+- **shader**（`faceSdfCel`）：主光（已經往相機偏過的 key 方向）投影到水平面，`φ = acos(dir · 前)`，`dir · 左 < 0` 時用鏡像 UV；
+  `lit = smoothstep(φ − faceSdfSoft, φ + faceSdfSoft, t)`。光幾乎正上方（水平分量 0.05–0.2）時淡回全亮，避免方向不穩時閃爍。
+  結果只替換臉群組的 N·L 交界，投影（建築、樹的影子）、交界色、陰影色調都照舊。
+- **主光偏向**：有 SDF 時臉的主光往相機偏 `faceSdfToCamera`（2.5）。遊戲鏡頭在南方往北看、太陽在西北偏後，照真實方向
+  φ 常常超過 90°，臉會有一半以上在陰影裡；偏 2.5 之後主光大致在鏡頭方向附近，臉轉 ±35° 時陰影落在遠離鏡頭那側的臉頰與鼻側，
+  正面朝鏡頭時臉全亮。要更戲劇化就調低（`k.faceSdfToCamera=1`）。
+- **沒有門檻圖**（舊資產、VRM 樣本）：維持 `faceToCamera` 的舊做法，不會變暗。
+- **成本**：本體 shader 多一次貼圖取樣（所有群組都會取樣，結果只用在臉上；比加分支便宜），貼圖數 +1（上限 6，見 §3）。
+  CPU 每個英雄每幀一次四元數乘法。draw 數不變。
+
+測試用的合成門檻圖（從臉頂點的水平角度烘出來）在 scratchpad 的 `ta5/tools/r2test.mjs`，只用來驗證管線，不進 repo；
+正式的圖由角色美術 #6 烘在 `lead-anime.glb` 裡（512²，axisU 0.5）。
 
 ## 11. 已知限制
 
 - 沒有角色自陰影（下巴在脖子上的陰影、瀏海在額頭上的陰影）：陰影貼圖在 medium 約 4 cm／texel，投上去只會是斑塊。建議資產把下巴陰影畫在膚色貼圖上；
-  之後可以考慮螢幕空間的瀏海陰影。
+  之後可以考慮螢幕空間的瀏海陰影。臉頰、鼻側的造型陰影由 SDF 門檻圖負責（§10）。
+- SDF 臉部陰影的深淺取決於臉的陰影色（lead-anime 的 `extras.shade` #F4C8C0 很淡），所以陰影讀起來很輕；要更明顯就把臉的 shade 調深
+  （角色美術 #6 的資產值），或把 `faceSdfToCamera` 調低讓 φ 變大（陰影面積變大）。
+- 馬尾骨鏈沒有碰撞（頭、肩、背）。
 - 淺色頭髮（白、銀）上的光環看不出來：亮度已經接近 `toneLimit`。
 - `lab/enemies.html` 的「hero LOD」計數器數的是名為 `BODY_NAME` 的網格是否可見；卡通的近層外面多包一層 `Group`，所以那個數字會把隱藏的近層也算進去（draw call 數字是對的）。
+
+## 12. 程式介面（怪物、NPC 共用光照模型）
+
+`toon-material.ts` 匯出以下介面，給技術美術 #7 的 `toon-creature.ts` 這類「自己的底色、自己的外觀，但同一套卡通光照」的材質用。
+主角的群組材質（`createToonMaterial`）本身也是用這些組起來的。
+
+| 匯出 | 用途 |
+|---|---|
+| `ToonNodeMaterial` | 抽象基底：開燈、套 ACES 補償（§6）、處理 `emissiveNode`（自發光不吃補償、進 bloom），`mrtNode = toonMRT(emissive)`。子類別實作 `shading()` 回傳 `{ model }` |
+| `ToonLightingModel(shading, base)` | three r187 `LightingModel`：第一盞平行光當太陽，取 `SunSample { color, dir, vis }` 交給 `shading(sun, irradiance)`；其他燈用半蘭伯特加上去 |
+| `type Shading`、`type SunSample` | 上面兩者的型別 |
+| `surfaceShading(base, sun, irradiance, look = groupLook())` | §4 的完整表面光照（兩階明暗、交界色、光環、金屬／光澤、像素寬邊緣光）。`base` = 線性底色 |
+| `interface ToonLook { a, b, shade, keyToCamera, cel? }` | 一種外觀：`a` = (edge, soft, rim, unlit)、`b` = (ring, metal, gloss, bleed)、`shade` = 陰影面乘數（線性）、`keyToCamera` = 主光往相機偏的量；`cel(key, ndl)` 可替換明暗交界（臉部 SDF 就是這樣接的） |
+| `groupLook(faceSdf?)` | 主角的每頂點群組外觀（`toon`／`shade` 屬性＋`TOON_LOOK` uniform）。怪物自己組 `ToonLook`（例如 `vec4(...)` 常數或自己的 uniform） |
+| `flatAmbientNormal()` | 拉平天光用的 `normalNode`（§4） |
+| `toonShadowPosition()` | 只收環境陰影的 `receivedShadowPositionNode`（§4 自陰影） |
+| `toonMRT(glow)` | 後處理 MRT 的 `emissive`（alpha 0 = 不吃 GTAO，§14）。**只在 `renderState.postMRT` 時回傳 MRT，否則 null**：沒有後處理時，材質自己的 MRT 會取代整個片段輸出，什麼都畫不出來（low 畫質曾經整個角色消失） |
+| `outlineExtrusion(scale)` | 描邊外擴：`{ position, shown }`，`position` 給 `positionNode`，`shown`（淡出後的寬度 varying）給 `maskNode` 剔除 |
+| `outlineColor(base)`、`outlineShading(line)` | 描邊顏色（底色壓暗加飽和）與平光照 |
+| `HEAD_KEY`、`FaceSdf` | 臉部 SDF 用的頭方向 userData 鍵與門檻圖描述（§10） |
+| `TOON_KNOBS`、`TOON_LOOK`、`setGroupLook` | 全域參數與主角群組外觀（§7） |
+
+新材質的骨架（怪物版見 `toon-creature.ts`）：
+
+```ts
+class MyToon extends ToonNodeMaterial {
+  constructor() {
+    super();
+    this.normalNode = flatAmbientNormal();
+    this.receivedShadowPositionNode = toonShadowPosition();
+  }
+  protected override shading() {
+    return { model: new ToonLightingModel((sun, irr) => surfaceShading(albedo, sun, irr, myLook), albedo) };
+  }
+}
+```
+
+`toon-material.test.ts` 鎖住「沒有後處理時 `mrtNode` 是 null、有後處理時不是」，防止 low 畫質再出現看不見的角色。
+
+## 13. 馬尾彈簧骨鏈（`toon-spring.ts`）
+
+`hair_1 → hair_2 → hair_3`（§3）存在時，`character-skinned.ts` 建一條 `SpringChain`，在動畫、`hair` 骨都更新完之後
+（`rig.updateMatrixWorld` 之後、掛劍之前）每幀 `update(dt)`。缺任何一根就是 `null`，什麼都不做。
+
+- **模型**：每根骨頭的「尾端」（下一根骨頭的位置；最後一根用自己的長度）是一個世界空間的質點。目標 = 這根骨頭在靜止姿勢下尾端的位置
+  （所以跑步、衝刺、飛行、轉身時 `hair` 和身體的動作都會傳進來）。
+  `a = k²(目標 − p) − 2ζk(v − 目標速度) − drag · v − gravity · ŷ`。
+  drag 是對世界速度的空氣阻力：跑步時尾端往後飄 `≈ drag · 速度 / k²`；ζ 只阻尼相對目標的晃動，停下來不會一直擺。
+- **積分**：子步最長 1/120 s；子步之間目標與骨頭根部從上一幀線性內插，每個子步都做長度約束（PBD 速度修正 `v += Δp / h`）。
+  這樣 20、60、144 fps 的結果差不到 3 cm（`toon-spring.test.ts`）。
+- **限制**：每根偏離靜止方向最多 `maxAngle`（1 rad）；尾端離目標超過 1.5 m（傳送、重生）直接重設；`dt` 最多算 0.1 s。
+- **寫回**：把「靜止方向 → 模擬方向」的世界旋轉換回父骨空間乘在靜止旋轉上，再更新這根骨頭的矩陣，下一根就從新位置開始。
+
+`PONYTAIL` 參數：
+
+| 參數 | 值 | 作用 |
+|---|---|---|
+| stiffness / tipStiffness | 9 / 0.75 | 角頻率（1/s）；越往尾端越軟（尾端 = 9 × 0.75） |
+| damping | 0.7 | 相對目標的阻尼比 |
+| drag | 2.5 | 空氣阻力（1/s），決定跑步時往後飄多少 |
+| gravity | 1.5 | 在作者擺好的下垂形狀之外多加的重力（m/s²） |
+| maxAngle | 1 | 每根最大偏轉（rad） |
+
+量測（單元測試的 0.6 m 三節鏈）：5.9 m/s 跑步穩定時尾端落後約 0.37 m、抬高約 0.23 m；起跑時甩一下（約 0.5 s）；
+急停時往前甩、約 1 s 內回到靜止。不做頭、肩的碰撞：`maxAngle` 擋住大部分穿模，急停時尾端仍可能短暫穿過肩膀。
+
+成本：每個有骨鏈的英雄每幀 3 根骨頭 × 最多 6 個子步的向量運算與 3 次 `updateMatrixWorld`，CPU 可以忽略；GPU 不變（骨頭本來就在蒙皮裡）。
+
+## 14. 角色不吃 GTAO
+
+後處理的 GTAO 在 medium／high 是半解析度、不降噪的，在平滑的卡通皮膚（下巴、脖子）上會留下顆粒，而卡通材質本來就用陰影色調表現遮蔽。
+做法：後處理 MRT 的 `emissive` 通道的 **alpha 當「吃 AO」的遮罩**。
+
+- 寫實材質（場景）寫 alpha 1、清除色 alpha 1；透明材質用一般混合寫 (0,0,0,0)，不會改到底下的 alpha；特效的 `setOverAdd` 也保留 1。
+- 卡通材質（`toonMRT`）寫 alpha 0，本體和描邊都是。
+- `post.ts`：`aoWeight = aoStrength × mix(characterAo, 1, emissive.a)`。`characterAo`（預設 0）是角色保留多少 AO；
+  `post.characterAo=1` 就是舊的樣子。場景像素的 alpha 是 1，所以**環境畫面一模一樣**。
+
+成本：後處理合成時多讀一個已經存在的貼圖通道（`emissive` 本來就給 bloom 用），沒有額外 pass、沒有額外 draw。
+角色接觸地面的 AO 由 `contact-shadows.ts` 處理，不受影響；角色投在地上的 GTAO 也照舊（地面像素是場景）。

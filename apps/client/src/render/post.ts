@@ -47,7 +47,7 @@ export interface PostKnobs {
   highlightBloom?: UniformNode<'float'>;
   highlightKnee?: UniformNode<'float'>;
   contrast?: UniformNode<'float'>;
-  /** AO kept on pixels whose MRT `emissive.a` is 0 (toon characters opt out: docs/tech/toon.md §6). */
+  /** AO kept on pixels whose MRT `emissive.a` is 0 (toon characters opt out: docs/tech/toon.md §14). */
   characterAo?: UniformNode<'float'>;
 }
 

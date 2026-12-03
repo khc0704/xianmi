@@ -96,11 +96,13 @@
     ],
     "binds": {
       "front": "SKIRT_BLEND",
-      "back": "PANEL_B",
+      "back": "SKIRT_BLEND",
       "lining_front": "SKIRT_BLEND",
-      "lining_back": "PANEL_B",
+      "lining_back": "SKIRT_BLEND",
       "coat_back": "SKIRT_BLEND"
-    }
+    },
+    "skirt_share": 0.7,
+    "calf_share": 0.6
   },
   "hair_shell": [
     0.02,

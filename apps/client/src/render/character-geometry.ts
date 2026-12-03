@@ -226,7 +226,7 @@ export function tube(points: (Vec3 | Vector3)[], r0: number, r1: number, radial 
     for (let k = 0; k < radial; k++) {
       const a = i * row + k;
       const c = (i + 1) * row + k;
-      idx.push(a, c, a + 1, a + 1, c, c + 1);
+      idx.push(a, a + 1, c, a + 1, c + 1, c);
     }
   }
   const g = new BufferGeometry();

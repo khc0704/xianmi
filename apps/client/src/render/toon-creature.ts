@@ -31,6 +31,7 @@ import {
   outlineExtrusion,
   outlineShading,
   surfaceShading,
+  toonMRT,
   type ToonLook,
 } from './toon-material';
 
@@ -133,6 +134,7 @@ class CreatureToonOutline extends ToonNodeMaterial {
     super();
     this.name = name;
     this.side = BackSide;
+    this.mrtNode = toonMRT(vec3(0, 0, 0));
     const extrusion = outlineExtrusion(width.mul(objectVec4(OUTLINE_KEY).x));
     this.positionNode = extrusion.position;
     this.normalNode = cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz;

@@ -382,7 +382,7 @@ def main():
 
     report = {'body_in': skin.tris(body)}
     garments = [o for o in skin.load(a.outfit) if o.type == 'MESH']
-    report['bind_classes'] = {o.name: skin.garment_weights(o, body) for o in garments}
+    report['bind_classes'] = {o.name: skin.garment_weights(o, body, arm, design['robe']['skirt_share'], design['robe']['calf_share']) for o in garments}
     skin.OCCLUDER_MATERIAL = OCCLUDERS
     report['culled_faces'] = cull_hidden(body, skin.occluder(garments), a.reach)
     garment_tris = sum(skin.tris(o) for o in garments)

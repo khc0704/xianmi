@@ -65,7 +65,23 @@ def attribute(me, name):
     return out
 
 
-def garment_weights(obj, body):
+def smooth(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def leg_frame(obj, arm, rows):
+    bones = arm.data.bones
+    head = lambda n: arm.matrix_world @ bones[n].head_local
+    hip = (head('thigh_l') + head('thigh_r')) / 2
+    knee = (head('calf_l').z + head('calf_r').z) / 2
+    P = np.array([tuple(obj.matrix_world @ obj.data.vertices[i].co) for i in rows]).reshape(-1, 3)
+    d = P[:, :2] - np.array([hip.x, hip.y])
+    facing = d[:, 1] / np.maximum(np.linalg.norm(d, axis=1), 1e-6)
+    return facing, smooth((knee - P[:, 2]) / 0.2)
+
+
+def garment_weights(obj, body, arm=None, skirt_share=1.0, calf_share=0.0):
     for n in BONES:
         obj.vertex_groups.new(name=n)
     dt = obj.modifiers.new('weights', 'DATA_TRANSFER')
@@ -90,11 +106,17 @@ def garment_weights(obj, body):
         W[rows, col[bone]] += ramp[rows] * (1 - share)
         W[rows, skirt[rows]] += ramp[rows] * share
     rows = np.nonzero(bind == SKIRT_BLEND)[0]
-    left = np.clip((x[rows] + BLEND_WIDTH) / (2 * BLEND_WIDTH), 0, 1)
-    left = left * left * (3 - 2 * left)
+    left = smooth((x[rows] + BLEND_WIDTH) / (2 * BLEND_WIDTH))
+    facing, low = leg_frame(obj, arm, rows) if arm else (np.zeros(len(rows)), np.zeros(len(rows)))
+    calf = calf_share * smooth(facing / 0.8) * low
+    hang = ramp[rows] * (1 - calf) * (1 - skirt_share)
+    back = smooth((facing + 0.5) / 1.0)
     W[rows] *= (1 - ramp[rows])[:, None]
-    W[rows, col['skirt_l']] += ramp[rows] * left
-    W[rows, col['skirt_r']] += ramp[rows] * (1 - left)
+    for side, share in (('l', left), ('r', 1 - left)):
+        W[rows, col[f'skirt_{side}']] += ramp[rows] * share * (1 - calf) * skirt_share
+        W[rows, col[f'calf_{side}']] += ramp[rows] * share * calf
+    W[rows, col['robe_b']] += hang * back
+    W[rows, col['robe_f']] += hang * (1 - back)
     rows = bind == HAIR
     W[rows] = 0
     W[rows, col['Head']] = 1 - ramp[rows]

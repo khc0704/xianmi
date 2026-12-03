@@ -374,6 +374,7 @@ class PhaseTimer {
   private count = 0;
   private startedAt = 0;
   private readonly totals = new Map<string, number[]>();
+  private readonly draws = new Map<string, number>();
   private readonly order: [string, () => void][];
 
   constructor(
@@ -387,7 +388,7 @@ class PhaseTimer {
     if (this.frames > 0) this.next();
   }
 
-  tick(now: number): void {
+  tick(now: number, drawCalls: number): void {
     if (this.index < 0 || this.index >= this.order.length) return;
     this.count++;
     if (this.count === 8) this.startedAt = now;
@@ -396,6 +397,7 @@ class PhaseTimer {
     const list = this.totals.get(name) ?? [];
     list.push((now - this.startedAt) / this.frames);
     this.totals.set(name, list);
+    this.draws.set(name, drawCalls);
     this.next();
   }
 
@@ -408,7 +410,7 @@ class PhaseTimer {
       return;
     }
     this.order[this.order.length - 1]![1]();
-    const report = [...this.totals].map(([name, ms]) => `${name}=${ms.map((m) => m.toFixed(1)).join('/')}`);
+    const report = [...this.totals].map(([name, ms]) => `${name}=${ms.map((m) => m.toFixed(1)).join('/')} (${this.draws.get(name)} draws)`);
     console.info(`[enemies-lab] frame ms (${this.frames} frames, 2 rounds) ${report.join(' ')}`);
   }
 }
@@ -609,7 +611,7 @@ async function main(): Promise<void> {
       const perFrame = (performance.now() - t0) / 60;
       console.info(`[enemies-lab] update cost ${perFrame.toFixed(2)} ms per frame, ${(perFrame / Math.max(1, stations.length)).toFixed(3)} ms per creature`);
       timer.start();
-    } else timer.tick(now);
+    } else timer.tick(now, info.drawCalls);
     if (showTags) {
       for (const s of stations) {
         projected.copy(s.pos).project(camera);
