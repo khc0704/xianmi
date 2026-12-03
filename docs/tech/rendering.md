@@ -1,7 +1,9 @@
 # 渲染與場景（寫實光影的東方正面修仙）
 
 > 負責：技術美術 #1（世界外觀）。交接狀態見 `docs/handoff/ta-world.md`。美術方向見 `docs/art-direction.md`（D-020 取代水墨方向）。
-> 鏡頭固定為斜俯視（D-029：俯角約 40°、yaw 0、永不旋轉；畫面上方 = 北 = −z）。場景構圖、光向都只為這個角度服務。
+> 鏡頭固定為斜俯視（D-029，規格見 `docs/tech/camera.md`）：俯角 40°、FOV 38°、地面距離約 16.3 m（飛行 ×1.35，俯角不變）、yaw 0、永不旋轉；畫面上方 = 北 = −z。
+> 畫面頂端在水平線下約 21°，在仙台中央只看得到前方約 19 m 的地面；雲海、石柱只在靠近崖緣時入鏡。
+> 所以仙台附近的深度靠近處的垂直元素（牌坊、石燈、樹、岩、亭）與它們的陰影；遠景（雲海、石柱、霧）負責崖緣附近的畫面。場景構圖、光向都只為這個角度服務。
 
 ## 1. 管線總覽
 
@@ -85,6 +87,12 @@
 
 區域資料（崖緣、溪、湖、25 m 空地、`PLATEAU_WALKABLE`）在 `packages/shared/src/zones/plateau.ts`，渲染端只讀不改。
 
+**實體道具與碰撞（D-040，單一來源）：** 牌坊、亭、石燈、仙台外圍大岩、松、桃、竹的位置都在 `PLATEAU_PROPS`（shared）。
+`PLATEAU_OBSTACLES` 由它推導（牌坊是兩根柱子，各 0.55 m；其餘依種類半徑 × `size`），`walkableDistance` = min(崖緣距離, 障礙距離)，
+所以伺服器與客戶端都經由 `keepOnWalkable` 碰撞，`isLand` 也會避開障礙（怪物不會生在裡面）。
+渲染端（`courtyard.ts` 的 `planCourtyard`、`flora.ts` 的 `planProps`）只讀這份資料擺放；要移動或新增實體道具，改 `PLATEAU_PROPS`，不要在渲染端另擺。
+灌木、蕨、踏石、0.16 m 路緣石塊可穿過，不算障礙；崖緣程序化小岩與 GLB 岩放在可行走邊界外。
+
 | 模組 | 內容 |
 |---|---|
 | `terrain.ts` | 地面（程序化備援 → 貼圖載入後換成 PBR：`rocky_terrain_02` 草、`leafy_grass` 樹下、`grass_path_2` 溪岸、`mossy_rock` 崖緣、`marble_01` 仙台、`monastery_stone_floor` 石徑；溪湖是同一個 shader 的水）、懸崖、喀斯特石柱（從雲海升起，頂上長綠；最近一圈離崖緣 26–48 m 且較矮，避免像牆） |
@@ -116,4 +124,5 @@
 - 導數 bump（`bumpNormal`）只能吃中低頻高度，細雜訊會變成 2×2 方塊。
 - 開發伺服器共用時其他人存檔會觸發整頁重載，截圖會變空白；我用關閉 HMR 的 Vite 設定跑 5201。
 - 截圖一律加 `?backend=webgl2`。
-- `lookdev.html` 參數：`cam=game|flight`、`at=x,z`、`eye=x,y,z&look=x,y,z`（自由鏡頭）、`quality=`、`scenery=0`、`fly`、`speed`、`yaw`、`t`、`freeze`。
+- GLB 都用 `KHR_mesh_quantization`（int16 正規化座標）；`assets.ts` 會先轉成 float 再套節點矩陣，否則座標被夾在 ±1，模型變成「木箱」。
+- `lookdev.html` 參數：`cam=game|flight`（40° / FOV 38° / 16.3 m，飛行 ×1.35）、`at=x,z`、`eye=x,y,z&look=x,y,z`（自由鏡頭）、`quality=`、`scenery=0`、`fly`、`speed`、`yaw`、`t`、`freeze`。

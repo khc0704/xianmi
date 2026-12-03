@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   const camMode = q.get('cam');
   const game = camMode === 'game' || camMode === 'flight';
   const pitch = ((game ? 40 : num('pitch', 20)) * Math.PI) / 180;
-  const dist = camMode === 'flight' ? 22.5 : game ? 16.6 : num('dist', 4.5);
+  const dist = camMode === 'flight' ? 16.3 * 1.35 : game ? 16.3 : num('dist', 4.5);
   if (game) {
     camera.fov = 38;
     camera.near = 0.5;

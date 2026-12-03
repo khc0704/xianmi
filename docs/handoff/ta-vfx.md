@@ -24,9 +24,8 @@
 ## 下一步（建議）
 
 1. 真機（WebGPU）檢查一次亮度與 bloom；容器內只能驗 WebGL2。
-2. 天雷引落下瞬間（約 0.1 s）的大白環仍偏亮，可再降 `heavenStrike` 的 Burst / Ring 強度。
+2. 雷印分工（總監決定）：常駐繞行雷印歸技術美術 #2；特效層只做疊層瞬間的彈出閃光（`Recipes.rune`，0.45 s）。
 3. 若模擬層新增 `castInterrupted` 事件，刪掉 `vfx-system.ts` 的打斷推斷（`interrupt`）。
-4. 雷印目前由特效層畫；技術美術 #2 的角色也有雷印軌道（`character-rig.ts`），兩者同時出現時需協調只留一個。
 
 ## 注意事項（坑）
 
