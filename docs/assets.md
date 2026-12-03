@@ -20,9 +20,7 @@
 
 | 來源 | 內容 | 授權 | 取得方式 | 備註 |
 |---|---|---|---|---|
-| Quaternius Universal Animation Library 2（OpenGameArt） | 人形骨架 + 43 個動作：`Sword_Regular_A/B/C`、`Sword_Regular_Combo`、`Sword_Dash_RM`、`Sword_Block`、`Hit_Knockback`、`NinjaJump_*` 等；glb，10 MB | CC0 | 環境已可直接下載 | 對應普攻三段、驚雷步、受擊；骨架與 Mixamo 相容 |
-| Quaternius Universal Animation Library 1 | 120+ 動作（移動、待機、死亡等） | CC0 | 待確認下載點 | 補足基本移動 |
-| Quaternius Universal Base Characters | 6 個人形角色（可換髮型、膚色），與動作庫同骨架 | CC0 | 待確認下載點 | 主角底模，需另做漢服 |
+| Quaternius Universal Base Characters | 6 個人形角色（可換髮型、膚色），與動作庫同骨架 | CC0 | OpenGameArt 沒有，官網連到外部空間 | 主角底模；目前先用動作庫內附的人體模型 |
 | Sketchfab | 大量中式建築、樹木、道具 | 多為 CC-BY（須署名；禁用 NC） | 需要帳號（監製） | 品質不一，須統一風格篩選 |
 | Mixamo | 大量動作（含劍術）、自動綁骨 | 可商用、免署名 | 需要 Adobe 帳號（監製） | 可替 AI 生成的角色綁骨 |
 
@@ -58,3 +56,6 @@
 | 模型 | Chinese Stool | `models/chinese_stool.glb` | Kirill Sannikov | CC0 | https://polyhaven.com/a/chinese_stool |
 | 模型 | Ceramic Vase 01 | `models/ceramic_vase_01.glb` | James Ray Cock | CC0 | https://polyhaven.com/a/ceramic_vase_01 |
 | 模型 | Tree Stump 01 | `models/tree_stump_01.glb` | Rob Tuytel | CC0 | https://polyhaven.com/a/tree_stump_01 |
+| 角色動作 | Universal Animation Library（Quaternius） | `characters/ual1.glb`（人體模型 + 46 個動作：待機、走、跑、翻滾、受擊、死亡、施法、劍擊） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library |
+| 角色動作 | Universal Animation Library 2（Quaternius） | `characters/ual2.glb`（43 個動作：劍三段、連擊、突進斬、格擋、擊退、跳躍） | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
+| 角色模型 | UAL2 Female Mannequin（Quaternius） | `characters/mannequin_f.glb` | Quaternius | CC0 | https://opengameart.org/content/universal-animation-library-2 |
