@@ -140,6 +140,11 @@ export class NetClient {
     this.setStatus('closed', { code: 1000 });
   }
 
+  sendAutoplay(on: boolean): boolean {
+    if (!this.online) return false;
+    return this.send({ t: 'auto', on });
+  }
+
   sendInput(seq: number, input: ClientInput): boolean {
     if (!this.online) return false;
     return this.send(encodeInput(seq, input));

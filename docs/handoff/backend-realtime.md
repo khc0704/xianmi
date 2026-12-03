@@ -32,11 +32,15 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 - 壓測：`scripts/load-test.mjs` 機器人會追怪、普攻、放技能、閃避；`--zone=qingyun|open`。結果見 server.md §6
   （模擬 p50 約 0.6 ms；青雲台 200 人 47 KB/s/人，建議分線容量 60–100）。
 - viewTick：宣稱未來 tick 記違規；落後只計數 `input.viewtick_behind`（伺服器停頓曾讓所有機器人各吃一次違規）。
+- 伺服器挂機（D-011 / D-023，最小版，netcode.md §18）：C2S `{ t: 'auto', on }`；`ZoneRoom.setAutoplay`（錨點 = 目前位置、
+  拴繩 = `ZoneDefinition.autoplayLeash`，每 3 秒最多 6 次切換）；挂機中用 `createAutoplay(...).decide(world, id)` 取代客戶端輸入；
+  手動移動 / 按鍵 / 御劍切換、死亡、`on: false` 會關掉；斷線保留期間繼續跑；`you.auto`。客戶端 `NetSession.setAutoplay(on)`、
+  `frame.autoplay`，挂機中自己的角色改為內插權威狀態。FakeServer 也支援 `auto`。
 - 文件：netcode.md（全面改寫成 v2，含 game.ts / main.ts 接線步驟）、server.md。
 
 ## 進行中
 
-- 無（等總監排接線）。
+- 無。挂機按鈕由客戶端工程師在 `game/` 接（呼叫 `net.setAutoplay(on)`、HUD 讀 `frame.autoplay`）。
 
 ## 下一步
 
@@ -44,6 +48,8 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
 2. 戰鬥組匯出 `keepOnWalkable` 後，`NetSession` 傳 `constrain`（貼邊時不再校正）。
 3. 擁擠地圖頻寬：二進位 codec、低頻 AOI、青雲台分線容量調低（建議 60–100）。
 4. 技能開始的預測（需要模擬提供單實體步進）。
+5. 挂機後續：離線挂機收益（寬限期後）、撤退時的處置（目前模擬沒有回血，撤退會一直風箏）、挂機玩家的壓測
+   （`decide` 約 27 µs/次，200 人全挂機估計每 tick +5 ms，尚未實測）、`keepOnWalkable` 已匯出，可以接 `constrain`。
 
 ## 注意事項
 

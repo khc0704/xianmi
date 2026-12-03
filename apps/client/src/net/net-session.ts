@@ -12,6 +12,7 @@ import {
   combatFieldsAt,
   cooldownSecondsAt,
   fromNetEvent,
+  quantizeView,
   wireMovementInput,
   type ClientInput,
   type Cooldowns,
@@ -43,6 +44,7 @@ export interface NetFrame {
   selfTick: number;
   renderTick: number;
   self: CombatEntityView;
+  autoplay: boolean;
   remotes: readonly RemoteView[];
   views: readonly CombatEntityView[];
   events: readonly CombatEvent[];
@@ -78,6 +80,8 @@ export class NetSession {
   private remoteTick: number | undefined;
   private lastShown: MovementState | undefined;
   private selfView: CombatEntityView | undefined;
+  private readonly autoplayTrack = new RemoteEntities();
+  private autoplayOn = false;
   private readonly queued = new EventQueue();
   private readonly immediate: CombatEvent[] = [];
   private readonly interpolationDelayMs: number;
@@ -107,6 +111,14 @@ export class NetSession {
     return this.prediction?.state;
   }
 
+  get autoplay(): boolean {
+    return this.autoplayOn;
+  }
+
+  setAutoplay(on: boolean): boolean {
+    return this.client.sendAutoplay(on);
+  }
+
   get pendingEvents(): number {
     return this.queued.length + this.immediate.length;
   }
@@ -123,16 +135,20 @@ export class NetSession {
     const p = this.prediction;
     if (!p || !this.client.online) return undefined;
     const renderTick = this.advanceRenderTick();
-    this.decayOffset();
-    if (this.lastShown) this.absorbCorrection(this.lastShown, p.state);
+    if (this.autoplayOn) {
+      this.clearOffset();
+    } else {
+      this.decayOffset();
+      if (this.lastShown) this.absorbCorrection(this.lastShown, p.state);
+    }
 
     const seq = this.seq++;
     this.client.sendInput(seq, { ...input, viewTick: Math.max(0, Math.floor(renderTick)) });
     const state = p.apply(seq, wireMovementInput(input.move));
-    this.lastShown = state;
     this.frameTick++;
 
-    const self = this.buildSelf(state, p.predictedTick);
+    const self = (this.autoplayOn && this.autoplaySelf(renderTick)) || this.buildSelf(state, p.predictedTick);
+    this.lastShown = this.autoplayOn ? self.movement : state;
     this.selfView = self;
     const remotes = this.remotes.sample(renderTick);
     const events = this.queued.release(renderTick, []);
@@ -140,7 +156,16 @@ export class NetSession {
       events.push(...this.immediate.splice(0));
       events.sort((a, b) => a.tick - b.tick);
     }
-    return { tick: this.frameTick, selfTick: p.predictedTick, renderTick, self, remotes, views: [self, ...remotes], events };
+    return {
+      tick: this.frameTick,
+      selfTick: p.predictedTick,
+      renderTick,
+      self,
+      autoplay: this.autoplayOn,
+      remotes,
+      views: [self, ...remotes],
+      events,
+    };
   }
 
   interpolationDelay(): number {
@@ -179,6 +204,8 @@ export class NetSession {
     this.remoteTick = undefined;
     this.lastSnapshotTick = -1;
     this.remotes.clear();
+    this.autoplayTrack.clear();
+    this.autoplayOn = false;
     this.queued.clear();
     this.immediate.length = 0;
     this.hostilityWorld = createCombatWorld({ seed: 0, idPrefix: 'view', ...(w.pvp ? { pvp: { mode: w.pvp } } : {}) });
@@ -191,13 +218,14 @@ export class NetSession {
     this.lastSnapshotTick = s.tick;
     const selfId = this.selfId!;
     const idOf = (h: number): EntityId => (h === this.selfHandle ? selfId : (this.remotes.idOf(h) ?? ''));
+    const auto = this.trackAutoplay(s, selfId);
     for (const ne of s.ev) {
       if (ne.type === 'spawn' && ne.h !== this.selfHandle) this.remotes.respawned(ne.h, ne.tick);
       if (ne.type === 'hit' && ne.target === this.selfHandle) {
         p.noteKnockback({ tick: ne.tick, dirX: ne.dirX, dirZ: ne.dirZ, distance: ne.knockback });
       }
       const e = fromNetEvent(ne, idOf);
-      if (primaryActor(e) === selfId) this.immediate.push(e);
+      if (primaryActor(e) === selfId && !auto) this.immediate.push(e);
       else this.queued.push(e, this.immediate);
     }
 
@@ -209,6 +237,33 @@ export class NetSession {
       this.corrections.max = Math.max(this.corrections.max, r.distance);
     }
     this.remotes.snapshot(s.tick, s.ents, s.cs);
+  }
+
+  private trackAutoplay(s: SnapshotMsg, selfId: EntityId): boolean {
+    const auto = s.you.auto === true;
+    if (auto) {
+      const view = quantizeView(this.selfHandle, s.you.state);
+      if (this.autoplayOn) {
+        this.autoplayTrack.snapshot(s.tick, [view], [s.you.combat]);
+      } else {
+        const faction = this.welcome?.faction;
+        this.autoplayTrack.enter(s.tick, [
+          { id: selfId, kind: 'cultivator', team: 'player', name: '', ...(faction !== undefined ? { faction } : {}), view, combat: s.you.combat },
+        ]);
+      }
+    } else if (this.autoplayOn) {
+      this.autoplayTrack.clear();
+    }
+    this.autoplayOn = auto;
+    return auto;
+  }
+
+  private autoplaySelf(renderTick: number): CombatEntityView | undefined {
+    const v = this.autoplayTrack.sample(renderTick)[0];
+    const a = this.authority;
+    if (!v || !a) return undefined;
+    const { handle: _h, name: _n, hostile: _x, ...view } = v;
+    return { ...view, cooldowns: cooldownSecondsAt(a.cooldowns, renderTick - a.tick) };
   }
 
   private buildSelf(state: MovementState, tick: number): CombatEntityView {

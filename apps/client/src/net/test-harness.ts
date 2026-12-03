@@ -1,11 +1,13 @@
 import {
   MOVEMENT_DT,
+  createAutoplay,
   createCombatWorld,
   getEntities,
   getEntity,
   spawnEnemy,
   spawnPlayer,
   stepCombat,
+  type Autoplay,
   type CombatInput,
   type CombatWorld,
   type EnemyKind,
@@ -171,6 +173,7 @@ export class FakeServer {
   readonly connections: FakeSocket[] = [];
   readonly perturbations = new Map<number, number>();
   readonly sentEvents: NetEvent[] = [];
+  autoplay: Autoplay | undefined;
   botInput: (tick: number) => CombatInput = (tick) => {
     const a = tick * 0.02;
     return { move: { moveX: Math.cos(a), moveZ: Math.sin(a), toggleFlight: false }, aimX: 0, aimZ: 0, pressed: {} };
@@ -292,6 +295,9 @@ export class FakeServer {
       this.player.lastSeq = m.seq;
       this.player.queue.push({ seq: m.seq, input: decodeInput(m) });
       if (m.vt !== undefined) this.receivedViewTicks.push(m.vt);
+    } else if (m.t === 'auto') {
+      const me = getEntity(this.world, this.playerId);
+      this.autoplay = m.on && me ? createAutoplay({ anchor: { x: me.movement.x, z: me.movement.z }, leashRadius: 15 }) : undefined;
     } else if (m.t === 'ping') {
       this.send(s, { t: 'pong', id: m.id, ct: m.ct, st: this.serverMs() });
     }
@@ -323,13 +329,17 @@ export class FakeServer {
       const item = p.queue.shift();
       if (item) p.ack = item.seq;
       const d = item?.input;
-      inputs.set(this.playerId, {
-        move: d ? d.move : { moveX: 0, moveZ: 0, toggleFlight: false },
-        aimX: d?.aimX ?? 0,
-        aimZ: d?.aimZ ?? 0,
-        pressed: d && d.buttons !== NO_BUTTONS ? pressedFromBits(d.buttons) : {},
-        ...(d?.viewTick !== undefined ? { viewTick: d.viewTick - this.tickOffset } : {}),
-      });
+      if (d && (d.move.moveX !== 0 || d.move.moveZ !== 0 || d.buttons !== NO_BUTTONS)) this.autoplay = undefined;
+      inputs.set(
+        this.playerId,
+        this.autoplay?.decide(this.world, this.playerId) ?? {
+          move: d ? d.move : { moveX: 0, moveZ: 0, toggleFlight: false },
+          aimX: d?.aimX ?? 0,
+          aimZ: d?.aimZ ?? 0,
+          pressed: d && d.buttons !== NO_BUTTONS ? pressedFromBits(d.buttons) : {},
+          ...(d?.viewTick !== undefined ? { viewTick: d.viewTick - this.tickOffset } : {}),
+        },
+      );
     }
     if (this.opts.withBot) inputs.set(this.botId, this.botInput(tick));
     const dx = this.perturbations.get(tick);
@@ -365,7 +375,7 @@ export class FakeServer {
       const view = quantizeView(rep.handle, v.movement);
       const combat = combatViewOf(rep.handle, v, tick);
       if (v.id === this.playerId) {
-        you = { state: v.movement, combat, cooldowns: cooldownTicks(v) };
+        you = { state: v.movement, combat, cooldowns: cooldownTicks(v), ...(this.autoplay ? { auto: true } : {}) };
         continue;
       }
       if (!rep.sentView || !rep.sentCombat) {

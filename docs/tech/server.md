@@ -38,6 +38,8 @@ log.ts / metrics.ts / ids.ts
 2. 刷怪器（每秒檢查一次）：空的怪群槽計時到了就在區域內找中心點（陸地、離玩家 ≥ 清空距離 + 散布半徑），放 3–5 隻墨靈，
    機率加一隻石像（區域上限 1）；超過全域上限或找不到位置就下次再試。
 3. 每位**連線中**的玩家取一則輸入 → `CombatInput`（拴繩、`viewTick` 夾限並減 offset）。斷線保留中的玩家不給輸入（模擬讓他原地不動）。
+   挂機中的玩家（連線中或斷線保留中）改用 `autoplay.decide(world, id)`；取出的客戶端輸入若有移動 / 按鍵 / 御劍切換就關掉挂機、改用該輸入
+   （netcode.md §18）。`stepCombat` 之後，死亡事件關掉該玩家的挂機。
 4. `stepCombat`。
 5. 同步 replica：更新網格、量化 view / 戰鬥 view（有變才換新物件）；模擬已移除的怪物 → 釋放 handle、通知刷怪器；
    玩家死亡 → 排定重生；閒置 / 移動中的玩家做 `isWithinMovementBounds` 檢查。
@@ -58,6 +60,7 @@ log.ts / metrics.ts / ids.ts
 | 存活 | 30 秒沒收到任何訊息 → 4007；每 15 秒傳輸層 ping，沒回 pong → terminate |
 | 續連 | 斷線後角色**留在世界裡** 30 秒（`detach`）；token 每次進入都換新；同 token 的舊連線仍在 → 4002 踢掉舊的；寬限期到 → `leave` |
 | 輸入內容 | 每 tick 一則；按鍵受模擬緩衝 / 冷卻限制；3 秒內輸入數 > 132 → 違規 |
+| 挂機切換 | `auto` 每 3 秒最多 6 次，超過不處理並記違規；死亡中不能開；錨點 = 目前位置、拴繩取地圖設定，客戶端不能指定 |
 | 延遲補償 | `vt` 依 RTT + 內插延遲 + 容忍夾限；未來 3 tick 以上的 `vt` → 違規（每秒最多一次）；落後超出預期 15 tick 以上只計數 `input.viewtick_behind`（伺服器卡頓或網路瞬斷時誠實客戶端也會如此） |
 | RTT | 每 2 秒 WebSocket ping（8 bytes 時間戳），只接受相符的 pong，EWMA 平滑 RTT 與抖動 |
 
@@ -110,7 +113,8 @@ log.ts / metrics.ts / ids.ts
 - 主要計數器：`net.in.*` / `net.out.*`（含各訊息類型的位元組）、`snap.sent`、`snap.entities`、`snap.combat_views`、`snap.events`、
   `snap.skipped_congested`、`aoi.enter/leave`、`input.overflow/stale/rate_strike/viewtick_strike/viewtick_behind`、`lagcomp.clamped`、
   `combat.<事件型別>`、`spawn.enemy`、`spawn.no_handle`、`player.join/resume/leave/death/respawn`、`conn.strike`、
-  `conn.kick.<code>`、`conn.refused.<reason>`、`tick.overrun_skipped`、`sim.bounds_violation`、`sim.leash`。
+  `conn.kick.<code>`、`conn.refused.<reason>`、`tick.overrun_skipped`、`sim.bounds_violation`、`sim.leash`、`autoplay.on`、`autoplay.off_request/off_manual/off_death`、
+  `autoplay.rate_limited`。
 - 日誌事件：`server.listening`、`line.open/close`（含 seed、PvP、刷怪區數）、`player.join/leave`、`conn.kick`、`conn.strike`
   （第 1 次與每 10 次）、`tick.overrun`、`stats`、`sim.bounds_violation`、`sim.player_missing`。
 

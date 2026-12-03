@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOVEMENT_DT, type CombatButton, type CombatEvent, type MovementInput, type MovementState, type PvpMode } from '@xianmi/shared';
+import { COMBAT, MOVEMENT_DT, type CombatButton, type CombatEvent, type MovementInput, type MovementState, type PvpMode } from '@xianmi/shared';
 import { CloseCode, type ClientInput } from '@xianmi/shared/protocol';
 import { NetSession, type NetFrame } from './net-session';
 import { primaryActor } from './events';
@@ -318,6 +318,37 @@ describe('online combat', () => {
     expect(env.session.corrections.count).toBeLessThanOrEqual(6);
     settle(env);
     expect(env.session.predicted).toEqual(lastAuthoritative(env));
+  });
+
+  it('autoplay: the self view follows the authority smoothly, and a manual move hands control back', () => {
+    const env = setup({ latencyMs: 50, jitterMs: 5, withBot: false });
+    settle(env);
+    const pack = [env.server.spawnEnemy('inkling', 5, 0), env.server.spawnEnemy('inkling', 5, 2)];
+    expect(env.session.setAutoplay(true)).toBe(true);
+    const got: CombatEvent[] = [];
+    const shown: number[] = [];
+    let autoFrames = 0;
+    drive(
+      env,
+      20_000,
+      () => IDLE,
+      (_k, frame) => {
+        if (!frame) return;
+        got.push(...frame.events);
+        if (frame.autoplay) {
+          autoFrames++;
+          shown.push(frame.self.movement.x);
+        }
+      },
+    );
+    expect(autoFrames).toBeGreaterThan(0);
+    for (const id of pack) expect(got.filter((e) => e.type === 'death' && e.target === id)).toHaveLength(1);
+    const steps = shown.slice(1).map((x, i) => Math.abs(x - shown[i]!));
+    expect(Math.max(...steps)).toBeLessThanOrEqual(COMBAT.maxRootMotionSpeed * MOVEMENT_DT + 0.01);
+
+    drive(env, 1000, () => ({ moveX: 1, moveZ: 0, toggleFlight: false }));
+    expect(env.server.autoplay).toBeUndefined();
+    expect(env.session.autoplay).toBe(false);
   });
 
   it('hostility: enemies are hostile, other players only under PvP', () => {

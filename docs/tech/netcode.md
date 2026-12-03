@@ -23,6 +23,7 @@
 | `hello` | `v`、`name`（1–16 code points）、`resume?`（32 hex） | 連線後第一則，且只能一則 |
 | `input` | `seq` 嚴格遞增、`mx` `mz` ∈ [−127, 127]、`fl` 御劍切換；`ax` `az` ∈ [−127, 127]（瞄準，**必須成對**，都是 0 時省略）；`b` 按鍵位元 [1, 15]（0 時省略）；`vt` 看到的遠端 tick（整數 ≥ 0，可省略） | 每個模擬 tick 一則 |
 | `ping` | `id`、`ct` | 時鐘同步 |
+| `auto` | `on`（boolean，沒有其他欄位） | 開 / 關自己角色的伺服器挂機（§18） |
 
 按鍵位元：`attack = 1`、`skill1 = 2`、`skill2 = 4`、`dodge = 8`（`COMBAT_BUTTONS` 的順序）。
 
@@ -43,6 +44,7 @@
   - `poise` 量化 0.1；`telegraph = { shape, ticks }`（形狀量化 1 cm / 0.001 rad，`ticks` = 預警總長）。
 - `SelfView`（`you`）：`state`（完整、**未量化**的 `MovementState`）、`combat`（`CombatView`）、`cooldowns`
   （四個按鍵的剩餘 tick；客戶端用 `cooldownSecondsAt` 換成秒並在快照之間倒數）。只有自己看得到冷卻。
+  `auto?`：挂機開著時為 `true`，關著時省略。
 - `NetEvent`：與模擬的 `CombatEvent` 一一對應，參與者換成 handle、時間換成 tick（`stun.ticks`、`telegraph.ticks`），
   位置 1 cm、方向 0.001、擊退 1 cm。`fromNetEvent(e, idOf)` 還原成 `CombatEvent`，遊戲端的 VFX / SFX / 打擊感 / 飄字
   可以原封不動使用。
@@ -75,7 +77,8 @@
   - view：`[h, x, z, altitude, facing, modeIndex, vx, vz]`
   - 戰鬥 view：`[h, hp, maxHp, actionIndex, skillId | 0, as, marks, poise, maxPoise, [shape, ticks]]`（7–10 項）
   - 形狀：`[0, x, z, r]`、`[1, x, z, facing, r, angle]`、`[2, x, z, facing, length, width]`
-  - `you`：`[[x, z, altitude, facing, modeIndex, vx, vz, vy, modeTime], 戰鬥 view, [attack, skill1, skill2, dodge]]`
+  - `you`：`[[x, z, altitude, facing, modeIndex, vx, vz, vy, modeTime], 戰鬥 view, [attack, skill1, skill2, dodge], auto?]`
+    （`auto` 開著時為 1，關著時省略整項）
   - `enter` 項目：`[id, kindIndex, teamIndex, name, view, 戰鬥 view, faction?]`
   - 事件：`[typeIndex, snapTick − tick, ...欄位]`（欄位順序見 `codec.ts` 的 `EVENT_FIELDS`）
 - 片段快取（`WeakMap`）：每個 view / 戰鬥 view 物件只編碼一次；事件的尾段也只編碼一次，`dt` 依快照計算。所以這些物件都是
@@ -208,7 +211,8 @@
 |---|---|---|
 | `new NetSession({ url, name, constrain? })`、`connect()` / `close()` | 啟動 / 結束 | 自動重連、續連 |
 | `tick(input: ClientInput): NetFrame \| undefined` | 每個模擬 tick 一次 | 送輸入 + 預測 + 取樣遠端 + 放出事件；`undefined` = 尚未連上 |
-| `NetFrame` | | `tick`（本地遞增）、`selfTick`、`renderTick`、`self`、`remotes`、`views`（self + remotes）、`events`（`CombatEvent[]`） |
+| `NetFrame` | | `tick`（本地遞增）、`selfTick`、`renderTick`、`self`、`autoplay`、`remotes`、`views`（self + remotes）、`events`（`CombatEvent[]`） |
+| `setAutoplay(on)`、`autoplay` | 挂機按鈕 | 送 `auto`；狀態以伺服器的 `you.auto` 為準（§18） |
 | `client.on('welcome' \| 'status' \| …)`、`client.clock.rttMs`、`corrections` | | HUD / 除錯 |
 
 接線步驟（`game.ts` / `main.ts`，不改戰鬥模組）：
@@ -263,3 +267,22 @@ private tick(): number {
 - 事件保留 30 tick；長時間塞車的客戶端會漏事件（狀態不會錯）。
 - 傳輸是 TCP（WebSocket）；WebTransport 資料報時代要改成以 ack 為基準的差量。
 - 擁擠地圖頻寬偏高（見 server.md §6）：二進位 codec、低頻 AOI、分線容量是下一步。
+
+## 18. 伺服器挂機（D-011 / D-023）
+
+- 客戶端送 `{ t: 'auto', on }`。伺服器開啟時以角色**目前位置**為錨點、拴繩半徑取地圖設定（`ZoneDefinition.autoplayLeash`：
+  青雲台 20 m、開放地圖 30 m），建立 `createAutoplay(...)`。客戶端不能指定錨點或半徑。
+- 開著時，房間每 tick 用 `autoplay.decide(world, playerId)` 產生這位玩家的 `CombatInput`，取代客戶端輸入（仍套用飛行拴繩）。
+  客戶端輸入照常從佇列取出（ack 照常前進），只用來判斷是否手動接管。
+- 自動關閉：
+  - 手動接管：取出的輸入有移動、任何按鍵或御劍切換。只有瞄準變化不算。
+  - 死亡：同一個 step 的 `death` 事件。
+  - 客戶端送 `on: false`。
+  - 死亡中送 `on: true` 會被忽略（結果 `dead`）。
+- 斷線保留期間挂機**繼續跑**（角色本來就留在世界裡）；續連後 `you.auto` 仍是 `true`。寬限期到就 `leave`，離線挂機收益是之後的事。
+- 速率：每 3 秒最多 6 次切換，超過的不處理並記一次違規（`autoplay toggle rate`）。格式錯誤（缺 `on`、非 boolean、多欄位）
+  由 `validateC2S` 擋下並記違規。
+- 計數：`autoplay.on`、`autoplay.off_request` / `off_manual` / `off_death`、`autoplay.rate_limited`。
+- 客戶端（`NetSession`）：`you.auto` 為真時，自己的角色改成和遠端一樣**內插權威狀態**（`renderTick` 取樣），不顯示預測；
+  自己的事件也改在 render 時間放出，與動作對齊。預測照樣在背景跑，所以手動接管時從畫面位置平滑接回預測（校正偏移以 80 ms
+  半衰期消失）。`frame.autoplay` 給 HUD 顯示。
