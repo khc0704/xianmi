@@ -64,9 +64,9 @@ M2 第二部分：伺服器權威戰鬥。每個 `ZoneRoom` 跑共用戰鬥模�
   - 網路探針 `globalThis.__xianmiNetProbe`（`net/probe.ts`）：建立 `NetSession` 前定義就會收到每個 `NetFrame`，不必改 `game/`。
   - 結果（server.md §6，交錯對照 c32b48e）：青雲台 200 人 tick p99 21–27 → **14–17 ms**、p50 8.5–12.6 → 6.2–8.1 ms、
     CPU 36–39% → 26–28%、GC 0.9–1.3%；散布地圖 p99 10–14 → 7–8.5 ms。基準測試 CPU / tick 5.9–6.5 → 3.6–3.9 ms。
-    冒煙測試 PASS（3 個機器人都看到且在動、18 隻怪、14 次生成、16 次死亡）。
-- 測試（全專案 452 通過）：shared protocol 85（protocol 72、binary 13，含模糊測試 2 萬隨機 frame + 3 萬突變）、
-  server 78（zone-room 41、server 整合 20、input-queue 9、spawner 4、aoi 4）、client net 45（net-session 22、
+    冒煙測試 PASS（3 個機器人都看到且在動、20 隻怪、20 次生成、18 次死亡、截圖為真實場景 σ 38.3）。
+- 測試（全專案 453 通過）：shared protocol 85（protocol 72、binary 13，含模糊測試 2 萬隨機 frame + 3 萬突變）、
+  server 79（zone-room 41、server 整合 21、input-queue 9、spawner 4、aoi 4）、client net 45（net-session 22、
   interpolation 11、prediction 8、clock-sync 4）。typecheck：server / shared 全綠；client 目前只有 `render/terrain.ts`、
   `render/water.ts` 的錯誤（技術美術進行中，不是本組檔案）。
 

@@ -190,10 +190,17 @@ node scripts/mp-smoke.mjs --bots=5 --client-url=http://127.0.0.1:5173/   # 用�
    `addInitScript` 裝上網路探針（netcode.md §16），從客戶端自己的 `NetFrame` 記錄遠端實體、移動距離、生成 / 死亡事件。
 5. 至少暖機 `--warmup` 秒（預設 15；headless WebGL2 約 4 fps），之後每秒檢查一次，全部通過就提早結束；最多 `--timeout` 秒
    （預設 120，從頁面開始載入算起）。
-6. 存截圖到 `--out`（預設 `screenshots/mp-smoke.png`），關掉所有子行程，印出每項 PASS / FAIL，有任何失敗就 exit 1。
+6. 截圖：先等遊戲真的在出幀（文件載入完成、有 `#app canvas`、沒有 Vite 錯誤覆蓋層或啟動錯誤，且 dev hook 的
+   `__xianmi.frames`（沒有 dev hook 時用網路探針的幀數）再前進 3 幀），拍下後在另一個空白分頁解碼 PNG，算畫面中央 60%
+   （避開 HUD）的亮度標準差；< 20 視為空白，等 2 秒重拍，最多 5 次。存到 `--out`（預設 `screenshots/mp-smoke.png`，
+   失敗時存最後一張供檢查）。
+7. 關掉所有子行程，印出每項 PASS / FAIL，有任何失敗就 exit 1。
 
 檢查項目：客戶端有產生網路幀；看到全部 N 個機器人是 `cultivator` / `player` 的遠端實體；每個機器人在客戶端畫面上移動了
-≥ 2 m；看到怪物；連線期間收到怪物的 `spawn` 事件與 `death` 事件；沒有未捕捉的頁面錯誤；機器人全程在線。
+≥ 2 m；看到怪物；連線期間收到怪物的 `spawn` 事件與 `death` 事件；截圖是算繪出來的場景；沒有未捕捉的頁面錯誤；機器人全程在線。
+
+截圖門檻的校準（中央亮度標準差）：全白 0；舊版幾乎空的場景 14；青雲台出生點 38–50；Vite 錯誤覆蓋層約 41，所以另外以 DOM 排除。
+曾經發生過：檢查都通過但截圖是全白（頁面在 Vite 重新載入中，連 `body` 的底色都還沒套上），這個檢查就是為此加的。
 `--headed` 開有視窗的瀏覽器（本機除錯用）。
 
 伺服器以放寬的逾時啟動：`HELLO_TIMEOUT_MS=60000`、`IDLE_TIMEOUT_MS=120000`、`HEARTBEAT_MS=60000`、`SLOW_CONSUMER_MS=60000`。
@@ -204,14 +211,16 @@ node scripts/mp-smoke.mjs --bots=5 --client-url=http://127.0.0.1:5173/   # 用�
 典型輸出（2026-12-03，容器裡同時有其他成員的 headless Chromium）：
 
 ```
-client online after 27.2 s
-client sockets: 370 in / 23 out
-PASS  client online (net frames) — 20 frames
+client online after 38.4 s
+screenshot attempt 1: rendering true, scene luminance mean 165.4 σ 38.3
+client sockets: 1187 in / 79 out
+PASS  client online (net frames) — 15 frames
 PASS  sees all 3 bots as remote players — bot0:seen bot1:seen bot2:seen
-PASS  bots move (>= 2 m) — bot0:4.2m bot1:5.0m bot2:8.7m
-PASS  sees monsters — 18 distinct
-PASS  a monster spawns while connected — 14 spawn events
-PASS  a monster dies while connected — 16 death events
+PASS  bots move (>= 2 m) — bot0:5.6m bot1:3.0m bot2:4.3m
+PASS  sees monsters — 20 distinct
+PASS  a monster spawns while connected — 20 spawn events
+PASS  a monster dies while connected — 18 death events
+PASS  screenshot shows the rendered scene — central luminance σ 38.3 (need >= 20), mean 165.4, attempt 1
 PASS  no uncaught page errors — none
 PASS  bots stayed connected — bot0:online bot1:online bot2:online
 mp-smoke: PASS

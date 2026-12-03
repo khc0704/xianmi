@@ -15,7 +15,7 @@ const WARMUP_S = Number(args.warmup ?? 15);
 const TIMEOUT_S = Number(args.timeout ?? 120);
 const OUT = resolve(root, args.out ?? 'screenshots/mp-smoke.png');
 const MIN_BOT_TRAVEL_M = 2;
-const MIN_SCENE_LUMA_STD = 12;
+const MIN_SCENE_LUMA_STD = 20;
 const SHOT_ATTEMPTS = 5;
 const FRAMES_BEFORE_SHOT = 3;
 
@@ -79,7 +79,10 @@ function verdict(s, bots) {
 async function renderState(page) {
   return page
     .evaluate(() => ({
-      ready: document.readyState === 'complete' && document.querySelector('#app canvas') !== null,
+      ready:
+        document.readyState === 'complete' &&
+        document.querySelector('#app canvas') !== null &&
+        document.querySelector('vite-error-overlay, .boot-error') === null,
       frames: globalThis.__xianmi?.frames ?? globalThis.__xianmiSmoke?.frames ?? 0,
     }))
     .catch(() => ({ ready: false, frames: 0 }));
