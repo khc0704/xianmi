@@ -21,8 +21,6 @@ import {
   cos,
   dot,
   float,
-  floor,
-  fract,
   length,
   max,
   min,
@@ -31,15 +29,12 @@ import {
   normalWorld,
   normalize,
   positionWorld,
-  pow,
   sin,
   smoothstep,
   sqrt,
   step,
   texture,
-  time,
   vec2,
-  vec3,
 } from 'three/tsl';
 import { LAKE, STREAM, STREAM_DIR, STREAM_ORIGIN, rimDistance, rimRadius, waterDistance } from '@xianmi/shared';
 import { GROUND_EXTENT } from './layout';
@@ -62,7 +57,6 @@ import type { PbrMaps } from './assets';
 import { colorUniform } from './materials';
 import { pavingTSL } from './courtyard';
 import { clamp as clampN, fbm2, rng, smoothstep as smoothN, valueNoise3 } from './random';
-import { hash12 } from './tsl-utils';
 
 type FloatNode = Node<'float'>;
 type Vec2Node = Node<'vec2'>;

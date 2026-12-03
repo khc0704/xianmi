@@ -1,6 +1,6 @@
 # 交接：世界外觀（技術美術 #1）
 
-> 最後更新：2026-12-02，第一版已被接受；D-040 實體道具碰撞已完成。
+> 最後更新：2026-12-03，樹改成卡片、南崖瀑布、石材貼圖完成。
 > 接手者先讀本檔，再讀 `docs/tech/rendering.md`（管線、API、旋鈕、陷阱）與 `docs/art-direction.md`。
 > 前一份交接（M0 水墨）已由本檔取代；角色工作交給技術美術 #2，見 `docs/handoff/ta-character-combat.md`。
 
@@ -11,7 +11,7 @@
 
 ## 擁有的檔案
 
-`apps/client/src/render/`：`renderer.ts`、`post.ts`、`sky.ts`、`lighting.ts`、`context.ts`、`surfaces.ts`、`materials.ts`、`palette.ts`、`textures.ts`、`assets.ts`、`terrain.ts`、`courtyard.ts`、`grass.ts`、`flora.ts`、`rim-props.ts`、`atmosphere.ts`、`contact-shadows.ts`、`scenery.ts`、`layout.ts`、`geometry.ts`、`random.ts`、`tsl-utils.ts`、`debug/lookdev.*`。
+`apps/client/src/render/`：`renderer.ts`、`post.ts`、`sky.ts`、`lighting.ts`、`context.ts`、`surfaces.ts`、`materials.ts`、`palette.ts`、`textures.ts`、`assets.ts`、`terrain.ts`、`courtyard.ts`、`grass.ts`、`flora.ts`、`trees.ts`、`waterfall.ts`、`rim-props.ts`、`atmosphere.ts`、`contact-shadows.ts`、`scenery.ts`、`layout.ts`、`geometry.ts`、`random.ts`、`tsl-utils.ts`、`debug/lookdev.*`。
 `packages/shared/src/zones/**`（區域資料，確定性數學）。
 文件：`docs/tech/rendering.md`、本檔。
 
@@ -40,15 +40,18 @@
 - 牌坊與亭改用貼圖：`grey_roof_tiles_02` 瓦、`dark_wooden_planks` 樑（`Kit.wood`）、牌坊柱改紅漆（底座仍是石），漆的粗糙度 0.28–0.55 變化；`courtyard.useTextures`。
 - 懸崖與石柱改用 `rock_face_03` + `mossy_rock` 三向投影貼圖（`surfaces.ts` `pbrTriplanar`、`terrain.useRockMaps`）；low 不用法線貼圖。
 - 喀斯特石柱最近一圈推到崖外 26–48 m 並壓低。
+- 樹重做（`trees.ts` 新檔）：程序化樹葉圖集＋透明卡片；黃山松（彎幹、層狀水平枝、扁平針雲）、竹葉卡、桃花卡。材質在 `flora.ts` `treeMaterial`（抖動 alpha test、`maskShadowNode` 投影、半球法線＋向陽偏移、逆光提亮）。仍讀 `PLATEAU_PROPS`，draw call 不變。
+- 瀑布（`waterfall.ts` 新檔）：南崖 θ = 1.25（約 (20.3, 61)），崖上 7 m 泉水小溝（可走過；`grass.ts` 用 `runnelDistanceTSL` 讓草避開）、拋物線水幕、水霧、崖口岩塊（在可行走區外）。新增 3 個 draw call，只在入鏡時畫。原本規劃的東北崖瀑布已放棄（崖面背對固定鏡頭）。
+- 石燈、牌坊底座、路緣石、亭台基改用 `japanese_stone_wall` 三向投影；懸崖岩貼圖提亮。
 - `lookdev` 的 `cam=game|flight` 已改成 40° / FOV 38° / 16.3 m（飛行 ×1.35）。
 
 ## 進行中 / 下一步
 
-1. 瀑布：溪流在東北崖緣（u = 70）流出處加瀑布（水幕 + 霧 + 落入雲海）。
+1. 樹：圖集可再加一格「松針側視」給遠景輪廓；松樹冠在 high 的陰影可以再柔一點（PCF 半徑）。
 2. 三向投影貼圖每層 9 次取樣（懸崖兩層），手機若吃緊，先在 medium 關掉懸崖的苔層或法線。
-3. 石燈、牌坊底座、仙台路緣仍是程序化寺石，可改用 `japanese_stone_wall`。
+3. 瀑布落點只有水霧；若要更強的「落入雲海」感，可在雲海平面加局部擾動。
 4. 地面「高度感」：玩法維持平面（D-029），台階 / 梯田只能做成可行走區外的純視覺。
-5. 桃樹花冠重做（目前是小球花簇，偏「塊狀」）；落花改成真的從桃樹飄出。
+5. 落花改成真的從桃樹飄出（目前是全域花瓣）。
 6. 草在手機上的成本：若 medium 跑不到 30 fps，先降 `GRASS_TIERS.medium`。
 7. 效能（第 10 幀）：low 36 draws / 41 萬面、medium 59 / 63 萬、high 79 / 150 萬。high 偏重，下一步考慮 GLB 道具的 LOD 或只在鏡頭附近顯示。
 

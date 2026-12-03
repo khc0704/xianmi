@@ -156,10 +156,10 @@ function mistMaterial(): MeshBasicNodeMaterial {
 function lipRocks(at: Vector3, flow: Vector3): BufferGeometry {
   const side = new Vector3(-flow.z, 0, flow.x);
   const spots: [number, number, number, number][] = [
-    [-1.9, 0.15, 1.0, 3],
-    [1.95, 0.1, 0.85, 7],
-    [-2.8, -0.4, 0.6, 11],
-    [2.9, -0.5, 0.55, 13],
+    [-1.9, 0.5, 1.0, 3],
+    [1.95, 0.45, 0.85, 7],
+    [-2.9, 0.4, 0.6, 11],
+    [3.0, 0.4, 0.55, 13],
     [-0.9, -RUNNEL - 0.3, 0.42, 17],
     [0.7, -RUNNEL - 0.1, 0.36, 19],
   ];

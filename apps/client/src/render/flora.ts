@@ -1,7 +1,5 @@
 import {
-  BufferAttribute,
   BufferGeometry,
-  CatmullRomCurve3,
   DoubleSide,
   IcosahedronGeometry,
   InstancedMesh,
@@ -10,11 +8,9 @@ import {
   Quaternion,
   Vector3,
   Euler,
-  FrontSide,
   MeshStandardNodeMaterial,
   type Material,
   type Node,
-  type Side,
 } from 'three/webgpu';
 import {
   and,
@@ -43,11 +39,8 @@ import {
 import { focusPoint, towardSun, windVector } from './context';
 import { hash12 } from './tsl-utils';
 import {
-  applySurface,
   bumpNormal,
   createSurfaceMaterial,
-  mixSurfaces,
-  surfaceColor,
   surfaceNodes,
   surfaceNoiseAt,
   type SurfaceNodes,
@@ -59,12 +52,9 @@ import {
   PLATEAU_PROPS,
   rimDistance,
   rimRadius,
-  streamCoords,
   waterDistance,
-  STREAM_DIR,
-  STREAM_ORIGIN,
 } from '@xianmi/shared';
-import { fbm2, rng, valueNoise3 } from './random';
+import { rng, valueNoise3 } from './random';
 import type { Footprint } from './terrain';
 
 export function blob(
